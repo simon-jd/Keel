@@ -14,5 +14,9 @@ __pycache__/
 .secrets/
 .cache/
 
+# Local deployment config with tenant/client ids (Entra MCP auth); only *.example.json is committed.
+/config/local/
+*.local.json
+
 # Runtime reservation mutex; the companion JSON ledger is versioned.
 /docs/azure-spend.json.lock

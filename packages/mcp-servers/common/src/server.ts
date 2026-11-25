@@ -1,13 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { once } from 'node:events';
 import {
-  McpServer, fromJsonSchema, createMcpHandler, requireBearerAuth,
+  McpServer, fromJsonSchema, createMcpHandler, verifyBearerToken, bearerAuthChallengeResponse,
   getOAuthProtectedResourceMetadataUrl,
 } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
 import { z } from 'zod';
 import type { Approval } from 'runtime/types';
-import { JwtVerifier, type AuthConfig } from './auth.js';
+import { JwtVerifier, type AuthSettings } from './auth.js';
 import { ApprovalAuthority } from './approval.js';
 import type { ActionJournal, ActionRecord } from './journal.js';
 import { boundedBody, trustedUrl } from './http.js';
@@ -27,7 +27,8 @@ export interface ServerOptions {
   name: string;
   port?: number;
   resource?: string;
-  auth: Omit<AuthConfig, 'resource'>;
+  /** Pinned key (offline/loopback) or an external AS via JWKS (e.g. Entra ID); see auth.ts. */
+  auth: AuthSettings;
   approvalKey: Buffer;
   journal: ActionJournal;
   tools: ToolSpec[];
@@ -68,12 +69,20 @@ export async function startServer(options: ServerOptions) {
     if (resource.pathname !== '/mcp' || resource.search) throw Error('RESOURCE_INVALID');
     const verifier = new JwtVerifier({ ...options.auth, resource: url });
     const authority = new ApprovalAuthority(options.approvalKey, url);
-    const gate = requireBearerAuth({
-      verifier,
-      requiredScopes: ['mcp'],
-      expectedResource: resource,
-      resourceMetadataUrl: getOAuthProtectedResourceMetadataUrl(resource),
-    });
+    const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(resource);
+    // Keel checks its internal scope "mcp" (an external AS's scp/roles are mapped onto it by the verifier),
+    // while metadata and 401/403 challenges name the scopes a client must request from the AS.
+    const scopesSupported = [...(options.auth.scopesSupported ?? ['mcp'])];
+    const gate = async (request: Request) => {
+      const [authorization] = (request.headers.get('authorization') ?? '').split(',');
+      try {
+        return await verifyBearerToken(authorization || undefined, {
+          verifier, requiredScopes: ['mcp'], expectedResource: resource, resourceMetadataUrl,
+        });
+      } catch (error) {
+        return bearerAuthChallengeResponse(error, { requiredScopes: scopesSupported, resourceMetadataUrl });
+      }
+    };
     async function reconcile(record: ActionRecord, signal: AbortSignal): Promise<unknown> {
       const belongsToServer = options.tools.some(tool => `${options.name}.${tool.name}` === record.binding.tool);
       if (!belongsToServer) throw Error('ACTION_UNKNOWN');
@@ -147,7 +156,7 @@ export async function startServer(options: ServerOptions) {
         return request.method === 'GET' ? Response.json({
           resource: url,
           authorization_servers: [options.auth.issuer],
-          scopes_supported: ['mcp'],
+          scopes_supported: scopesSupported,
           bearer_methods_supported: ['header'],
         }) : new Response(null, { status: 405 });
       }
