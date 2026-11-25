@@ -29,7 +29,10 @@ describe.skipIf(!cfgPath)('live Entra ID authorization server', () => {
     const tokens = Object.fromEntries(readdirSync(dir).filter(f => f.endsWith('.jwt')).map(f => [f.slice(0, -4), readFileSync(`${dir}/${f}`, 'utf8').trim()]));
     const claimsOf = (t: string) => JSON.parse(Buffer.from(t.split('.')[1]!, 'base64url').toString()) as Record<string, unknown>;
     const userOid = tokens['cli-probe'] ? String(claimsOf(tokens['cli-probe']).oid) : 'none';
-    const secrets: [string, string][] = [[cfg.tenantId!, '<tenant-id>'], [cfg.apiAppId!, '<api-app-id>'], [cfg.clientAppId!, '<client-app-id>'], [cfg.clientSpId!, '<client-sp-oid>'], [cfg.apiSpId!, '<api-sp-oid>'], [userOid, '<user-oid>']];
+    // optional user-pkce.jwt: delegated token from the interactive auth code + PKCE flow (scripts/entra_pkce_login.py)
+    const pkce = tokens['user-pkce'] && Number(claimsOf(tokens['user-pkce']).exp) > Math.floor(Date.now() / 1000) ? tokens['user-pkce'] : undefined;
+    const pkceOid = pkce ? String(claimsOf(pkce).oid) : 'none';
+    const secrets: [string, string][] = [[cfg.tenantId!, '<tenant-id>'], [cfg.apiAppId!, '<api-app-id>'], [cfg.clientAppId!, '<client-app-id>'], [cfg.clientSpId!, '<client-sp-oid>'], [cfg.apiSpId!, '<api-sp-oid>'], [userOid, '<user-oid>'], [pkceOid, '<pkce-user-oid>']];
     const redact = (s: string) => secrets.reduce((acc, [v, p]) => v ? acc.split(v).join(p) : acc, s).replace(/eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, '<jwt>');
     const now = () => Math.floor(Date.now() / 1000);
     const describeToken = (t: string) => {
@@ -47,7 +50,7 @@ describe.skipIf(!cfgPath)('live Entra ID authorization server', () => {
     expect(discovered).toBe(cfg.jwksUri);
     record({ id: 'P1', kind: 'positive', case: 'OIDC discovery issuer echo + JWKS reachable', ok: true, jwks_uri: discovered, jwks_rsa_keys: jwks.keys.filter(k => k.kty === 'RSA').length });
 
-    const subjects = { [cfg.clientSpId!]: 'live-app-tenant', [userOid]: 'live-user-tenant' };
+    const subjects = { [cfg.clientSpId!]: 'live-app-tenant', [userOid]: 'live-user-tenant', ...(pkce ? { [pkceOid]: 'live-user-tenant' } : {}) };
     const scopeMap = { mcp: ['mcp'], 'Mcp.Invoke': ['mcp'] };
     const scopesSupported = [`api://${cfg.apiAppId}/mcp`];
     // Server config goes through the deployment loader WITHOUT jwksUri, i.e. via live OIDC discovery.
@@ -90,6 +93,14 @@ describe.skipIf(!cfgPath)('live Entra ID authorization server', () => {
         expect(call.isError).not.toBe(true);
         record({ id: 'P4', kind: 'positive', case: 'official MCP SDK client: initialize, tools/list, tools/call with real Entra token', ok: true, tools, call });
       } finally { await c.close(); }
+      if (pkce) {
+        const u = await client(server.url, pkce);
+        try {
+          const call = await u.callTool({ name: 'read_fixture', arguments: {} });
+          expect(call.isError).not.toBe(true);
+          record({ id: 'P5', kind: 'positive', case: 'delegated user token from auth code + PKCE (scp mcp): SDK tools/call', ok: true, token: describeToken(pkce), call });
+        } finally { await u.close(); }
+      } else record({ id: 'P5', kind: 'skipped', case: 'delegated auth code + PKCE token not present (interactive step, see docs/entra-mcp-auth.md)' });
 
       await probe('N1', 'negative', 'wrong audience: correctly signed token for keel-mcp-client itself', tokens['self-aud'], 401);
       await probe('N2', 'negative', 'wrong audience: Microsoft Graph token', tokens['graph'], 401);

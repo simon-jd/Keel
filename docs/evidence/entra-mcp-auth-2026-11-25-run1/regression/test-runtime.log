@@ -1,0 +1,12 @@
+
+ RUN  v3.2.6 ~/Desktop/Keel/packages/runtime
+
+ ✓ test/guard.test.ts (6 tests) 1582ms
+   ✓ actual runtime MCP policy authorization is distinct from human and default writes stay gated  430ms
+   ✓ durable taint survives an actual child-process exit and exact approval resumes once  715ms
+
+ Test Files  1 passed (1)
+      Tests  6 passed (6)
+   Start at  13:38:12
+   Duration  2.82s (transform 207ms, setup 0ms, collect 994ms, tests 1.58s, environment 0ms, prepare 59ms)
+

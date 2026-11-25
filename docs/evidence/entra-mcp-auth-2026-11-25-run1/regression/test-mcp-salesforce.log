@@ -1,0 +1,15 @@
+
+> mcp-salesforce@ test ~/Desktop/Keel/packages/mcp-servers/salesforce
+> vitest run
+
+
+ RUN  v3.2.6 ~/Desktop/Keel/packages/mcp-servers/salesforce
+
+ ✓ test/integration.test.ts (14 tests) 908ms
+ ✓ test/main.test.ts (1 test) 146ms
+
+ Test Files  2 passed (2)
+      Tests  15 passed (15)
+   Start at  13:37:56
+   Duration  2.50s (transform 226ms, setup 0ms, collect 1.19s, tests 1.05s, environment 0ms, prepare 74ms)
+

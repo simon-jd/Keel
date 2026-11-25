@@ -1,0 +1,97 @@
+## server: GitHub MCP listening at http://127.0.0.1:9112/mcp
+## list
+{
+ "protected_resource_metadata": {
+  "resource": "http://127.0.0.1:9112/mcp",
+  "authorization_servers": [
+   "https://login.microsoftonline.com/<tenantId>/v2.0"
+  ],
+  "scopes_supported": [
+   "api://<apiAppId>/mcp"
+  ],
+  "bearer_methods_supported": [
+   "header"
+  ]
+ }
+}
+{
+ "initialize": {
+  "protocolVersion": "2025-11-25",
+  "capabilities": {
+   "tools": {
+    "listChanged": true
+   }
+  },
+  "serverInfo": {
+   "name": "github",
+   "version": "1.0.0"
+  }
+ }
+}
+{
+ "tools": [
+  "list_failing_checks",
+  "create_issue"
+ ]
+}
+## call list_failing_checks (placeholder App: provider error expected)
+{
+ "protected_resource_metadata": {
+  "resource": "http://127.0.0.1:9112/mcp",
+  "authorization_servers": [
+   "https://login.microsoftonline.com/<tenantId>/v2.0"
+  ],
+  "scopes_supported": [
+   "api://<apiAppId>/mcp"
+  ],
+  "bearer_methods_supported": [
+   "header"
+  ]
+ }
+}
+{
+ "initialize": {
+  "protocolVersion": "2025-11-25",
+  "capabilities": {
+   "tools": {
+    "listChanged": true
+   }
+  },
+  "serverInfo": {
+   "name": "github",
+   "version": "1.0.0"
+  }
+ }
+}
+{
+ "call": "list_failing_checks",
+ "result": {
+  "content": [
+   {
+    "type": "text",
+    "text": "PROVIDER_REJECTED"
+   }
+  ],
+  "isError": true
+ }
+}
+## call with Graph token (must be 401)
+{
+ "protected_resource_metadata": {
+  "resource": "http://127.0.0.1:9112/mcp",
+  "authorization_servers": [
+   "https://login.microsoftonline.com/<tenantId>/v2.0"
+  ],
+  "scopes_supported": [
+   "api://<apiAppId>/mcp"
+  ],
+  "bearer_methods_supported": [
+   "header"
+  ]
+ }
+}
+{
+ "http_status": 401,
+ "www_authenticate": "Bearer error=\"invalid_token\", error_description=\"Invalid token\", scope=\"api://<apiAppId>/mcp\", resource_metadata=\"http://127.0.0.1:9112/.well-known/oauth-protected-resource/mcp\""
+}
+exit=2
