@@ -1,0 +1,10 @@
+
+ RUN  v3.2.6 ~/Desktop/Keel/packages/mcp-servers/common
+
+ ✓ test/entra-live.test.ts > live Entra ID authorization server > real Entra tokens: positive and negative cases over the MCP HTTP surface 1285ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  14:30:50
+   Duration  1.97s (transform 147ms, setup 0ms, collect 566ms, tests 1.29s, environment 0ms, prepare 34ms)
+

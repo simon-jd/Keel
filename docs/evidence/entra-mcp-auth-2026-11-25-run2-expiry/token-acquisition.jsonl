@@ -1,0 +1,4 @@
+{"name": "granted-api", "kind": "cc-api", "stored": true, "ver": "2.0", "aud_is_api": true, "aud_is_client": false, "iss_is_v2_tenant": true, "scp": null, "roles": ["Mcp.Invoke"], "lifetime_s": 3900, "exp_utc": "2026-11-25T23:30:49Z"}
+{"name": "self-aud", "kind": "cc-self", "stored": true, "ver": "2.0", "aud_is_api": false, "aud_is_client": true, "iss_is_v2_tenant": true, "scp": null, "roles": null, "lifetime_s": 3900, "exp_utc": "2026-11-25T23:30:49Z"}
+{"name": "graph", "kind": "cc-graph", "stored": true, "ver": "1.0", "aud_is_api": false, "aud_is_client": false, "iss_is_v2_tenant": false, "scp": null, "roles": null, "lifetime_s": 3900, "exp_utc": "2026-11-25T23:30:49Z"}
+{"name": "cli-probe", "kind": "cli-probe", "stored": true, "ver": "2.0", "aud_is_api": true, "aud_is_client": false, "iss_is_v2_tenant": true, "scp": "mcp.probe", "roles": null, "lifetime_s": 5406, "exp_utc": "2026-11-25T22:55:19Z"}
