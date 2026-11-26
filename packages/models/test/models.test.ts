@@ -12,7 +12,7 @@ const server = setupServer();
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 afterEach(() => server.resetHandlers());
 afterAll(() => server.close());
-const req: ChatRequest = { model: 'test', messages: [{ role: 'user', content: 'weather?' }], tools: [{ name: 'weather', parameters: { type: 'object', required: ['city'], properties: { city: { type: 'string' } } } }] };
+const req: ChatRequest = { model: 'test', messages: [{ role: 'user', content: 'weather?' }], tools: [{ name: 'weather', description: 'weather', parameters: { type: 'object', required: ['city'], properties: { city: { type: 'string' } } } }] };
 function route(provider: Provider = 'openai'): Route {
   return { provider, endpoint, apiKey: 'secret-fixture-key', model: provider === 'anthropic' ? 'claude-sonnet-4-5-20250929' : provider === 'openaiCompatible' ? 'deployment@revision-123' : 'gpt-4.1-mini-2025-04-14', ...(provider === 'openaiCompatible' ? { pricing: { inputPerMillion: 2, outputPerMillion: 4 } } : {}) };
 }
@@ -108,7 +108,7 @@ it('treatsEmptyArgumentsOfAZeroArgumentCallAsAnEmptyObject', async () => {
   const { complete } = await import('../src/protocol.js');
   // vLLM streams no argument text for a call such as get_channels(). Whitespace is not JSON content;
   // the runtime still validates {} against the tool schema, so required parameters stay enforced.
-  const tools = { ...req, tools: [...req.tools!, { name: 'list', parameters: { type: 'object', properties: {} } }] };
+  const tools = { ...req, tools: [...req.tools!, { name: 'list', description: 'list', parameters: { type: 'object', properties: {} } }] };
   const chunk = complete('', [{ id: 'a', name: 'list', json: '' }, { id: 'b', name: 'list', json: ' \n' }, { id: 'c', name: 'weather', json: '{' }], tools, { usageFinal: false });
   expect(chunk.toolCalls).toEqual([{ id: 'a', name: 'list', args: {} }, { id: 'b', name: 'list', args: {} }]);
   expect(chunk.invalidToolCalls).toEqual([{ id: 'c', name: 'weather', error: 'malformed_json' }]);

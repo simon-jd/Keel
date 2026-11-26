@@ -164,7 +164,7 @@ test('observer failure and consumer early return do not replay model or strand s
 test('Anthropic cumulative usage produces one logical cost and span', async () => {
   server.use(http.post(`${endpoint}/*`, () => response(readFileSync(new URL('../../models/test/fixtures/anthropic-tool.sse', import.meta.url), 'utf8'))));
   const client = createRouter({ local: { provider: 'anthropic', model: 'fixture-anthropic', endpoint, pricing: { inputPerMillion: 2, outputPerMillion: 4 } } });
-  for await (const chunk of client.stream({ model: 'local', messages: [{ role: 'user', content: secret }], tools: [{ name: 'weather', parameters: { type: 'object' } }] }, { signal: new AbortController().signal, run_id: randomUUID() })) {
+  for await (const chunk of client.stream({ model: 'local', messages: [{ role: 'user', content: secret }], tools: [{ name: 'weather', description: 'weather', parameters: { type: 'object' } }] }, { signal: new AbortController().signal, run_id: randomUUID() })) {
     expect(chunk.accounting).toMatchObject({ costStatus: 'known', costUsd: 0.000036, usage: { input: 10, output: 4 } });
   }
   expect(spans()).toHaveLength(1);

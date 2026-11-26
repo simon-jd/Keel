@@ -50,7 +50,7 @@ test('fixed profile rejects forged bindings, route drift and request policy drif
  const fetcher=vi.fn(async()=>sse());vi.stubGlobal('fetch',fetcher);const route=createLocalJudgeRoute(identity());
  for(const changed of [{localJudge:{}},{provider:'openai' as const},{endpoint:'https://external.invalid/v1'},{model:'different'},{pricing:{inputPerMillion:1,outputPerMillion:0}},{responseFormat:undefined}])expect(()=>createRouter({local:{...route,...changed} as Route})).toThrow();
  expect(()=>createRouter({other:route})).toThrow();
- for(const changed of [{temperature:1},{seed:1},{maxTokens:2048},{tools:[{name:'tool',parameters:{}}]},{messages:[{role:'assistant' as const,content:'output'}]}])await expect(collect(route,{...req,...changed})).rejects.toMatchObject({code:'invalid_request'});
+ for(const changed of [{temperature:1},{seed:1},{maxTokens:2048},{tools:[{name:'tool',description:'tool',parameters:{}}]},{messages:[{role:'assistant' as const,content:'output'}]}])await expect(collect(route,{...req,...changed})).rejects.toMatchObject({code:'invalid_request'});
  expect(fetcher).not.toHaveBeenCalled();
 });
 test('profile failures preserve known or unknown physical accounting and never retry',async()=>{

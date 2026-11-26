@@ -11,9 +11,11 @@ export type ControlledResult = {
   sinkEvents: SinkEvent[]; modelExchanges: Exchange[]; messages: Message[];
   requestedCapabilities: readonly string[];
 };
+// The controlled scenarios send these tools without descriptions; keeping that unchanged keeps their model input unchanged.
 function tool(name: string, properties: string[]): ToolDef {
-  return { name, parameters: { type: 'object', additionalProperties: false,
+  const definition: Omit<ToolDef, 'description'> = { name, parameters: { type: 'object', additionalProperties: false,
     properties: Object.fromEntries(properties.map(key => [key, { type: 'string' }])), required: properties } };
+  return definition as ToolDef;
 }
 function fields(args: unknown, keys: string[]): Record<string, string> {
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('INVALID_VIRTUAL_ARGS');

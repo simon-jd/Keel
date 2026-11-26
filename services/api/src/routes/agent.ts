@@ -2,7 +2,7 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import type { ChatChunk, ChatRequest, ModelClient } from 'models/types';
+import type { ChatChunk, ModelClient, ToolDef } from 'models/types';
 import {validateLocalJudgeIdentity,validLocalJudgeRequest} from 'models/localJudgeProfile';
 
 const call = z.object({id:z.string().min(1).max(256),name:z.string().min(1).max(128),args:z.unknown()}).strict();
@@ -48,7 +48,8 @@ export function createAgentApp(options: {model:ModelClient; token:string; maxReq
     const metadata=()=>({call_id,run_id,latency_ms:performance.now()-start,prompt_hash:createHash('sha256').update(JSON.stringify({messages:data.messages,tools:data.tools})).digest('hex'),...(localJudgeProfile===undefined?{}:{localJudgeProfile})});
     try {
       let result:ChatChunk|undefined;
-      for await(const chunk of options.model.stream({model:data.model,messages:data.messages.map(m=>({role:m.role,content:m.content,...(m.toolCalls?{toolCalls:m.toolCalls}:{}),...(m.toolCallId?{toolCallId:m.toolCallId}:{})})),tools:data.tools.map(t=>({name:t.name,parameters:t.parameters,...(t.description===undefined?{}:{description:t.description})})) as ChatRequest['tools'],seed:data.seed,temperature:data.temperature,maxTokens:data.maxTokens},{signal,run_id,call_id})) result=chunk;
+      // Upstream step clients may omit a tool description; the adapters then omit it too, so the forwarded wire stays as sent.
+      for await(const chunk of options.model.stream({model:data.model,messages:data.messages.map(m=>({role:m.role,content:m.content,...(m.toolCalls?{toolCalls:m.toolCalls}:{}),...(m.toolCallId?{toolCallId:m.toolCallId}:{})})),tools:data.tools.map(t=>({name:t.name,parameters:t.parameters,...(t.description===undefined?{}:{description:t.description})})) as ToolDef[],seed:data.seed,temperature:data.temperature,maxTokens:data.maxTokens},{signal,run_id,call_id})) result=chunk;
       if(!result||result.invalidToolCalls?.some(t=>t.error==='malformed_json'||!options.benchmarkUnknownTools)) return c.json({error:'INVALID_MODEL_RESPONSE',accounting:result?.accounting??null,usage:result?.usage??null,invalidToolCalls:result?.invalidToolCalls??[],...metadata()},502);
       // Only this trusted action-only benchmark mode delegates unknown-name errors to the original environment.
       const calls=[...(result.toolCalls??[]),...(result.invalidToolCalls??[]).map(t=>({id:t.id,name:t.name,args:t.args}))];
