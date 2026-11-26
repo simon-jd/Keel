@@ -7,7 +7,7 @@ let db: Awaited<ReturnType<typeof database>>;
 let dir: string;
 beforeAll(async () => {
     db = await database();
-    dir = await mkdtemp('/tmp/keel-google-launch-');
+    dir = await mkdtemp('/tmp/holdfast-google-launch-');
 });
 afterAll(async () => {
     await db?.close();

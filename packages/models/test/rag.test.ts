@@ -37,7 +37,7 @@ test('embedding telemetry contains accounting metrics and excludes query/documen
  const {configureTracing}=await import('tracing/exporter');const spans:unknown[]=[];
  const tracing=configureTracing({exporter:{export(items,done){spans.push(...items.map(s=>({name:s.name,attributes:s.attributes})));done({code:0});},async shutdown(){}}});
  vi.stubGlobal('fetch',vi.fn(async()=>new Response(JSON.stringify({model:profile.model,data:[{index:0,embedding:[1,0,0]}],usage:{prompt_tokens:1,total_tokens:1}}),{headers:{'content-type':'application/json'}})));
- try{await createEmbeddingClient({profile,endpoint:'http://127.0.0.1:19001/v1'}).embed(['sensitive-fixture-document'],{signal:new AbortController().signal});await tracing.forceFlush();expect(spans).toHaveLength(1);expect(JSON.stringify(spans)).toContain('keel.attempt_count');expect(JSON.stringify(spans)).not.toMatch(/sensitive-fixture-document|19001|embedding|vector/);}finally{await tracing.shutdown();}
+ try{await createEmbeddingClient({profile,endpoint:'http://127.0.0.1:19001/v1'}).embed(['sensitive-fixture-document'],{signal:new AbortController().signal});await tracing.forceFlush();expect(spans).toHaveLength(1);expect(JSON.stringify(spans)).toContain('holdfast.attempt_count');expect(JSON.stringify(spans)).not.toMatch(/sensitive-fixture-document|19001|embedding|vector/);}finally{await tracing.shutdown();}
 });
 test('trusted private embedding key reaches only loopback authorization and never identity, body or results',async()=>{
  const apiKey='private-fixture-key';let body='';

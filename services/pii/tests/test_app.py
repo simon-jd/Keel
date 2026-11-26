@@ -10,10 +10,10 @@ from services.pii import app as service
 import urllib.error
 import urllib.request
 
-ENDPOINT = os.environ.get('KEEL_TEST_PII_ENDPOINT')
+ENDPOINT = os.environ.get('HOLDFAST_TEST_PII_ENDPOINT')
 
 
-@unittest.skipUnless(ENDPOINT, 'requires KEEL_TEST_PII_ENDPOINT; run via scripts/with_pii_sidecar.py')
+@unittest.skipUnless(ENDPOINT, 'requires HOLDFAST_TEST_PII_ENDPOINT; run via scripts/with_pii_sidecar.py')
 class PiiHttpTests(unittest.TestCase):
     def post(self, body):
         raw = body if isinstance(body, bytes) else json.dumps(body).encode()

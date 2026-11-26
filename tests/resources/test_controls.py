@@ -11,13 +11,18 @@ import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts'))
+import azure_control  # noqa: E402
+
 SUB = '<azure-subscription-id>'
-BASE_ID = f'/subscriptions/{SUB}/resourceGroups/rg-keel-lab/providers/Microsoft.Storage/storageAccounts/'
+GROUP = azure_control.GROUP
+TAGS = azure_control.TAGS
+BASE_ID = f'/subscriptions/{SUB}/resourceGroups/{GROUP}/providers/Microsoft.Storage/storageAccounts/'
 
 
 class Controls(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='keel-resource-test-')
+        self.tmp = tempfile.TemporaryDirectory(prefix='holdfast-resource-test-')
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name)
         self.env = dict(os.environ, PATH=f'{self.path}:{os.environ["PATH"]}', FAKE_DIR=str(self.path))
@@ -31,6 +36,8 @@ class Controls(unittest.TestCase):
         (self.path / 'account.json').write_text(json.dumps(account or {
             'id': SUB, 'name': 'Azure for Students', 'state': 'Enabled'}))
         fake = self.path / 'az'
+        group_show = json.dumps({'id': f'/subscriptions/{SUB}/resourceGroups/{GROUP}', 'name': GROUP,
+                                 'tags': {'project': TAGS['project'], 'owner': TAGS['owner']}})
         fake.write_text('''#!/usr/bin/env python3
 import json,os,sys
 from pathlib import Path
@@ -38,7 +45,7 @@ p=Path(os.environ['FAKE_DIR']); a=sys.argv[1:]
 with (p/'calls').open('a') as f: f.write(json.dumps(a)+'\\n')
 if a[:2]==['account','show']: print((p/'account.json').read_text())
 elif a[:2]==['group','exists']: print('true')
-elif a[:2]==['group','show']: print(json.dumps({'id':'/subscriptions/'''+SUB+'''/resourceGroups/rg-keel-lab','name':'rg-keel-lab','tags':{'project':'keel','owner':'codex-keel'}}))
+elif a[:2]==['group','show']: print(''' + json.dumps(group_show) + ''')
 elif a[:2]==['resource','list']: print((p/'resources.json').read_text())
 elif a[:2]==['resource','show']:
  r=next(r for r in json.loads((p/'resources.json').read_text()) if r['id']==a[a.index('--ids')+1]); print(json.dumps(r))
@@ -49,8 +56,8 @@ else: sys.exit(91)
         fake.chmod(0o755)
 
     def resource(self, name='old', **changes):
-        r = {'id': BASE_ID+name, 'name': name, 'resourceGroup': 'rg-keel-lab',
-             'tags': {'project': 'keel', 'owner': 'codex-keel', 'ttl': '2020-01-01T00:00:00Z'}}
+        r = {'id': BASE_ID+name, 'name': name, 'resourceGroup': GROUP,
+             'tags': {'project': TAGS['project'], 'owner': TAGS['owner'], 'ttl': '2020-01-01T00:00:00Z'}}
         r.update(changes)
         return r
 
@@ -60,7 +67,7 @@ else: sys.exit(91)
 
     def test_reaper_deletes_only_expired_owned_resource(self):
         self.fake_az([self.resource(), self.resource('future', tags={
-            'project':'keel','owner':'codex-keel','ttl':'2099-01-01T00:00:00Z'})])
+            'project': TAGS['project'], 'owner': TAGS['owner'], 'ttl': '2099-01-01T00:00:00Z'})])
         result=self.run_script('azure_control.py','reap')
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(len(self.deleted()),1)
@@ -73,7 +80,7 @@ else: sys.exit(91)
         for tags in [{'ttl':None},{'ttl':'yesterday'},{'ttl':'2020-01-01T00:00:00'},
                      {'ttl':'2020-01-01T01:00:00+01:00'},{'project':'other'},{'owner':'other'}]:
             r=self.resource('bad'); r['tags'].update(tags); cases.append(r)
-        for resource_id in [BASE_ID.replace('rg-keel-lab','rg-mlinfra-westus')+'x',
+        for resource_id in [BASE_ID.replace(GROUP,'rg-mlinfra-westus')+'x',
                             BASE_ID.replace(SUB,'00000000-0000-0000-0000-000000000000')+'x',
                             BASE_ID+'../rg-mlinfra-westus/x',BASE_ID+'%2e%2e','--ids=malicious']:
             cases.append(self.resource('bad',id=resource_id))
@@ -97,13 +104,15 @@ else: sys.exit(91)
         self.assertEqual(self.deleted(),[])
 
     def test_azure_down_preview_and_fixed_group(self):
+        self.assertEqual(azure_control.GROUP, 'rg-keel-lab')
+        self.assertEqual(azure_control.TAGS, {'project': 'keel', 'owner': 'codex-keel'})
         self.fake_az([])
         result=self.run_script('azure_control.py','down')
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(self.deleted(),[])
         result=self.run_script('azure_control.py','down','--execute')
         self.assertEqual(result.returncode,0,result.stderr)
-        self.assertEqual(self.deleted()[0][self.deleted()[0].index('--name')+1],'rg-keel-lab')
+        self.assertEqual(self.deleted()[0][self.deleted()[0].index('--name')+1], GROUP)
         result=self.run_script('azure_control.py','down','--resource-group','rg-mlinfra-westus','--execute')
         self.assertNotEqual(result.returncode,0)
         self.assertEqual(len(self.deleted()),1)
@@ -190,7 +199,7 @@ else: sys.exit(91)
         self.assertNotEqual(self.budget('reserve','--quote',self.quote(),'--max-input-tokens','4','--max-output-tokens','4').returncode,0)
 
     def gpu_args(self, *command, seconds='5'):
-        d=self.path/'keel-gpu-test-lock'; d.mkdir(mode=0o700,exist_ok=True)
+        d=self.path/'holdfast-gpu-test-lock'; d.mkdir(mode=0o700,exist_ok=True)
         return [sys.executable,str(ROOT/'scripts/gpu_run.py'),'--test-lock-directory',str(d),
                 '--timeout-seconds',seconds,'--grace-seconds','0.1','--local-only','--',*map(str,command)]
 
@@ -248,10 +257,10 @@ else: sys.exit(91)
             self.assertEqual(result.returncode==0,okay,(size,free,result.stderr))
 
     def test_compose_rejects_missing_or_excess_memory_and_other_project(self):
-        for config,okay in [({'name':'keel','services':{'one':{'mem_limit':'1g','labels':{'com.keel.project':'keel'}}}},True),
-                            ({'name':'keel','services':{'one':{'mem_limit':'17g','labels':{'com.keel.project':'keel'}}}},False),
-                            ({'name':'keel','services':{'one':{'labels':{'com.keel.project':'keel'}}}},False),
-                            ({'name':'other','services':{'one':{'mem_limit':'1g','labels':{'com.keel.project':'keel'}}}},False)]:
+        for config,okay in [({'name':'holdfast','services':{'one':{'mem_limit':'1g','labels':{'com.holdfast.project':'holdfast'}}}},True),
+                            ({'name':'holdfast','services':{'one':{'mem_limit':'17g','labels':{'com.holdfast.project':'holdfast'}}}},False),
+                            ({'name':'holdfast','services':{'one':{'labels':{'com.holdfast.project':'holdfast'}}}},False),
+                            ({'name':'other','services':{'one':{'mem_limit':'1g','labels':{'com.holdfast.project':'holdfast'}}}},False)]:
             f=self.path/'compose.json'; f.write_text(json.dumps(config))
             result=self.run_script('resource_check.py','compose','--config-json',f)
             self.assertEqual(result.returncode==0,okay,result.stderr)
@@ -265,13 +274,13 @@ else: sys.exit(91)
 import json,sys
 args=sys.argv[1:]
 if args[:1]==['info']: print(''' + repr(str(self.path)) + ''')
-elif args[:2]==['compose','--file']: print(json.dumps({'name':'keel','services':{'a':{'image':'fixture:1'},'b':{'image':'fixture:1'}}}))
+elif args[:2]==['compose','--file']: print(json.dumps({'name':'holdfast','services':{'a':{'image':'fixture:1'},'b':{'image':'fixture:1'}}}))
 elif args[:2]==['image','ls']: print('sha256:abc')
 elif args[:2]==['image','inspect']: print(json.dumps([{'Id':'sha256:abc','Size':100}]))
-elif args[:2]==['volume','ls']: print('keel-data')
-elif args[:2]==['volume','inspect']: print(json.dumps([{'Name':'keel-data','Labels':{'com.docker.compose.project':'keel'},'Mountpoint':''' + repr(str(volume)) + '''}]))
+elif args[:2]==['volume','ls']: print('holdfast-data')
+elif args[:2]==['volume','inspect']: print(json.dumps([{'Name':'holdfast-data','Labels':{'com.docker.compose.project':'holdfast'},'Mountpoint':''' + repr(str(volume)) + '''}]))
 elif args[:2]==['ps','--all']: print('container-one')
-elif args[:2]==['container','inspect']: print(json.dumps([{'Id':'container-one','Image':'sha256:abc','Config':{'Labels':{'com.docker.compose.project':'keel'}},'SizeRw':20}]))
+elif args[:2]==['container','inspect']: print(json.dumps([{'Id':'container-one','Image':'sha256:abc','Config':{'Labels':{'com.docker.compose.project':'holdfast'}},'SizeRw':20}]))
 else: sys.exit(99)
 ''')
         fake.chmod(0o755)
@@ -303,11 +312,11 @@ else: sys.exit(99)
         unreadable = self.path / 'volume'; unreadable.mkdir(); (unreadable / 'd').mkdir(); unreadable.chmod(0)
         self.addCleanup(unreadable.chmod, 0o700)
         def docker(*args, as_json=False):
-            if args[:2] == ('volume', 'ls'): return ['keel_clickhouse-data']
-            if args[:2] == ('volume', 'inspect'): return [{'Labels': {'com.docker.compose.project': 'keel'}, 'Mountpoint': str(unreadable)}]
+            if args[:2] == ('volume', 'ls'): return ['holdfast_clickhouse-data']
+            if args[:2] == ('volume', 'inspect'): return [{'Labels': {'com.docker.compose.project': 'holdfast'}, 'Mountpoint': str(unreadable)}]
             if args[:1] == ('info',): return ['/mnt/dev-data/docker']
             return []
-        with patch.object(resource_check, 'docker', docker), patch.object(resource_check, 'compose_config', return_value={'name': 'keel', 'services': {}}):
+        with patch.object(resource_check, 'docker', docker), patch.object(resource_check, 'compose_config', return_value={'name': 'holdfast', 'services': {}}):
             with patch.object(resource_check, 'docker_on_project_filesystem', return_value=False):
                 report = resource_check.disk_report(project, 16_000_000_000)
                 self.assertFalse(report['docker_bytes_counted'])
@@ -324,7 +333,7 @@ else: sys.exit(99)
 import json,sys
 args=sys.argv[1:]
 if args[:1]==['info']: print(''' + repr(str(self.path)) + ''')
-elif args[:2]==['compose','--file']: print(json.dumps({'name':'keel','services':{'a':{'image':'fixture:latest'},'b':{'image':'fixture:alias'}}}))
+elif args[:2]==['compose','--file']: print(json.dumps({'name':'holdfast','services':{'a':{'image':'fixture:latest'},'b':{'image':'fixture:alias'}}}))
 elif args[:2]==['image','ls']:
  if any(a.startswith('reference=') for a in args): print('sha256:new')
 elif args[:2]==['image','inspect']:
@@ -334,7 +343,7 @@ elif args[:2]==['image','inspect']:
 elif args[:2]==['volume','ls']: pass
 elif args[:2]==['ps','--all']: print('container-one\\ncontainer-two\\ncontainer-three')
 elif args[:2]==['container','inspect']:
- print(json.dumps([{'Id':name,'Image':image,'Config':{'Labels':{'com.docker.compose.project':'keel'}},'SizeRw':20}
+ print(json.dumps([{'Id':name,'Image':image,'Config':{'Labels':{'com.docker.compose.project':'holdfast'}},'SizeRw':20}
                    for name,image in [('container-one','sha256:old'),('container-two','sha256:old'),('container-three','sha256:new')]]))
 else: sys.exit(99)
 ''')
@@ -353,7 +362,7 @@ else: sys.exit(99)
         self.assertFalse(summary['admitted'])
 
     def test_disk_share_is_sixteen_gb_after_2026_10_27_doubling(self):
-        # Keel's disk share went from 8 GB to 16 GB on 2026-10-27.
+        # Holdfast's disk share went from 8 GB to 16 GB on 2026-10-27.
         sys.path.insert(0, str(ROOT / 'scripts'))
         sys.path.insert(0, str(ROOT / 'services/bench-adapters'))
         import resource_check, resources

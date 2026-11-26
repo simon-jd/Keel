@@ -72,7 +72,7 @@ def main():
     parser.add_argument('--rag-answer',choices=sorted(MODELS))
     # --langfuse MODEL: manifest is a langfuseRun spec .json, results an output directory.
     parser.add_argument('--langfuse',choices=sorted(MODELS))
-    # Tighter batch memory reservation when other Keel services (the Langfuse stack) are running.
+    # Tighter batch memory reservation when other Holdfast services (the Langfuse stack) are running.
     parser.add_argument('--memory-limit',type=int,default=BATCH_MEMORY_LIMIT)
     parser.add_argument('--artifacts',type=Path);args=parser.parse_args()
     if not 0<args.seconds<=14000 or not 0<args.max_jobs<=1000 or not 1<=args.workers<=16:raise ValueError('INVALID_BATCH_LIMIT')
@@ -83,7 +83,7 @@ def main():
         path=folder/name
         fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_TRUNC|os.O_NOFOLLOW,0o600)
         with os.fdopen(fd,'w') as out:out.write(secrets.token_hex(32))
-    env={**os.environ,'PYTHONDONTWRITEBYTECODE':'1','HF_HUB_OFFLINE':'1','HF_HUB_DISABLE_TELEMETRY':'1','VLLM_NO_USAGE_STATS':'1','DO_NOT_TRACK':'1','TMPDIR':str(ROOT/'.tools/vllm-tmp'),'VLLM_CACHE_ROOT':str(ROOT/'.tools/vllm-jit'),'TRITON_CACHE_DIR':str(ROOT/'.tools/vllm-jit/triton'),'TORCHINDUCTOR_CACHE_DIR':str(ROOT/'.tools/vllm-jit/inductor'),'CUDA_CACHE_PATH':str(ROOT/'.tools/vllm-jit/cuda'),'XDG_CACHE_HOME':str(ROOT/'.tools/vllm-jit/xdg'),'NUMBA_CACHE_DIR':str(ROOT/'.tools/vllm-jit/numba'),'LD_LIBRARY_PATH':str(ROOT/'.tools/vllm-venv/lib/python3.12/site-packages/nvidia/cudnn/lib')+':'+str(ROOT/'.tools/vllm-venv/lib/python3.12/site-packages/nvidia/nccl/lib')+':/usr/local/cuda/lib64','KEEL_TOKEN_FILE':str(folder/'benchmark-token'),'KEEL_VLLM_TOKEN_FILE':str(folder/'vllm-token'),'KEEL_SPAN_FILE':str(ROOT/'.tools'/f'spans-{time.time_ns()}.jsonl'),'KEEL_MAX_REQUESTS':'200000' if args.security_full else '5000' if args.judge else '1000','KEEL_MAX_CONCURRENT':str(args.workers)}
+    env={**os.environ,'PYTHONDONTWRITEBYTECODE':'1','HF_HUB_OFFLINE':'1','HF_HUB_DISABLE_TELEMETRY':'1','VLLM_NO_USAGE_STATS':'1','DO_NOT_TRACK':'1','TMPDIR':str(ROOT/'.tools/vllm-tmp'),'VLLM_CACHE_ROOT':str(ROOT/'.tools/vllm-jit'),'TRITON_CACHE_DIR':str(ROOT/'.tools/vllm-jit/triton'),'TORCHINDUCTOR_CACHE_DIR':str(ROOT/'.tools/vllm-jit/inductor'),'CUDA_CACHE_PATH':str(ROOT/'.tools/vllm-jit/cuda'),'XDG_CACHE_HOME':str(ROOT/'.tools/vllm-jit/xdg'),'NUMBA_CACHE_DIR':str(ROOT/'.tools/vllm-jit/numba'),'LD_LIBRARY_PATH':str(ROOT/'.tools/vllm-venv/lib/python3.12/site-packages/nvidia/cudnn/lib')+':'+str(ROOT/'.tools/vllm-venv/lib/python3.12/site-packages/nvidia/nccl/lib')+':/usr/local/cuda/lib64','HOLDFAST_TOKEN_FILE':str(folder/'benchmark-token'),'HOLDFAST_VLLM_TOKEN_FILE':str(folder/'vllm-token'),'HOLDFAST_SPAN_FILE':str(ROOT/'.tools'/f'spans-{time.time_ns()}.jsonl'),'HOLDFAST_MAX_REQUESTS':'200000' if args.security_full else '5000' if args.judge else '1000','HOLDFAST_MAX_CONCURRENT':str(args.workers)}
     # Serve exactly the registered model the manifest was prepared for.
     served=args.security or args.security_full or args.judge or args.rag_answer or args.langfuse or (args.rag_beir and RAG_BEIR_STAGES[args.rag_beir])
     if served in POOLING_MODELS:
@@ -140,11 +140,11 @@ def main():
         elif args.security_full:
             # Stop starting new episodes 10 minutes before the batch limit; in-flight ones finish.
             command=security_full_command(str(ROOT/'.tools/bench-venv/bin/python'),ROOT,Path(args.manifest),Path(args.results),args.workers,max(60,args.seconds-600-round(time.monotonic()-start)))
-            bench_env['KEEL_SECURITY_TOKEN']=(folder/'benchmark-token').read_text()
+            bench_env['HOLDFAST_SECURITY_TOKEN']=(folder/'benchmark-token').read_text()
         elif args.security:
             from security_plan import model_entry
             command=security_command(str(ROOT/'.tools/bench-venv/bin/python'),ROOT,Path(args.manifest),Path(args.results),model_entry(args.security)['id'])
-            bench_env['KEEL_SECURITY_TOKEN']=(folder/'benchmark-token').read_text()
+            bench_env['HOLDFAST_SECURITY_TOKEN']=(folder/'benchmark-token').read_text()
         else:
             command=matrix_command(str(ROOT/'.tools/bench-venv/bin/python'),ROOT,args.manifest,args.results,args.max_jobs,args.artifacts)
         runner=subprocess.Popen(command,env=bench_env,cwd=ROOT);children.append(runner)
@@ -166,6 +166,6 @@ def main():
             try:
                 if child.is_running():child.kill()
             except psutil.NoSuchProcess:pass
-        report={'event':'batch_cleanup','peak_rss_bytes':peak_rss,'peak_scoped_disk_bytes':peak_disk,'last_resource_snapshot':last_resources,'seconds':round(time.monotonic()-start),'owned_processes_stopped':all(c.poll() is not None for c in children),'span_file':env['KEEL_SPAN_FILE']}
+        report={'event':'batch_cleanup','peak_rss_bytes':peak_rss,'peak_scoped_disk_bytes':peak_disk,'last_resource_snapshot':last_resources,'seconds':round(time.monotonic()-start),'owned_processes_stopped':all(c.poll() is not None for c in children),'span_file':env['HOLDFAST_SPAN_FILE']}
         (ROOT/'.tools/batch-lifecycle.json').write_text(json.dumps(report,indent=2));print(json.dumps(report),flush=True)
 if __name__=='__main__':main()

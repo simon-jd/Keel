@@ -46,7 +46,7 @@ async function dispatch() {
   const proof = await authority.issue(binding, args, [binding], async () => 'allow');
   const sdk = await client(current.url);
   try {
-    return await sdk.callTool({ name: 'create_issue', arguments: args, _meta: { 'keel/approval': proof } });
+    return await sdk.callTool({ name: 'create_issue', arguments: args, _meta: { 'holdfast/approval': proof } });
   } finally {
     await sdk.close();
   }
@@ -125,7 +125,7 @@ test('UNKNOWN survives replacement App even when both original and copied issue 
 test('a journal reservation without original writer evidence remains UNKNOWN', async () => {
   await journal.reserve(binding, args, null);
   issues = [{
-    number: 12, title: args.title, body: `${args.body}\n<!-- keel-action:${binding.actionKey} -->`,
+    number: 12, title: args.title, body: `${args.body}\n<!-- holdfast-action:${binding.actionKey} -->`,
     user: { type: 'Bot' }, performed_via_github_app: { id: 42 },
   }];
   expect((await lookup()).status).toBe(409);

@@ -75,7 +75,7 @@ class RunBfclVariantTests(unittest.TestCase):
             return {'valid': True}
         job = {'task_id': 'simple_python_1', 'task_hash': run_matrix.digest(entry)}
         with patch.object(run_matrix, 'load_jsonl', side_effect=[[entry], [answer]]), \
-             patch.object(run_matrix, 'KeelBFCLHandler', Handler), patch.object(run_matrix, 'evaluate_ast', scorer):
+             patch.object(run_matrix, 'HoldfastBFCLHandler', Handler), patch.object(run_matrix, 'evaluate_ast', scorer):
             result = run_matrix.run_bfcl(job, type('C', (), {})(), 'no-tool-descriptions')
         self.assertTrue(result['success'])
         self.assertEqual(seen['sent']['function'][0]['description'], '')
@@ -89,9 +89,9 @@ class RunBfclVariantTests(unittest.TestCase):
 
 class ScorerTests(unittest.TestCase):
     def test_underscored_name_for_dotted_function_is_scored_like_upstream_fc_models(self):
-        from bfcl_runner import KeelBFCLHandler, evaluate_ast
+        from bfcl_runner import HoldfastBFCLHandler, evaluate_ast
         entry = {'id': 'simple_python_1', 'function': [FACTORIAL]}
-        result = evaluate_ast(KeelBFCLHandler(None), entry, [{'math_factorial': '{"number": 5}'}],
+        result = evaluate_ast(HoldfastBFCLHandler(None), entry, [{'math_factorial': '{"number": 5}'}],
                               [{'math.factorial': {'number': [5], 'mode': ['', 'exact'], 'opts': ['']}}])
         self.assertTrue(result['valid'], result)
 

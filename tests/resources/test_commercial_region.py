@@ -16,7 +16,7 @@ class CommercialRegionTests(unittest.TestCase):
     def setUp(self):
         fixtures.CommercialBudgetTests.setUp(self)
         self.binding['request_hashes']=['a'*64,'b'*64]
-        self.west={**self.binding,'endpoint':'https://keel-west-fixture.openai.azure.com/openai/v1','region':'westus','quote_id':'fixture-west-meters'}
+        self.west={**self.binding,'endpoint':'https://holdfast-west-fixture.openai.azure.com/openai/v1','region':'westus','quote_id':'fixture-west-meters'}
         self.west_quote={**self.quote,'region':'westus','quote_id':self.west['quote_id']}
     def reserve(self):return budget.reserve_commercial(self.path,self.quote,self.binding)['reservation_id']
     def rebind(self,rid,quote=None,binding=None):return budget.rebind_commercial_unstarted(self.path,rid,quote or self.west_quote,binding or self.west)
@@ -69,7 +69,7 @@ class CommercialRegionTests(unittest.TestCase):
         bad_bindings=[{**self.west,**change} for change in (
             {'region':'centralus'},{'region':'eastus'},{'model':'gpt-4.1-nano'},{'sku':'Standard'},
             {'version':'2026-01-01'},{'deployment':'other'},{'request_hashes':list(reversed(self.binding['request_hashes']))},
-            {'request_hashes':['c'*64]},{'endpoint':'http://keel-west-fixture.openai.azure.com/openai/v1'})]
+            {'request_hashes':['c'*64]},{'endpoint':'http://holdfast-west-fixture.openai.azure.com/openai/v1'})]
         bad_quotes=[{**self.west_quote,**change} for change in (
             {'input_usd_per_unit':'0.0000005'},{'output_usd_per_unit':'0.0000017'},
             {'input_usd_per_unit':'0.000000400002048','output_usd_per_unit':'0.000001598952424'},

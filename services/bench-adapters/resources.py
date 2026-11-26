@@ -10,7 +10,7 @@ import resource_check
 # Batch/artifact stop, 50 MB under the 16 GB project share.
 DISK_STOP=15_950_000_000
 # Recorded vLLM batch peaks are 4.8-6.3 GB. 12 GB leaves room for agent tooling that runs
-# inside the repository while keeping batch + other Keel processes under the 16 GB share.
+# inside the repository while keeping batch + other Holdfast processes under the 16 GB share.
 BATCH_MEMORY_LIMIT=12_000_000_000
 TOTAL_MEMORY_LIMIT=16_000_000_000
 
@@ -58,12 +58,12 @@ def memory_snapshot():
             if info['status']==psutil.STATUS_ZOMBIE:
                 continue
             owned=any(Path(info[key]).is_relative_to(ROOT) for key in ('cwd','exe') if info[key])
-            # A Keel scope can establish ownership even with readable cwd/exe
+            # A Holdfast scope can establish ownership even with readable cwd/exe
             # outside the repository, such as a service running /usr/bin/node.
             if not owned:
                 try:
                     groups=(Path('/proc')/str(process.pid)/'cgroup').read_text()
-                    owned=any(part.startswith('keel-') or part.startswith('keel.')
+                    owned=any(part.startswith('holdfast-') or part.startswith('holdfast.')
                               for line in groups.splitlines() for part in line.split('/'))
                 except (FileNotFoundError,PermissionError):
                     continue
@@ -90,13 +90,13 @@ def memory_snapshot():
 
 
 def admit_resources(batch_limit=BATCH_MEMORY_LIMIT):
-    # A batch next to running Keel services (e.g. the Langfuse stack) may reserve less, never more.
+    # A batch next to running Holdfast services (e.g. the Langfuse stack) may reserve less, never more.
     if type(batch_limit)!=int or not 0<batch_limit<=BATCH_MEMORY_LIMIT:
         raise ValueError('INVALID_BATCH_MEMORY_LIMIT')
     disk=disk_snapshot()
     memory=memory_snapshot()
     # The batch is capped at batch_limit (checked every second). Leave at least its full
-    # reservation plus currently resident/reserved other Keel services under 16 GB.
+    # reservation plus currently resident/reserved other Holdfast services under 16 GB.
     if disk['total_bytes']>DISK_STOP:
         raise ValueError('BATCH_DISK_LIMIT')
     if (memory['batch_rss_bytes']>batch_limit or

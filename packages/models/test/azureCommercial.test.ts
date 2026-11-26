@@ -11,11 +11,11 @@ import { createRouter } from '../src/router.js';
 import { createAzureCommercialRoute, requestHash } from '../src/azureCommercial.js';
 import type { ChatRequest, ModelClient } from '../src/types.js';
 const root = new URL('../../../', import.meta.url).pathname;
-const temporary = mkdtempSync(join(tmpdir(), 'keel-commercial-'));
+const temporary = mkdtempSync(join(tmpdir(), 'holdfast-commercial-'));
 const server = setupServer();
 mkdirSync(join(root, '.secrets'), { recursive: true, mode: 0o700 });
 const keyDirectory = mkdtempSync(join(root, '.secrets/commercial-fixture-'));
-const endpoint = 'https://keel-fixture.openai.azure.com/openai/v1';
+const endpoint = 'https://holdfast-fixture.openai.azure.com/openai/v1';
 const request: ChatRequest = { model: 'local', messages: [{ role: 'user', content: 'synthetic fixture' }], tools: [], temperature: 0, seed: 0, maxTokens: 2048 };
 let sequence = 0;
 function fixture() {
@@ -23,8 +23,8 @@ function fixture() {
   mkdirSync(dir);
   const ledger = join(dir, 'ledger.json'); const keyFile = join(keyDirectory, String(sequence));
   writeFileSync(keyFile, 'fixture-private-key', { mode: 0o600 });
-  writeFileSync(ledger, JSON.stringify({ schema_version: 1, project: 'keel', currency: 'USD', project_limit_usd: '10', gate_usd: '9', reservations: [] }));
-  const binding = { endpoint, deployment: 'keel-mini', model: 'gpt-4.1-mini', version: '2025-04-14', region: 'eastus', sku: 'GlobalStandard', quote_id: 'fixture-retail-meters', request_hashes: [requestHash(request, 'keel-mini')] };
+  writeFileSync(ledger, JSON.stringify({ schema_version: 1, project: 'holdfast', currency: 'USD', project_limit_usd: '10', gate_usd: '9', reservations: [] }));
+  const binding = { endpoint, deployment: 'holdfast-mini', model: 'gpt-4.1-mini', version: '2025-04-14', region: 'eastus', sku: 'GlobalStandard', quote_id: 'fixture-retail-meters', request_hashes: [requestHash(request, 'holdfast-mini')] };
   const quote = { kind: 'commercial_api', provider: 'azure', currency: 'USD', unit: 'token', source: 'https://prices.azure.com/api/retail/prices', quoted_at: new Date(Date.now() - 1000).toISOString(), valid_until: new Date(Date.now() + 3600000).toISOString(), model: binding.model, version: binding.version, sku: binding.sku, region: binding.region, quote_id: binding.quote_id, input_usd_per_unit: '0.0000004', output_usd_per_unit: '0.0000016' };
   const result = spawnSync('python3', ['-c', 'import sys,json;sys.path.insert(0,sys.argv[1]);import budget;d=json.load(sys.stdin);print(json.dumps(budget.reserve_commercial(d["ledger"],d["quote"],d["binding"])))', join(root, 'scripts')], { input: JSON.stringify({ ledger, quote, binding }), encoding: 'utf8' });
   if (result.status !== 0) throw new Error(result.stderr);
@@ -59,7 +59,7 @@ it('sends only fixed Azure wire fields and refuses unapproved input before consu
   }
   expect(dispatches).toBe(0);
   await collect(client);
-  expect(body).toMatchObject({ model: 'keel-mini', n: 1, max_completion_tokens: 2048, seed: 0, temperature: 0 });
+  expect(body).toMatchObject({ model: 'holdfast-mini', n: 1, max_completion_tokens: 2048, seed: 0, temperature: 0 });
   expect(body).not.toHaveProperty('max_tokens');
   expect(JSON.stringify(JSON.parse(readFileSync(config.ledger, 'utf8')))).not.toMatch(/fixture-private-key|synthetic fixture|private-input/);
 });
@@ -121,14 +121,14 @@ it('exports real safe Azure accounting spans without keys, prompts, bodies or en
     await collect(createRouter({ local: await createAzureCommercialRoute(config) }));
     await tracing.forceFlush();
     expect(spans).toHaveLength(1);
-    expect(spans[0]).toMatchObject({ attributes: { 'gen_ai.provider.name': 'azureCommercial', 'gen_ai.request.model': 'keel-mini', 'keel.attempt_count': 1, 'keel.cost_status': 'known' } });
+    expect(spans[0]).toMatchObject({ attributes: { 'gen_ai.provider.name': 'azureCommercial', 'gen_ai.request.model': 'holdfast-mini', 'holdfast.attempt_count': 1, 'holdfast.cost_status': 'known' } });
     expect(JSON.stringify(spans)).not.toMatch(/fixture-private-key|synthetic fixture|openai.azure.com|Bearer|api-key/);
   } finally { await tracing.shutdown(); }
 });
 
 it('wrong fixed endpoint, deployment, model, version and persisted caps cannot dispatch', async () => {
   const config = fixture(); respond();
-  for (const changed of [{ endpoint: 'http://keel-fixture.openai.azure.com/openai/v1' }, { model: 'gpt-4.1-nano' }, { version: '2026-01-01' }, { region: 'centralus' }]) {
+  for (const changed of [{ endpoint: 'http://holdfast-fixture.openai.azure.com/openai/v1' }, { model: 'gpt-4.1-nano' }, { version: '2026-01-01' }, { region: 'centralus' }]) {
     await expect(createAzureCommercialRoute({ ...config, binding: { ...config.binding, ...changed } })).rejects.toMatchObject({ code: 'configuration' });
   }
   await expect(createAzureCommercialRoute({ ...config, binding: { ...config.binding, deployment: 'other-deployment' } })).rejects.toMatchObject({ code: 'budget_denied' });
@@ -139,7 +139,7 @@ it('wrong fixed endpoint, deployment, model, version and persisted caps cannot d
 it('admits westus only after the audited zero-attempt operator transition and retains ten-attempt ceiling', async () => {
   const config = fixture();
   const item = JSON.parse(readFileSync(config.ledger, 'utf8')).reservations[0];
-  const binding = { ...config.binding, endpoint: 'https://keel-west-fixture.openai.azure.com/openai/v1', region: 'westus', quote_id: 'fixture-west-retail-meters' };
+  const binding = { ...config.binding, endpoint: 'https://holdfast-west-fixture.openai.azure.com/openai/v1', region: 'westus', quote_id: 'fixture-west-retail-meters' };
   const quote = { ...item.quote, region: 'westus', quote_id: binding.quote_id };
   await expect(createAzureCommercialRoute({ ...config, binding })).rejects.toMatchObject({ code: 'budget_denied' });
   const quoteFile = join(temporary, 'west-quote.json'); const bindingFile = join(temporary, 'west-binding.json');

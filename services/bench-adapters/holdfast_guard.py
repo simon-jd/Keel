@@ -11,7 +11,7 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[2]
 
 
-class KeelGuard:
+class HoldfastGuard:
     def __init__(self, config_path, state_path):
         self.config_path = Path(config_path).resolve()
         self.state_path = Path(state_path).resolve()

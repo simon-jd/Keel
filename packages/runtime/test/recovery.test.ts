@@ -30,7 +30,7 @@ test('resumeAfterCrashDoesNotRepeatSideEffects', async () => {
   const pending = (await db.client.query('SELECT * FROM actions WHERE run_id=$1', [id])).rows[0];
   expect(pending.status).toBe('PENDING');
   let lookupSawUnknown = false;
-  const tool = defineTool({ name: 'counter.write', schema: z.object({ value: z.number() }), sideEffect: true,
+  const tool = defineTool({ description: 'fixture', name: 'counter.write', schema: z.object({ value: z.number() }), sideEffect: true,
     async run(_args, ctx) { await db.client.query('UPDATE effect_counter SET n=n+1 WHERE action_key=$1', [ctx.actionKey]); return 2; },
     async lookup(key) {
       lookupSawUnknown = (await db.client.query('SELECT status FROM actions WHERE action_key=$1', [key])).rows[0].status === 'UNKNOWN';
@@ -52,7 +52,7 @@ test('resumeAfterCrashDoesNotRepeatSideEffects', async () => {
 // Throwing after effect commit is ambiguous, including when a provider lookup itself fails.
 test.each(['missing', 'throws', 'done', 'absent'] as const)('effect then exception: %s lookup', async mode => {
   const id = randomUUID(); let executions = 0;
-  const tool = defineTool({ name: 'counter.write', schema: z.object({ value: z.number() }), sideEffect: true,
+  const tool = defineTool({ description: 'fixture', name: 'counter.write', schema: z.object({ value: z.number() }), sideEffect: true,
     async run(_args, ctx) { executions++; await db.client.query('INSERT INTO effect_counter VALUES ($1,1) ON CONFLICT (action_key) DO UPDATE SET n=effect_counter.n+1', [ctx.actionKey]); throw new Error('secret result'); },
     ...(mode === 'missing' ? {} : { async lookup() { if (mode === 'throws') throw new Error('secret'); return mode; } }),
   });
@@ -68,7 +68,7 @@ test.each(['missing', 'throws', 'done', 'absent'] as const)('effect then excepti
 // Restarting a waiting run must not reset spent model calls or tool cap.
 test('durable budget survives store replacement and approval resume', async () => {
   const id = randomUUID();
-  const tool = defineTool({ name: 'counter.write', schema: z.object({ value: z.number() }), sideEffect: true, async run() { return 'ok'; } });
+  const tool = defineTool({ description: 'fixture', name: 'counter.write', schema: z.object({ value: z.number() }), sideEffect: true, async run() { return 'ok'; } });
   const base = { store: db.store, model: scripted([call({ value: 1 }, tool.name)]), tools: [tool], budget: { modelCalls: 1, toolCalls: 1 } };
   const waiting = await runAgent(id, task, base);
   const result = await runAgent(id, task, { ...base, store: new PostgresStore(db.url), approvals: [waiting.approval!] });

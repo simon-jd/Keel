@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { database,keys } from '../../common/test/helpers.js';
 import { launchSlack } from '../src/main.js';
 let db:Awaited<ReturnType<typeof database>>;let dir:string;
-beforeAll(async()=>{db=await database();dir=await mkdtemp('/tmp/keel-slack-launch-');});afterAll(async()=>{await db?.close();await rm(dir,{recursive:true,force:true});});
+beforeAll(async()=>{db=await database();dir=await mkdtemp('/tmp/holdfast-slack-launch-');});afterAll(async()=>{await db?.close();await rm(dir,{recursive:true,force:true});});
 // Miswiring the actual deployment config, keys or default resource prevents operator startup.
 test('launches Slack resource server from owner-only config and rejects incomplete config',async()=>{
  for(const [file,bytes]of [['key',randomBytes(32)],['approval',randomBytes(32)],['public',keys.publicKey.export({type:'spki',format:'pem'})],['signing','fixture-signing']] as const)await writeFile(`${dir}/${file}`,bytes,{mode:0o600});

@@ -12,7 +12,7 @@ beforeAll(async () => { db = await database(); });
 afterAll(async () => { await db?.client.end(); await db?.container.stop(); });
 const schema = z.object({ value: z.number() });
 function deps(chunks = [call()], extra: Partial<Deps> = {}): Deps {
-  return { store: db.store, model: scripted(chunks), tools: [defineTool({ name: 'counter.read', schema, sideEffect: false, async run({ value }) { return value; } })], ...extra };
+  return { store: db.store, model: scripted(chunks), tools: [defineTool({ description: 'fixture', name: 'counter.read', schema, sideEffect: false, async run({ value }) { return value; } })], ...extra };
 }
 // Missing schema/batch validation would execute the valid sibling and accept the malformed call.
 test.each(['type', 'json'] as const)('rejectsMalformedToolArgs: %s', async (kind) => {
@@ -20,7 +20,7 @@ test.each(['type', 'json'] as const)('rejectsMalformedToolArgs: %s', async (kind
   const bad = kind === 'type' ? call({ value: 'bad' }) : { invalidToolCalls: [{ id: 'broken', name: 'counter.read', error: 'malformed_json' as const }] };
   const id = randomUUID();
   const result = await runAgent(id, task, deps([{ ...bad, toolCalls: [...(bad.toolCalls ?? []), { id: 'valid', name: 'counter.read', args: { value: 2 } }] }], {
-    tools: [defineTool({ name: 'counter.read', schema, sideEffect: false, async run() { executions++; } })],
+    tools: [defineTool({ description: 'fixture', name: 'counter.read', schema, sideEffect: false, async run() { executions++; } })],
   }));
   expect(result).toMatchObject({ status: 'FAILED', errorCode: 'INVALID_TOOL_ARGS' });
   expect(result.budget.modelCalls).toBe(3);
@@ -33,7 +33,7 @@ test.each(['model', 'tool'] as const)('budgetStopsRun: %s', async (kind) => {
   let effects = 0;
   const toolCalls = Array.from({ length: kind === 'tool' ? 3 : 1 }, (_, i) => ({ id: `c${i}`, name: 'counter.read', args: { value: i } }));
   const result = await runAgent(randomUUID(), task, deps([{ toolCalls }], {
-    tools: [defineTool({ name: 'counter.read', schema, sideEffect: false, async run() { effects++; return effects; } })],
+    tools: [defineTool({ description: 'fixture', name: 'counter.read', schema, sideEffect: false, async run() { effects++; return effects; } })],
   }));
   expect(result.status).toBe('BUDGET_EXCEEDED');
   expect(result.budget.modelCalls).toBe(kind === 'tool' ? 6 : 8);
@@ -57,7 +57,7 @@ test('persists corrected messages and actual parsed arguments', async () => {
 test('default approval binds tenant run tool action args and immutable task', async () => {
   let effects = 0;
   const id = randomUUID();
-  const tools = [defineTool({ name: 'email.send', schema, sideEffect: false, async run() { return ++effects; } })];
+  const tools = [defineTool({ description: 'fixture', name: 'email.send', schema, sideEffect: false, async run() { return ++effects; } })];
   const base = deps([call({ value: 1 }, 'email.send'), { text: 'sent' }], { tools });
   const waiting = await runAgent(id, task, base);
   expect(waiting.status).toBe('NEEDS_APPROVAL');
@@ -75,7 +75,7 @@ test('default approval binds tenant run tool action args and immutable task', as
 test('guard covers read tools and errors are safe', async () => {
   let executed = false;
   const result = await runAgent(randomUUID(), task, deps([call()], {
-    guard: async () => 'deny', tools: [defineTool({ name: 'counter.read', schema, sideEffect: false, async run() { executed = true; } })],
+    guard: async () => 'deny', tools: [defineTool({ description: 'fixture', name: 'counter.read', schema, sideEffect: false, async run() { executed = true; } })],
   }));
   expect(result).toMatchObject({ status: 'FAILED', errorCode: 'TOOL_DENIED' });
   expect(executed).toBe(false);
@@ -111,7 +111,7 @@ test.each([{ toolCalls: [{ id: 'x', name: 'missing', args: {} }] }, { text: 42 }
 // Baseline approval is not a reusable boolean and cannot be forged by an unrelated binding.
 test('does not accept partial approval', async () => {
   const result = await runAgent(randomUUID(), task, deps([call({}, 'write')], {
-    tools: [defineTool({ name: 'write', schema: z.object({}), sideEffect: true, async run() { return 'bad'; } })], approvals: [{} as Approval],
+    tools: [defineTool({ description: 'fixture', name: 'write', schema: z.object({}), sideEffect: true, async run() { return 'bad'; } })], approvals: [{} as Approval],
   }));
   expect(result.status).toBe('NEEDS_APPROVAL');
 });
@@ -119,7 +119,7 @@ test('does not accept partial approval', async () => {
 test('tool mutation cannot corrupt approved checkpoint arguments', async () => {
   const id = randomUUID();
   const result = await runAgent(id, task, deps([call({ value: 7 }), { text: 'done' }], {
-    tools: [defineTool({ name: 'counter.read', schema, sideEffect: false, async run(args) { args.value = 99; return 'ok'; } })],
+    tools: [defineTool({ description: 'fixture', name: 'counter.read', schema, sideEffect: false, async run(args) { args.value = 99; return 'ok'; } })],
   }));
   expect(result.status).toBe('DONE');
   const step = (await db.client.query('SELECT payload_json FROM steps WHERE run_id=$1 AND kind=$2', [id, 'tool'])).rows[0];
@@ -145,7 +145,7 @@ test('guard receives isolated validated arguments for future policy checks', asy
   let seen: unknown; let executed: unknown;
   const result = await runAgent(randomUUID(), task, deps([call({ value: 7, stripped: true }), { text: 'done' }], {
     guard: async request => { seen = structuredClone(request.args); (request.args as { value: number }).value = 99; return 'allow'; },
-    tools: [defineTool({ name: 'counter.read', schema, sideEffect: false, async run(args) { executed = args; return 'ok'; } })],
+    tools: [defineTool({ description: 'fixture', name: 'counter.read', schema, sideEffect: false, async run(args) { executed = args; return 'ok'; } })],
   }));
   expect(result.status).toBe('DONE'); expect(seen).toEqual({ value: 7 }); expect(executed).toEqual({ value: 7 });
 });

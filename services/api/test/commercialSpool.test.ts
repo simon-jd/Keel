@@ -21,9 +21,9 @@ vi.mock('../../../packages/models/src/azureCommercial.js',async importOriginal=>
 import {createAzureJudgeRoute} from '../../../packages/models/src/azureCommercial.js';
 import {main} from '../src/routes/commercialJudge.js';
 function fixture(){
- const directory=mkdtempSync(join(tmpdir(),'keel-durable-spool-')),config=join(directory,'config.json'),output=join(directory,'report.json'),spans=join(directory,'safe-spans.jsonl');
+ const directory=mkdtempSync(join(tmpdir(),'holdfast-durable-spool-')),config=join(directory,'config.json'),output=join(directory,'report.json'),spans=join(directory,'safe-spans.jsonl');
  writeFileSync(config,JSON.stringify({ledger:join(directory,'synthetic-ledger'),reservationId:'synthetic-no-admission',keyFile:join(directory,'synthetic-no-key'),binding,inputPerMillion:'0.4',outputPerMillion:'1.6'}),{mode:0o600});
- vi.stubEnv('KEEL_SPAN_FILE',spans);vi.stubGlobal('fetch',()=>{throw new Error('NETWORK_FORBIDDEN');});return {directory,config,output,spans};
+ vi.stubEnv('HOLDFAST_SPAN_FILE',spans);vi.stubGlobal('fetch',()=>{throw new Error('NETWORK_FORBIDDEN');});return {directory,config,output,spans};
 }
 afterEach(()=>{vi.unstubAllEnvs();vi.unstubAllGlobals();vi.mocked(createAzureJudgeRoute).mockClear();state.operations=[];state.spanFd=-1;state.spanCreated=false;state.failParentOnce=false;state.failFileOnce=false;state.beforeClaim=false;});
 test('durable spool parent is fsynced before the CLI can claim a route',async()=>{

@@ -35,7 +35,7 @@ const writerSchema = z.object({
   installationId: z.number().int().positive(),
   apiBase: z.string(),
 }).strict();
-const marker = (key: string) => `<!-- keel-action:${key} -->`;
+const marker = (key: string) => `<!-- holdfast-action:${key} -->`;
 
 /** Installation identity only. This factory deliberately has no OAuthService/user-token fallback. */
 export function githubTools(config: GithubConfig): ToolSpec[] {

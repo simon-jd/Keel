@@ -48,7 +48,7 @@ export class PostgresTokenStore {
         } catch (error) { throw safeError(error); }
     }
     async withLock<T>(tenant: string, provider: Provider, run: (client: DatabaseSession) => Promise<T>): Promise<T> {
-        const key = JSON.stringify(['keel-oauth', tenant, provider]);
+        const key = JSON.stringify(['holdfast-oauth', tenant, provider]);
         return this.withClient(async client => {
             await client.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [key]);
             try { return await run(client); }

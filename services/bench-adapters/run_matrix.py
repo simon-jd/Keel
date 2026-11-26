@@ -12,11 +12,11 @@ import time
 from loguru import logger
 logger.remove()
 logging.disable(logging.CRITICAL)
-from keel_client import KeelClient
+from holdfast_client import HoldfastClient
 from artifacts import ArtifactStore, ArtifactLimit
 from provenance import execution_identity, verify_execution, validate_resume
-from tau2_agent import KeelTauAgent, model_boundary
-from bfcl_runner import KeelBFCLHandler, evaluate_ast
+from tau2_agent import HoldfastTauAgent, model_boundary
+from bfcl_runner import HoldfastBFCLHandler, evaluate_ast
 from local_models import MODELS, PROMPT_VARIANTS, model_key, strip_tool_descriptions
 from tau2.registry import registry
 from tau2.runner.helpers import select_run_tasks
@@ -71,14 +71,14 @@ def prepare(path,per_domain=None,bfcl_count=None,model='qwen3-8b-awq',prompt_var
         if bfcl_count is not None:entries=entries[:bfcl_count]
         for entry in entries:jobs.append({'benchmark':'bfcl','category':category,'task_id':entry['id'],'seed':0,'task_hash':digest(entry)})
     for i,job in enumerate(jobs):job['job_id']=i
-    manifest={'schema':3,'implementation':execution['implementation'],'released_plan':released_plan().model_dump(mode='json'),'git_sha':execution['git_sha'],'dataset_commits':PINS,'model':chosen,'simulator':chosen,'judge':chosen,'prompt_variant':prompt_variant,'protocol':'tau2 half-duplex text, original ALL evaluation and semantic communicate; BFCL v4 simple_python original AST','subset':{'per_domain':per_domain,'bfcl_count':bfcl_count},'seeds':[0,1,2],'seed_usage':'orchestrator agent/user RNG and Keel provider request seed; temperature 0 may make repeats identical','jobs':jobs,'commercial':{'openai':'unrun: no dispatch-bound paid admission configured','anthropic':'unrun: no dispatch-bound paid admission configured'},'limits':{'max_steps':100,'max_errors':10,'per_task_seconds':900,'max_requests':1000,'max_gpu_seconds':14400}}
+    manifest={'schema':3,'implementation':execution['implementation'],'released_plan':released_plan().model_dump(mode='json'),'git_sha':execution['git_sha'],'dataset_commits':PINS,'model':chosen,'simulator':chosen,'judge':chosen,'prompt_variant':prompt_variant,'protocol':'tau2 half-duplex text, original ALL evaluation and semantic communicate; BFCL v4 simple_python original AST','subset':{'per_domain':per_domain,'bfcl_count':bfcl_count},'seeds':[0,1,2],'seed_usage':'orchestrator agent/user RNG and Holdfast provider request seed; temperature 0 may make repeats identical','jobs':jobs,'commercial':{'openai':'unrun: no dispatch-bound paid admission configured','anthropic':'unrun: no dispatch-bound paid admission configured'},'limits':{'max_steps':100,'max_errors':10,'per_task_seconds':900,'max_requests':1000,'max_gpu_seconds':14400}}
     if tuple(bfcl_categories)!=('simple_python',):manifest['bfcl_categories']=list(bfcl_categories)
     path.parent.mkdir(parents=True,exist_ok=True)
     with path.open('x') as out:json.dump(manifest,out,indent=2)
     print(json.dumps({'event':'manifest_created','jobs':len(jobs),'manifest_hash':digest(manifest)}))
 
 @contextmanager
-def only_keel_network():
+def only_holdfast_network():
     """Fail closed against accidental upstream SDK/provider/vLLM bypass in this process."""
     original=socket.socket.connect;original_ex=socket.socket.connect_ex
     def checked(sock,address):
@@ -107,7 +107,7 @@ def run_bfcl(job,client,prompt_variant='original'):
     if digest(entry)!=job['task_hash']:raise RuntimeError('TASK_DRIFT')
     answer=next(e for e in load_jsonl(bfcl_data()/f'possible_answer/BFCL_v4_{category}.json') if e['id']==entry['id'])
     client.benchmark_artifact={'entry':entry,'ground_truth':answer['ground_truth']}
-    handler=KeelBFCLHandler(client)
+    handler=HoldfastBFCLHandler(client)
     # The variant changes only what the model sees; scoring always uses the original entry.
     sent=entry if prompt_variant=='original' else {**entry,'function':strip_tool_descriptions(entry['function'])}
     result,_=handler.inference(sent,include_input_log=False,exclude_state_log=True)
@@ -139,7 +139,7 @@ def run(manifest_path,result_path,max_jobs,artifacts=None):
                 break
             count+=1
             start=time.monotonic()
-            client=KeelClient('http://127.0.0.1:18080',token,seed=job['seed'],max_calls=1000-dispatched)
+            client=HoldfastClient('http://127.0.0.1:18080',token,seed=job['seed'],max_calls=1000-dispatched)
             record={
                 **job,
                 'manifest_hash':digest(manifest),
@@ -154,7 +154,7 @@ def run(manifest_path,result_path,max_jobs,artifacts=None):
             }
             stop=False
             try:
-                with only_keel_network():
+                with only_holdfast_network():
                     record.update(run_tau(job,client) if job['benchmark']=='tau2' else run_bfcl(job,client,variant))
                 record['status']='completed'
             except ArtifactLimit as error:

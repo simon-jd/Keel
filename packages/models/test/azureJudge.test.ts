@@ -18,14 +18,14 @@ import {createAzureJudgeRoute} from '../src/azureCommercial.js';
 import {createRouter} from '../src/router.js';
 import type {ChatRequest,ModelClient} from '../src/types.js';
 const root=new URL('../../../',import.meta.url).pathname;
-const temp=mkdtempSync(join(tmpdir(),'keel-judge-commercial-'));
+const temp=mkdtempSync(join(tmpdir(),'holdfast-judge-commercial-'));
 mkdirSync(join(root,'.secrets'),{recursive:true,mode:0o700});
 const keys=mkdtempSync(join(root,'.secrets/synthetic-task9-'));
 let sequence=0,dispatches=0;
 function fixture(){
  const dir=join(temp,String(++sequence));mkdirSync(dir);const ledger=join(dir,'ledger.json'),keyFile=join(keys,String(sequence));
  writeFileSync(keyFile,'synthetic-private-key',{mode:0o600});
- writeFileSync(ledger,JSON.stringify({schema_version:1,project:'keel',currency:'USD',project_limit_usd:'10',gate_usd:'9',reservations:[]}));
+ writeFileSync(ledger,JSON.stringify({schema_version:1,project:'holdfast',currency:'USD',project_limit_usd:'10',gate_usd:'9',reservations:[]}));
  const quoteId=`synthetic-quote-${sequence}`;
  const quote={kind:'commercial_api',provider:'azure',currency:'USD',unit:'token',source:'https://prices.azure.com/api/retail/prices',quoted_at:new Date(Date.now()-1000).toISOString(),valid_until:new Date(Date.now()+3600000).toISOString(),model:policy.model,version:policy.version,region:policy.region,sku:policy.sku,quote_id:quoteId,input_usd_per_unit:'0.0000004',output_usd_per_unit:'0.0000016'};
  const profile=prepareJudgeProfile(quoteId,hash(canonical(quote))),binding=profile.binding;
@@ -100,7 +100,7 @@ it('direct commercial CLI tracing emits durable bounded metadata-only spans with
   const client=createRouter({azureJudge:await createAzureJudgeRoute(f.config)});
   for await(const _chunk of client.stream(f.profile.requests[0]!,{signal:AbortSignal.timeout(5000),commercialLogical:0,run_id:'123e4567-e89b-12d3-a456-426614174000',call_id:'123e4567-e89b-12d3-a456-426614174000:1'})){}
   await trace.forceFlush();expect(trace.failed()).toBe(false);
-  const raw=readFileSync(path,'utf8'),span=JSON.parse(raw);expect(span).toMatchObject({name:'llm',attributes:{'gen_ai.provider.name':'azureCommercial','gen_ai.request.model':policy.deployment,'keel.call_id':'123e4567-e89b-12d3-a456-426614174000:1','keel.attempt_count':1,'keel.cost_status':'known'}});
+  const raw=readFileSync(path,'utf8'),span=JSON.parse(raw);expect(span).toMatchObject({name:'llm',attributes:{'gen_ai.provider.name':'azureCommercial','gen_ai.request.model':policy.deployment,'holdfast.call_id':'123e4567-e89b-12d3-a456-426614174000:1','holdfast.attempt_count':1,'holdfast.cost_status':'known'}});
   expect(span.traceId).toMatch(/^[a-f0-9]{32}$/);expect(raw).not.toMatch(/synthetic-private-key|Synthetic adverse verdict|synthetic-0|openai.azure.com|api-key|response_format/);
   expect(()=>startCommercialTracing(path)).toThrow();
  }finally{await trace.shutdown();}

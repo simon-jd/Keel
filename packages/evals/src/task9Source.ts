@@ -16,7 +16,7 @@ const FROZEN_BINDINGS={protocol:'bfcl-single-turn-v1',population:400,selection:'
 const fixtureDirectories=new Set<string>();
 /** Disposable Vitest directories only. The production CLI never calls this entry point. */
 export function registerFixtureWorkspaceForTests(directory:string){
- requireValue(process.env.NODE_ENV==='test'&&process.env.VITEST==='true'&&dirname(resolve(directory))===resolve(tmpdir())&&/^keel-annotation-fixture-/.test(directory.slice(directory.lastIndexOf('/')+1)),'FIXTURE_ADMISSION_UNAVAILABLE');
+ requireValue(process.env.NODE_ENV==='test'&&process.env.VITEST==='true'&&dirname(resolve(directory))===resolve(tmpdir())&&/^holdfast-annotation-fixture-/.test(directory.slice(directory.lastIndexOf('/')+1)),'FIXTURE_ADMISSION_UNAVAILABLE');
  owned(directory,true);fixtureDirectories.add(directory);
 }
 

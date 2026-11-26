@@ -176,8 +176,8 @@ def report_command(args):
 def rescore_command(args):
     import sys
     sys.path.insert(0, str(ROOT / '.tools/bench-upstream/gorilla-6ea57973c7a6097fd7c5915698c54c17c5b1b6c8/berkeley-function-call-leaderboard'))
-    from bfcl_runner import KeelBFCLHandler, evaluate_ast
-    handler = KeelBFCLHandler(None)
+    from bfcl_runner import HoldfastBFCLHandler, evaluate_ast
+    handler = HoldfastBFCLHandler(None)
     rows = latest(load_jsonl(args.results))
     summary = {'results_file': Path(args.results).name, 'tasks': len(rows), 'recorded_successes': 0, 'rescored_successes': 0, 'changed': []}
     for task, row in sorted(rows.items()):

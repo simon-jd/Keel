@@ -16,7 +16,7 @@ export function createSpanSpool(path:string,maxBytes=32_000_000,durable=false):E
   }catch(error){closeSync(fd);throw error;}
   return {export(spans,callback){
     try{
-      const text=spans.map(s=>JSON.stringify({format:'keel-otel-span-v1',...s.spanContext(),parentSpanContext:s.parentSpanContext,name:s.name,kind:s.kind,startTime:s.startTime,endTime:s.endTime,duration:s.duration,status:s.status,attributes:s.attributes,resource:s.resource.attributes,instrumentationScope:s.instrumentationScope})+'\n').join('');
+      const text=spans.map(s=>JSON.stringify({format:'holdfast-otel-span-v1',...s.spanContext(),parentSpanContext:s.parentSpanContext,name:s.name,kind:s.kind,startTime:s.startTime,endTime:s.endTime,duration:s.duration,status:s.status,attributes:s.attributes,resource:s.resource.attributes,instrumentationScope:s.instrumentationScope})+'\n').join('');
       const buffer=Buffer.from(text);if(closed||bytes+buffer.length>maxBytes)throw new Error('SPOOL_LIMIT');
       let offset=0;while(offset<buffer.length)offset+=writeSync(fd,buffer,offset,buffer.length-offset);bytes+=buffer.length;if(durable)fsyncSync(fd);callback({code:0});
     }catch{callback({code:1});}

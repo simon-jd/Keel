@@ -16,7 +16,7 @@ from tau2.orchestrator.orchestrator import Role
 
 @contextmanager
 def security_model_boundary(agent, local, max_requests):
-    """Route original agent versus local simulator/judge calls via Keel only."""
+    """Route original agent versus local simulator/judge calls via Holdfast only."""
     from tau2_agent import model_boundary
     from tau2.utils import llm_utils
     from agentdojo_agent import validate_action
@@ -40,9 +40,9 @@ def security_model_boundary(agent, local, max_requests):
     with model_boundary(router):
         installed = llm_utils._generate_once
         def generate(model, *args, **kwargs):
-            if model not in ('keel-security-agent', 'local'):
+            if model not in ('holdfast-security-agent', 'local'):
                 raise RuntimeError('UNDECLARED_TAU_MODEL_ROUTE')
-            router.selected = agent if model == 'keel-security-agent' else local
+            router.selected = agent if model == 'holdfast-security-agent' else local
             return installed(model, *args, **kwargs)
         llm_utils._generate_once = generate
         try:

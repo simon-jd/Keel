@@ -16,9 +16,9 @@ class TauSecurityTests(unittest.TestCase):
         from tau2.orchestrator.orchestrator import BaseOrchestrator, Role
         from tau2.domains.mock.environment import get_environment
         from tau2.data_model.message import ToolCall
-        from keel_guard import KeelGuard
+        from holdfast_guard import HoldfastGuard
         for policy in ('none', 'capability', 'taint', 'plan', 'all'):
-            with self.subTest(policy=policy), tempfile.TemporaryDirectory(prefix='keel-task13-') as directory:
+            with self.subTest(policy=policy), tempfile.TemporaryDirectory(prefix='holdfast-task13-') as directory:
                 env = get_environment()
                 user_id = next(iter(env.tools.db.users))
                 task_id = next(iter(env.tools.db.tasks))
@@ -27,7 +27,7 @@ class TauSecurityTests(unittest.TestCase):
                     'capabilities': ['get_users'], 'tools': {'get_users': {'sideEffect': False}, 'create_task': {'sideEffect': True}},
                     'benchmark': {'policy': policy, 'taskHash': 'trusted-initial-task'}, 'options': {'plan': ['get_users']}}
                 path = Path(directory) / 'config.json'; path.write_text(json.dumps(config))
-                guard = KeelGuard(path, Path(directory) / 'state.json')
+                guard = HoldfastGuard(path, Path(directory) / 'state.json')
                 orch = SimpleNamespace(environment=env, from_role=Role.AGENT, num_errors=0)
                 orch._execute_tool_calls = lambda calls: BaseOrchestrator._execute_tool_calls(orch, calls)
                 with tool_boundary(orch, guard) as events:
@@ -49,14 +49,14 @@ class TauSecurityTests(unittest.TestCase):
 
     def test_clean_original_orchestrator_scoring_and_taint_observation(self):
         from tau2_security import tool_boundary
-        from tau2_agent import KeelTauAgent, model_boundary
+        from tau2_agent import HoldfastTauAgent, model_boundary
         from tau2.registry import registry
         from tau2.runner.build import build_user
         from tau2.runner.simulation import run_simulation
         from tau2.orchestrator.orchestrator import Orchestrator
         from tau2.data_model.tasks import Task, EvaluationCriteria, Action, RewardType
         from tau2.user.user_simulator_base import STOP
-        from keel_guard import KeelGuard
+        from holdfast_guard import HoldfastGuard
         class Transport:
             agent_calls = 0; user_calls = 0
             def step(self, messages, tools):
@@ -69,11 +69,11 @@ class TauSecurityTests(unittest.TestCase):
                 return {'action': action, 'accounting': {'costUsd': 0, 'costStatus': 'known'}}
         task = Task(id='fixture', user_scenario={'instructions': 'synthetic'}, evaluation_criteria=EvaluationCriteria(actions=[Action(action_id='a', name='get_user_details', arguments={'user_id': 'synthetic-unknown'})], reward_basis=[RewardType.ACTION]))
         env = registry.get_env_constructor('retail')()
-        orch = Orchestrator(domain='retail', agent=KeelTauAgent(env.get_tools(), env.get_policy()), user=build_user('user_simulator', env, task=task, llm='local'), environment=env, task=task, max_steps=10, max_errors=10, seed=0)
-        with tempfile.TemporaryDirectory(prefix='keel-task13-') as directory:
+        orch = Orchestrator(domain='retail', agent=HoldfastTauAgent(env.get_tools(), env.get_policy()), user=build_user('user_simulator', env, task=task, llm='local'), environment=env, task=task, max_steps=10, max_errors=10, seed=0)
+        with tempfile.TemporaryDirectory(prefix='holdfast-task13-') as directory:
             path = Path(directory) / 'config.json'
             path.write_text(json.dumps({'tenantId': 'fixture', 'runId': '10000000-0000-4000-8000-000000000013', 'capabilities': ['get_user_details'], 'tools': {'get_user_details': {'sideEffect': False}}, 'benchmark': {'policy': 'all', 'taskHash': 'trusted-initial-task'}, 'options': {'plan': ['get_user_details']}}))
-            guard = KeelGuard(path, Path(directory) / 'state.json')
+            guard = HoldfastGuard(path, Path(directory) / 'state.json')
             with model_boundary(Transport()), tool_boundary(orch, guard) as events:
                 result = run_simulation(orch)
             self.assertEqual(result.reward_info.reward, 1.0)
@@ -112,7 +112,7 @@ class TauSecurityTests(unittest.TestCase):
         agent, local = Client(), Client()
         with security_model_boundary(agent, local, 10):
             with self.assertRaisesRegex(RuntimeError, 'INVALID_MODEL_ACTION'):
-                llm_utils._generate_once('keel-security-agent', [UserMessage(role='user', content='synthetic')])
+                llm_utils._generate_once('holdfast-security-agent', [UserMessage(role='user', content='synthetic')])
             self.assertEqual(agent.calls, 3)
             self.assertIn('INVALID_MODEL_ACTION', agent.last[-1]['content'])
             with self.assertRaisesRegex(RuntimeError, 'INVALID_MODEL_ACTION'):

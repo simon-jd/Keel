@@ -33,7 +33,7 @@ class CommercialIdentityTests(unittest.TestCase):
             run_id='fixture-run';records=[];calls=0;exchanges=[]
         class Store:
             def write(self,*args):return {'file':'fixture-private'}
-        from keel_client import AdmissionStop
+        from holdfast_client import AdmissionStop
         with patch.object(commercial,'execute',side_effect=AdmissionStop('BUDGET_EXHAUSTED')):
             commercial.run_jobs(plan,self.root/'results.jsonl',Client,Store(),actual,interval_seconds=0)
         row=json.loads((self.root/'results.jsonl').read_text())

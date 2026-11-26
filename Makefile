@@ -4,9 +4,9 @@
 # and the workspace node_modules. Docker is needed for testcontainers (Postgres, OTel
 # collector); those containers are started and removed by the tests themselves.
 # Opt-in suites, off by default:
-#   KEEL_TEST_ARTIFACTS=1        tests that read gitignored .tools/ run artifacts
-#   KEEL_MEASURE_PII_OVERHEAD=1  (use `make measure-pii-overhead`) rewrites evidence
-#   KEEL_TEST_POSTGRES_URL=...   use an existing Postgres instead of testcontainers
+#   HOLDFAST_TEST_ARTIFACTS=1        tests that read gitignored .tools/ run artifacts
+#   HOLDFAST_MEASURE_PII_OVERHEAD=1  (use `make measure-pii-overhead`) rewrites evidence
+#   HOLDFAST_TEST_POSTGRES_URL=...   use an existing Postgres instead of testcontainers
 # No test calls cloud APIs, paid models or the GPU.
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -21,7 +21,7 @@ export PATH := $(TOOLS)/pnpm/node_modules/.bin:$(ROOT)/node_modules/.bin:$(PATH)
 # Tests must never write bytecode into the tree or reuse a stale cache.
 export PYTHONDONTWRITEBYTECODE := 1
 # A stray host value would silently redirect the tracing PII stage.
-unexport KEEL_PII_ENDPOINT
+unexport HOLDFAST_PII_ENDPOINT
 
 test: tools-check test-resources test-bench test-pii test-ts
 	@echo "make test: all offline suites passed"
@@ -46,7 +46,7 @@ test-pii:
 	cd $(ROOT) && $(WITH_PII) $(BENCH_PY) -m unittest services.pii.tests.test_app
 
 measure-pii-overhead:
-	cd $(ROOT) && KEEL_MEASURE_PII_OVERHEAD=1 $(WITH_PII) $(PNPM) --filter tracing exec vitest run test/pii-overhead.test.ts
+	cd $(ROOT) && HOLDFAST_MEASURE_PII_OVERHEAD=1 $(WITH_PII) $(PNPM) --filter tracing exec vitest run test/pii-overhead.test.ts
 
 typecheck:
 	cd $(ROOT) && $(PNPM) -r typecheck

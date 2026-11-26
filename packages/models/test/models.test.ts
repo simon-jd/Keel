@@ -152,6 +152,18 @@ it('usesConfiguredModelVersionAndProviderWireFormats', async () => {
   }
 });
 
+it('sendsToolDescriptionToOpenAIAndAnthropic', async () => {
+  const parameters = { type: 'object', required: ['city'], properties: { city: { type: 'string' } } };
+  const described: ChatRequest = { ...req, tools: [{ name: 'weather', description: 'city weather', parameters }] };
+  for (const provider of ['openai', 'anthropic'] as const) {
+    let body: { tools?: Array<{ name?: string; description?: string; function?: { name?: string; description?: string } }> };
+    post(async ({ request }) => { body = await request.json() as typeof body; return respond(provider === 'anthropic' ? anthropic : openai); });
+    await collect(createRouter({ test: route(provider) }), described);
+    expect(provider === 'anthropic' ? body!.tools?.[0] : body!.tools?.[0]?.function).toMatchObject({ name: 'weather', description: 'city weather' });
+    server.resetHandlers();
+  }
+});
+
 it('readsUtf8SplitAcrossChunksAndMultilineSseWithCrLf', async () => {
   const bytes = new TextEncoder().encode(openai.replace('data: {"id":"chatcmpl-fixture",', 'data: {"id":"chatcmpl-fixture",\ndata: ').replaceAll('\n', '\r\n'));
   post(() => new HttpResponse(new ReadableStream({ start(stream) { for (const byte of bytes) stream.enqueue(Uint8Array.of(byte)); stream.close(); } }), { headers: { 'Content-Type': 'text/event-stream' } }));

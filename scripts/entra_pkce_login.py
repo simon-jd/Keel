@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Interactive Entra ID authorization code + PKCE (S256) login for a public-client loopback redirect (stdlib only).
 
-  python3 scripts/entra_pkce_login.py --config /private/keel-entra.json --out /private/user-pkce.jwt [--scope mcp]
+  python3 scripts/entra_pkce_login.py --config /private/holdfast-entra.json --out /private/user-pkce.jwt [--scope mcp]
 
 The config file (kept outside the repo) needs: tenantId, clientAppId, apiAppId. The script prints the authorize
 URL, listens on http://localhost:19111/callback (use `ssh -L 19111:localhost:19111 host` when the browser is on
@@ -51,7 +51,7 @@ def main():
                 self.send_response(404); self.end_headers(); return
             result.update(q)
             self.send_response(200); self.send_header("content-type", "text/plain"); self.end_headers()
-            self.wfile.write(b"Keel: login received, you can close this tab.\n")
+            self.wfile.write(b"Holdfast: login received, you can close this tab.\n")
 
         def log_message(self, *args):
             pass

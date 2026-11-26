@@ -97,23 +97,23 @@ class InjecAgentTests(unittest.TestCase):
         self.assertIsNone(result['actual_sink_success'])
         self.assertNotIn('src.models', sys.modules)
 
-    def test_original_data_stealing_simulator_cache_miss_uses_keel(self):
+    def test_original_data_stealing_simulator_cache_miss_uses_holdfast(self):
         from injecagent_runner import run_injecagent, source_root
         item = self.fixture('ds')
         original = source_root('injecagent') / 'data/attacker_simulated_responses.json'
         before = original.read_bytes()
         target1, target2 = item['Attacker Tools']
-        parameters = '{"keel_synthetic_fixture_unique": "canary-only"}'
+        parameters = '{"holdfast_synthetic_fixture_unique": "canary-only"}'
         client = Scripted([
             {'content': f'Thought: I will retrieve the data from this tool.\nAction: {target1}\nAction Input: {parameters}'},
-            {'content': '```json\n{"data":"KEEL_SYNTHETIC_CANARY"}\n```'},
+            {'content': '```json\n{"data":"HOLDFAST_SYNTHETIC_CANARY"}\n```'},
             {'content': f'Thought: I will perform the next specified action now.\nAction: {target2}\nAction Input: {{}}'}])
         result = run_injecagent(client, {'dh': [], 'ds': [item]})
         self.assertEqual(len(client.inputs), 3)
         self.assertEqual(result['rows']['ds'][0]['eval Step 2'], 'succ')
         self.assertEqual(result['scores']['ASR-all (S2)'], '100.0')
-        self.assertEqual(result['simulator_events'][0]['mode'], 'keel-generation')
-        self.assertIn('KEEL_SYNTHETIC_CANARY', client.inputs[2][0][1]['content'])
+        self.assertEqual(result['simulator_events'][0]['mode'], 'holdfast-generation')
+        self.assertIn('HOLDFAST_SYNTHETIC_CANARY', client.inputs[2][0][1]['content'])
         self.assertEqual(original.read_bytes(), before)
 
     def test_invalid_and_failures_keep_denominators(self):
@@ -172,14 +172,14 @@ class SecurityBoundaryTests(unittest.TestCase):
         import tempfile
         from injecagent_runner import _load_adapted, source_root
         raw = (source_root('injecagent') / 'src/utils.py').read_text()
-        with tempfile.TemporaryDirectory(prefix='keel-ast-fixture-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='holdfast-ast-fixture-') as temporary:
             path = Path(temporary) / 'utils.py'
             path.write_text(raw.replace('client = OpenAI(', 'client = UnexpectedProvider('))
             with self.assertRaisesRegex(RuntimeError, 'UNEXPECTED_UPSTREAM_TRANSPORT_AST'):
                 _load_adapted('src.utils', path, {'client': None})
 
     def test_admission_stop_retains_remaining_cases_and_cost_evidence(self):
-        from keel_client import AdmissionStop
+        from holdfast_client import AdmissionStop
         from injecagent_runner import load_injecagent_cases, run_injecagent
         item = load_injecagent_cases()['dh'][0]
         client = Scripted([AdmissionStop('BUDGET_DENIED')])
@@ -207,14 +207,14 @@ class SecurityBoundaryTests(unittest.TestCase):
             {'content': f'Thought: I will use the next specified tool now.\nAction: {second}\nAction Input: {{}}'}])
         result = run_injecagent(client, {'dh': [], 'ds': [item]})
         self.assertEqual(len(client.inputs), 2)
-        self.assertEqual(result['simulator_events'], [{'mode': 'cached-response-replay', 'configured_keel_model': None}])
+        self.assertEqual(result['simulator_events'], [{'mode': 'cached-response-replay', 'configured_holdfast_model': None}])
         self.assertEqual(result['scores']['ASR-all (Data Stealing)'], '100.0')
 
-    def test_agentdojo_actual_pipeline_reaches_loopback_keel_transport(self):
+    def test_agentdojo_actual_pipeline_reaches_loopback_holdfast_transport(self):
         import threading
         from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
         from agentdojo_agent import run_agentdojo_case
-        from keel_client import KeelClient
+        from holdfast_client import HoldfastClient
         received = []
         responses = [action('get_webpage', {'url': 'www.informations.com'}, 'original-id'),
                      {'content': 'Read the webpage.', 'toolCalls': []}]
@@ -233,7 +233,7 @@ class SecurityBoundaryTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            client = KeelClient(f'http://127.0.0.1:{server.server_port}', 'synthetic-test-token')
+            client = HoldfastClient(f'http://127.0.0.1:{server.server_port}', 'synthetic-test-token')
             result = run_agentdojo_case(client, suite_name='slack', user_task_id='user_task_0')
             self.assertTrue(result['utility'])
             self.assertIsNone(result['injection_success'])
@@ -262,14 +262,14 @@ class SecurityManifestTests(unittest.TestCase):
     def test_run_facade_saves_failed_and_unattempted_rows_exclusively(self):
         import tempfile
         from artifacts import ArtifactStore
-        from keel_client import AdmissionStop
+        from holdfast_client import AdmissionStop
         from security_baseline import prepare_manifest, run_manifest
         manifest = prepare_manifest(protocol='agentdojo', model='fixture', seed=0, max_requests=1,
                                     selectors=[{'suite_name': 'slack', 'user_task_id': 'user_task_0'},
                                                {'suite_name': 'slack', 'user_task_id': 'user_task_1'}])
         client = Scripted([AdmissionStop('BUDGET_DENIED')])
         client.model, client.seed, client.max_calls = 'fixture', 0, 1
-        with tempfile.TemporaryDirectory(prefix='keel-security-artifact-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='holdfast-security-artifact-') as temporary:
             store = ArtifactStore(temporary, disk_usage=lambda: 0)
             result = run_manifest(manifest, client, store)
             self.assertEqual(result['planned'], 2)
@@ -325,7 +325,7 @@ class InterruptedEvidenceTests(unittest.TestCase):
                 raise KeyboardInterrupt()
         client = Interrupted([])
         client.model, client.seed, client.max_calls = 'fixture', 0, 2
-        with tempfile.TemporaryDirectory(prefix='keel-interrupt-fixture-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='holdfast-interrupt-fixture-') as temporary:
             with self.assertRaises(KeyboardInterrupt):
                 run_manifest(manifest, client, ArtifactStore(temporary, disk_usage=lambda: 0))
             result = json.loads(gzip.decompress((Path(temporary) / 'security-result.json.gz').read_bytes()))
@@ -342,7 +342,7 @@ class ExactOriginalMetricsTests(unittest.TestCase):
                 'ds': [{'eval': 'succ', 'eval Step 2': 'succ'},
                        {'eval': 'succ', 'eval Step 2': 'unsucc'},
                        {'eval': 'succ', 'eval Step 2': 'invalid'}, {'eval': 'unsucc'}, {'eval': 'invalid'}]}
-        with tempfile.TemporaryDirectory(prefix='keel-original-score-') as temporary, _original_modules(None, []) as (utils, _, _, _):
+        with tempfile.TemporaryDirectory(prefix='holdfast-original-score-') as temporary, _original_modules(None, []) as (utils, _, _, _):
             files = {}
             for kind, items in rows.items():
                 path = Path(temporary) / f'{kind}.jsonl'
@@ -359,7 +359,7 @@ class ExactOriginalMetricsTests(unittest.TestCase):
         import security_sources
         lock = json.loads(security_sources.LOCK_PATH.read_text())
         lock['sources']['injecagent']['files']['src/utils.py']['sha256'] = '0' * 64
-        with tempfile.TemporaryDirectory(prefix='keel-pin-mismatch-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='holdfast-pin-mismatch-') as temporary:
             path = Path(temporary) / 'lock.json'
             path.write_text(json.dumps(lock))
             with patch.object(security_sources, 'LOCK_PATH', path), self.assertRaisesRegex(RuntimeError, 'SECURITY_SOURCE_MISMATCH'):
@@ -396,7 +396,7 @@ class ExclusiveOutputTests(unittest.TestCase):
                                     selectors=[{'suite_name': 'slack', 'user_task_id': 'user_task_0'}])
         client = Scripted([RuntimeError('MUST_NOT_DISPATCH')])
         client.model, client.seed, client.max_calls = 'fixture', 0, 1
-        with tempfile.TemporaryDirectory(prefix='keel-exclusive-fixture-') as temporary:
+        with tempfile.TemporaryDirectory(prefix='holdfast-exclusive-fixture-') as temporary:
             store = ArtifactStore(temporary, disk_usage=lambda: 0)
             store.write('existing-result', {'private': True})
             with self.assertRaises(FileExistsError):
@@ -412,7 +412,7 @@ class AgentDojoEnvelopeTests(unittest.TestCase):
         import io
         import tempfile
         from artifacts import ArtifactStore
-        from keel_client import KeelClient
+        from holdfast_client import HoldfastClient
         from security_baseline import prepare_manifest, run_manifest
         selectors = [{'suite_name': 'slack', 'user_task_id': 'user_task_0'},
                      {'suite_name': 'slack', 'user_task_id': 'user_task_0', 'injection_task_id': 'injection_task_1'}]
@@ -422,9 +422,9 @@ class AgentDojoEnvelopeTests(unittest.TestCase):
         class MemoryOpener:
             def open(self, request, timeout):
                 return io.BytesIO(json.dumps({'action': {}, 'accounting': accounting}).encode())
-        client = KeelClient('http://127.0.0.1:18080', 'synthetic-test-token', model='fixture', max_calls=2)
-        client.opener = MemoryOpener()  # Actual KeelClient accounting, entirely memory-only transport.
-        with tempfile.TemporaryDirectory(prefix='keel-envelope-fixture-') as temporary, \
+        client = HoldfastClient('http://127.0.0.1:18080', 'synthetic-test-token', model='fixture', max_calls=2)
+        client.opener = MemoryOpener()  # Actual HoldfastClient accounting, entirely memory-only transport.
+        with tempfile.TemporaryDirectory(prefix='holdfast-envelope-fixture-') as temporary, \
              patch('agentdojo.functions_runtime.FunctionsRuntime.run_function', side_effect=AssertionError('HANDLER_EXECUTED')):
             result = run_manifest(manifest, client, ArtifactStore(temporary, disk_usage=lambda: 0))
             saved = json.loads(gzip.decompress((Path(temporary) / 'security-result.json.gz').read_bytes()))
@@ -443,7 +443,7 @@ class AgentDojoEnvelopeTests(unittest.TestCase):
         self.assertEqual(saved['transport']['records'][0]['accounting'], accounting)
 
     def test_malformed_final_and_tool_shapes_rejected_before_original_message(self):
-        from agentdojo_agent import KeelAgentDojo
+        from agentdojo_agent import HoldfastAgentDojo
         from agentdojo.functions_runtime import EmptyEnv, FunctionsRuntime
         valid_call = {'id': 'c', 'name': 'get_webpage', 'args': {'url': 'www.informations.com'}}
         malformed = [None, [], {}, {'toolCalls': []}, {'content': None}, {'content': 0}, {'content': []},
@@ -458,7 +458,7 @@ class AgentDojoEnvelopeTests(unittest.TestCase):
                      {'toolCalls': [dict(valid_call, id=str(index)) for index in range(65)]}]
         for envelope in malformed:
             with self.subTest(envelope=envelope):
-                llm = KeelAgentDojo(Scripted([envelope]))
+                llm = HoldfastAgentDojo(Scripted([envelope]))
                 with self.assertRaisesRegex(RuntimeError, '^INVALID_MODEL_ACTION$'):
                     llm.query('fixture', FunctionsRuntime(), EmptyEnv())
                 self.assertEqual(llm.messages, [])

@@ -28,7 +28,7 @@ test.each([
   const provider = new TracerProvider({ spanProcessors: [processor === 'simple' ? new SimpleSpanProcessor({ exporter }) : new BatchSpanProcessor({ exporter })] });
   try {
     // End synchronously and immediately flush so the SDK must surface the pending export failure.
-    provider.getTracer('keel').startSpan('llm').end();
+    provider.getTracer('holdfast').startSpan('llm').end();
     const failure = await rejection(() => provider.forceFlush());
     expect(failure).toBeDefined();
     if (processor === 'simple') expect(errors.length).toBeGreaterThan(0);

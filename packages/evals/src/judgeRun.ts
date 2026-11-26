@@ -1,5 +1,5 @@
 /** Task 9 local judge run: every prompt version over every sample, then agreement with a reference.
- * run:       tsx judgeRun.ts run <samples.jsonl> <out-dir> [--rubric NAME] [--versions v1] [--concurrency N] [--max-tokens N]   (backend at 127.0.0.1:18080, token in KEEL_TOKEN_FILE)
+ * run:       tsx judgeRun.ts run <samples.jsonl> <out-dir> [--rubric NAME] [--versions v1] [--concurrency N] [--max-tokens N]   (backend at 127.0.0.1:18080, token in HOLDFAST_TOKEN_FILE)
  * summarize: tsx judgeRun.ts summarize <reference.jsonl> <out-dir> */
 import {appendFileSync,existsSync,mkdirSync,readFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -53,7 +53,7 @@ async function main(){
  const [command,input,out,...rest]=process.argv.slice(2);
  if(command==='run'&&input&&out){
   const {rubric,versions,concurrency,maxTokens}=runOptions(rest);
-  const token=readFileSync(process.env.KEEL_TOKEN_FILE??'.secrets/benchmark-token','utf8').trim();mkdirSync(out,{recursive:true});
+  const token=readFileSync(process.env.HOLDFAST_TOKEN_FILE??'.secrets/benchmark-token','utf8').trim();mkdirSync(out,{recursive:true});
   const samples=readJsonl(input) as Sample[];
   for(const version of versions)
    await judgeAll(createJudge({token,promptVersion:version,...(maxTokens===undefined?{}:{maxTokens})}),samples,rubric,row=>appendFileSync(join(out,`${version}.jsonl`),JSON.stringify(row)+'\n'),concurrency);

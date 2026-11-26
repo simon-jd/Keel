@@ -5,7 +5,7 @@ import { OAuthError, OAuthErrorCode, type AuthInfo } from '@modelcontextprotocol
 interface CommonAuthConfig {
   issuer: string;
   resource: string;
-  /** Trusted subject value -> Keel tenant. Unmapped subjects are rejected. */
+  /** Trusted subject value -> Holdfast tenant. Unmapped subjects are rejected. */
   subjects: Readonly<Record<string, string>>;
   /** AS-facing scope names published in RFC 9728 metadata and bearer challenges (default ["mcp"]). */
   scopesSupported?: readonly string[] | undefined;
@@ -30,7 +30,7 @@ export interface JwksAuthConfig extends CommonAuthConfig {
   clientClaims?: readonly string[] | undefined;
   /** Optional allowlist of client ids. */
   allowedClients?: readonly string[] | undefined;
-  /** AS scope (`scp`, space separated) or app role (`roles`) value -> Keel scopes. Unmapped values grant nothing. */
+  /** AS scope (`scp`, space separated) or app role (`roles`) value -> Holdfast scopes. Unmapped values grant nothing. */
   scopeMap: Readonly<Record<string, readonly string[]>>;
   /** Allowed skew for nbf/iat only; exp is enforced strictly (default 60, max 300). */
   clockToleranceSeconds?: number | undefined;

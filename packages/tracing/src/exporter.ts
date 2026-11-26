@@ -6,7 +6,7 @@ import { resourceFromAttributes } from '@opentelemetry/resources';
 import type { SpanContext } from '@opentelemetry/api';
 import { installTracer, safeAttributes } from './span.js';
 
-const resource = resourceFromAttributes({ 'service.name': 'keel' });
+const resource = resourceFromAttributes({ 'service.name': 'holdfast' });
 const identity = ({ traceId, spanId, traceFlags }: SpanContext): SpanContext => ({ traceId, spanId, traceFlags });
 function exportFailure(): Error {
   const error = new Error('TRACE_EXPORT_FAILED');
@@ -30,7 +30,7 @@ export function createPrivacyExporter(exporter: SpanExporter): SpanExporter {
           ...(span.parentSpanContext ? { parentSpanContext: identity(span.parentSpanContext) } : {}),
           startTime: span.startTime, endTime: span.endTime, duration: span.duration, ended: span.ended,
           status: { code: span.status.code }, attributes: safeAttributes(span.attributes),
-          events: [], links: [], resource, instrumentationScope: { name: 'keel' },
+          events: [], links: [], resource, instrumentationScope: { name: 'holdfast' },
           droppedAttributesCount: span.droppedAttributesCount, droppedEventsCount: span.droppedEventsCount,
           droppedLinksCount: span.droppedLinksCount,
         }));
@@ -53,11 +53,11 @@ export function configureTracing(options: { exporter?: SpanExporter; endpoint?: 
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash || !url.pathname.endsWith('/v1/traces')) throw new Error('INVALID_OTLP_ENDPOINT');
     sink = createSafeOtlpExporter({ url: url.href, timeoutMillis: 10_000 });
   }
-  const piiEndpoint = options.piiEndpoint ?? (process.env.KEEL_PII_ENDPOINT || (options.exporter ? undefined : 'http://127.0.0.1:18082/redact'));
+  const piiEndpoint = options.piiEndpoint ?? (process.env.HOLDFAST_PII_ENDPOINT || (options.exporter ? undefined : 'http://127.0.0.1:18082/redact'));
   const exporter = piiEndpoint !== undefined ? createPrivacyExporter(createPiiExporter(createPrivacyExporter(sink), { endpoint: piiEndpoint })) : createPrivacyExporter(sink);
   const batch = options.batch ?? !options.exporter;
   const processor = batch ? new BatchSpanProcessor({ exporter, maxQueueSize: 2048, maxExportBatchSize: 512, scheduledDelayMillis: 1000, exportTimeoutMillis: 10_000 }) : new SimpleSpanProcessor({ exporter });
   const provider = new TracerProvider({ resource, spanProcessors: [processor] });
-  const restore = installTracer(provider.getTracer('keel'));
+  const restore = installTracer(provider.getTracer('holdfast'));
   return { forceFlush: () => provider.forceFlush(), shutdown: async () => { restore(); await provider.shutdown(); } };
 }

@@ -9,12 +9,13 @@ import { RERANK_PROMPT_HASH } from '../src/rerank.js';
 import manifest from '../src/calibrationArtifacts.json' with { type: 'json' };
 import type { ActualCalibrationBundle } from '../src/calibration.js';
 import { hash } from '../../evals/src/judge.js';
+import {sameLocalJudgeIdentity, validateLocalJudgeIdentity} from '../../models/src/localJudgeProfile.js';
 const root = new URL('../../../', import.meta.url);
 const roles = ['task9V1','task9V2','task9Selection','task9Cohort','task9PrimarySamples','task9SecondarySamples','task9SourceAudit','task9PrimaryReference','task9SecondaryReference','task9ReferenceAudit','domainObservation','domainSamples','domainReference','domainAudit','domainFreeze'] as const;
 const unavailable: readonly string[] = manifest.unavailable.roles;
-// These read gitignored .tools/ run artifacts, so they are opt-in: KEEL_TEST_ARTIFACTS=1.
+// These read gitignored .tools/ run artifacts, so they are opt-in: HOLDFAST_TEST_ARTIFACTS=1.
 // The full-bundle checks also need the inputs listed in manifest.unavailable, which no longer exist.
-const present = process.env.KEEL_TEST_ARTIFACTS === '1';
+const present = process.env.HOLDFAST_TEST_ARTIFACTS === '1';
 const available = present && unavailable.length === 0;
 test('calibration artifact manifest is a plain file list with tracked QA paths', () => {
  expect(Object.keys(manifest)).not.toContain('rootDecision');
@@ -179,4 +180,10 @@ test.skipIf(!available)('caller abort during completion persistence retains the 
  const judge=createFaithfulnessJudge({token,fetch:fetcher,async checkpoint(event){events.push(event.state);if(event.state==='completed')controller.abort();}},binding,receipt)!;
  await expect(judge.score('Q',[{id:'c',text:'C'}],'A',controller.signal)).rejects.toMatchObject({message:'FAITHFULNESS_ABORTED',checkpointStatus:'delivered',accounting:{status:'success',costStatus:'known'}});
  expect(events).toEqual(['dispatch-intent','completed']);expect(posts).toHaveLength(1);
+});
+test('stored domain protocol hash and local judge profile still match the code', () => {
+ expect(hash(canonical(manifest.domain.protocol))).toBe(manifest.domain.protocolHash);
+ expect(manifest.domain.protocolHash).toBe('9106caf13db850b817d04febd14a4fe0566251c91d42e5a12e6a0b2719dff00b');
+ expect(validateLocalJudgeIdentity(manifest.modelProfile).wirePolicySha256).toBe('b898e61bc1b8513b74c36245bcf0b595aad2a2ee67d87bbfc8380d1e4b86c988');
+ expect(sameLocalJudgeIdentity(manifest.domain.protocol.localJudgeProfile, manifest.modelProfile)).toBe(true);
 });

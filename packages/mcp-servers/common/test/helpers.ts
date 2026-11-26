@@ -20,11 +20,11 @@ export function jwt(resource: string, overrides: Record<string,unknown> = {}, pr
  return `${h}.${p}.${sign('RSA-SHA256',Buffer.from(`${h}.${p}`),privateKey).toString('base64url')}`;
 }
 export async function database() {
- const container=await externalDatabase() ?? await new PostgreSqlContainer('pgvector/pgvector:0.8.1-pg17').withLabels({project:'keel',purpose:'mcp-tests'}).withResourcesQuota({memory:512*1024*1024,cpu:1}).start();
+ const container=await externalDatabase() ?? await new PostgreSqlContainer('pgvector/pgvector:0.8.1-pg17').withLabels({project:'holdfast',purpose:'mcp-tests'}).withResourcesQuota({memory:512*1024*1024,cpu:1}).start();
  const pool=new Pool({connectionString:container.getConnectionUri(),connectionTimeoutMillis:3000});
  const migrationDir=new URL('../../../db/migrations/',import.meta.url);
  for(const name of (await readdir(migrationDir)).filter(n=>n.endsWith('.up.sql')).sort()) await pool.query(await readFile(new URL(name,migrationDir),'utf8'));
- const dir=await mkdtemp('/tmp/keel-mcp-');await writeFile(`${dir}/key`,randomBytes(32),{mode:0o600});const cipher=await TokenCipher.fromKeyFile(`${dir}/key`);
+ const dir=await mkdtemp('/tmp/holdfast-mcp-');await writeFile(`${dir}/key`,randomBytes(32),{mode:0o600});const cipher=await TokenCipher.fromKeyFile(`${dir}/key`);
  return {pool,cipher,connectionString:container.getConnectionUri(),async close(){await pool.end();await container.stop();await rm(dir,{recursive:true,force:true});}};
 }
 export function oauth(db: Awaited<ReturnType<typeof database>>, origin: string) {

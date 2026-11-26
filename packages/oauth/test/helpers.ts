@@ -13,10 +13,10 @@ import { slack, github, google, salesforce } from '../src/providers/index.js';
 import type { ServiceOptions } from '../src/types.js';
 export interface Request { path: string; method: string; body: URLSearchParams; raw: string; headers: IncomingMessage['headers'] }
 export async function harness() {
-  const container = await new PostgreSqlContainer('pgvector/pgvector:0.8.1-pg17').withLabels({ project: 'keel', purpose: 'oauth-tests' }).withResourcesQuota({ memory: 512 * 1024 * 1024, cpu: 1 }).start();
+  const container = await new PostgreSqlContainer('pgvector/pgvector:0.8.1-pg17').withLabels({ project: 'holdfast', purpose: 'oauth-tests' }).withResourcesQuota({ memory: 512 * 1024 * 1024, cpu: 1 }).start();
   const pool = new Pool({ connectionString: container.getConnectionUri(), max: 16, connectionTimeoutMillis: 3000 });
   const pool2 = new Pool({ connectionString: container.getConnectionUri(), max: 16, connectionTimeoutMillis: 3000 });
-  const dir = await mkdtemp(join(tmpdir(), 'keel-oauth-'));
+  const dir = await mkdtemp(join(tmpdir(), 'holdfast-oauth-'));
   await writeFile(join(dir, 'key'), randomBytes(32), { mode: 0o600 });
   const cipher = await TokenCipher.fromKeyFile(join(dir, 'key'));
   const migrations = new URL('../../db/migrations/', import.meta.url);

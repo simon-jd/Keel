@@ -26,9 +26,9 @@ def judge_max_tokens(model):
 # against the publisher's sha256 / git blob ids (data/rag/beir/sources.lock.json).
 POOLING_MODELS = {
     'bge-base-en-v1.5': {'name': 'BAAI/bge-base-en-v1.5', 'revision': 'a5beb1e3e68b9ab74eb54cfd186867f64f240e1a',
-                         'path': '.cache/phase6/models/bge-base-en-v1.5', 'served': 'keel-embed', 'license': 'mit'},
+                         'path': '.cache/phase6/models/bge-base-en-v1.5', 'served': 'holdfast-embed', 'license': 'mit'},
     'bge-reranker-base': {'name': 'BAAI/bge-reranker-base', 'revision': '2cfc18c9415c912f9d8155881c133215df768a70',
-                          'path': '.cache/phase6/models/bge-reranker-base', 'served': 'keel-rerank', 'license': 'mit'},
+                          'path': '.cache/phase6/models/bge-reranker-base', 'served': 'holdfast-rerank', 'license': 'mit'},
 }
 
 

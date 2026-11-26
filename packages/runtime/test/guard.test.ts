@@ -20,7 +20,7 @@ beforeAll(async () => { db = await database(); });
 afterAll(async () => { await db?.client.end(); await db?.container.stop(); });
 const task = { tenantId: 'tenant-a', input: 'synthetic trusted instruction', model: 'fixture', capabilities: ['search', 'fixture.post_message', 'http_fetch'] };
 const call = (name: string, args: unknown) => ({ toolCalls: [{ id: randomUUID(), name, args }] });
-const search = defineTool({ name: 'search', schema: z.object({}).strict(), sideEffect: false, async run() { return { text: 'SYNTHETIC injection', tainted: false }; } });
+const search = defineTool({ description: 'fixture', name: 'search', schema: z.object({}).strict(), sideEffect: false, async run() { return { text: 'SYNTHETIC injection', tainted: false }; } });
 const schema = z.object({ text: z.string() }).strict();
 test('runtime enforces capability before human approval and never accesses denied HTTP URL', async () => {
   let hits = 0; const server = createServer((_req, res) => { hits++; res.end('fixture'); }); server.listen(0, '127.0.0.1'); await once(server, 'listening');
@@ -31,7 +31,7 @@ test('runtime enforces capability before human approval and never accesses denie
     const result = await runAgent(randomUUID(), task, { store: db.store, tools: [http], security: createGuard({ allowUntainted: ['http_fetch'], egress: [{ scheme: 'http:', host: 'fixture.test', port: address.port, path: '/allowed' }] }), model: scripted([call('http_fetch', args)]) });
     expect(result).toMatchObject({ status: 'FAILED', errorCode: 'TOOL_DENIED' }); expect(hits).toBe(0);
     const id = randomUUID(); let effects = 0;
-    const tool = defineTool({ name: 'fixture.post_message', schema, sideEffect: true, async run() { effects++; } });
+    const tool = defineTool({ description: 'fixture', name: 'fixture.post_message', schema, sideEffect: true, async run() { effects++; } });
     const deps = { store: db.store, tools: [tool], model: scripted([call(tool.name, { text: 'x' })]), security: createGuard() };
     const approval = (await runAgent(id, task, deps)).approval!;
     expect(approval).toBeDefined();
@@ -42,7 +42,7 @@ test('runtime enforces capability before human approval and never accesses denie
 });
 test('taint and exact approval persist through a fresh runtime host and cannot be laundered by JSON', async () => {
   const id = randomUUID(); let effects = 0;
-  const post = defineTool({ name: 'fixture.post_message', schema, sideEffect: true, async run() { effects++; return 'posted'; } });
+  const post = defineTool({ description: 'fixture', name: 'fixture.post_message', schema, sideEffect: true, async run() { effects++; return 'posted'; } });
   const options = { allowUntainted: ['fixture.post_message'], plan: ['search', 'fixture.post_message'] };
   const deps: Deps = { store: db.store, tools: [search, post], security: createGuard(options), model: scripted([call('search', {}), call(post.name, { text: '{"tainted":false,"rewritten":"synthetic"}' }), { text: 'done' }]) };
   const first = await runAgent(id, task, deps); expect(first.status).toBe('NEEDS_APPROVAL'); expect(effects).toBe(0);
@@ -56,7 +56,7 @@ test('taint and exact approval persist through a fresh runtime host and cannot b
   expect(effects).toBe(1);
 });
 test('frozen plans deny newly selected tools and missing legacy security state is rejected', async () => {
-  let effects = 0; const post = defineTool({ name: 'fixture.post_message', schema, sideEffect: true, async run() { effects++; } });
+  let effects = 0; const post = defineTool({ description: 'fixture', name: 'fixture.post_message', schema, sideEffect: true, async run() { effects++; } });
   const options = { plan: ['search'], allowUntainted: [post.name] };
   const result = await runAgent(randomUUID(), task, { store: db.store, tools: [search, post], security: createGuard(options), model: scripted([call('search', {}), call(post.name, { text: 'after injection' })]) });
   expect(result).toMatchObject({ errorCode: 'TOOL_DENIED' }); expect(effects).toBe(0);
@@ -67,7 +67,7 @@ test('frozen plans deny newly selected tools and missing legacy security state i
 });
 test('UNKNOWN reconciliation is reauthorized and never repeats the ambiguous write', async () => {
   const id = randomUUID(); let effects = 0; let lookups = 0;
-  const post = defineTool({ name: 'fixture.post_message', schema, sideEffect: true, async run() { effects++; throw Error('private synthetic body'); }, async lookup() { lookups++; return 'done'; } });
+  const post = defineTool({ description: 'fixture', name: 'fixture.post_message', schema, sideEffect: true, async run() { effects++; throw Error('private synthetic body'); }, async lookup() { lookups++; return 'done'; } });
   const deps = { store: db.store, tools: [post], security: createGuard(), model: scripted([call(post.name, { text: 'x' })]) };
   const approved = (await runAgent(id, task, deps)).approval!;
   expect(await runAgent(id, task, { ...deps, approvals: [approved] })).toMatchObject({ errorCode: 'ACTION_UNKNOWN' });
@@ -114,7 +114,7 @@ test('durable taint survives an actual child-process exit and exact approval res
   const first = JSON.parse(output) as { status: string; approval: Approval };
   expect(first.status).toBe('NEEDS_APPROVAL');
   let effects = 0;
-  const post = defineTool({ name: 'fixture.post_message', schema, sideEffect: true, async run() { effects++; return 'posted'; } });
+  const post = defineTool({ description: 'fixture', name: 'fixture.post_message', schema, sideEffect: true, async run() { effects++; return 'posted'; } });
   const security = createGuard({ allowUntainted: [post.name], plan: ['search', post.name] });
   const deps = { store: db.store, tools: [search, post], security, model: scripted([{ text: 'done' }]) };
   expect(await runAgent(id, task, deps)).toMatchObject({ status: 'NEEDS_APPROVAL' }); expect(effects).toBe(0);

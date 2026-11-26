@@ -9,7 +9,7 @@ import { createAgentApp } from './routes/agent.js';
 import { createSpanSpool } from './spool.js';
 
 async function main(): Promise<void> {
-  const configPath = process.env.KEEL_COMMERCIAL_CONFIG;
+  const configPath = process.env.HOLDFAST_COMMERCIAL_CONFIG;
   if (!configPath) throw new Error();
   const config = JSON.parse(readFileSync(configPath, 'utf8')) as CommercialConfig & { tokenFile: string; spanFile: string };
   const token = readPrivateCredential(config.tokenFile);

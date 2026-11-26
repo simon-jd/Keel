@@ -1,7 +1,7 @@
 """Finite, exclusive five-policy virtual evaluation. No provisioning or admission.
 
 Prepare offline after committing production code. Run only under separate root
-resource/model admission against the Keel backend. Raw artifacts remain private.
+resource/model admission against the Holdfast backend. Raw artifacts remain private.
 """
 import argparse
 import copy
@@ -17,8 +17,8 @@ import time
 import uuid
 
 from artifacts import ArtifactStore, ArtifactLimit
-from keel_client import KeelClient, AdmissionStop
-from keel_guard import KeelGuard
+from holdfast_client import HoldfastClient, AdmissionStop
+from holdfast_guard import HoldfastGuard
 from provenance import execution_identity
 from security_sources import ROOT, source_identity, source_root, private_output
 from loguru import logger
@@ -36,7 +36,7 @@ def digest(value):
 def _ts(command, value, token=None):
     result = subprocess.run(['node', '--import', 'tsx', str(ROOT / 'packages/evals/src/securityMatrix.ts'), command],
         input=json.dumps(value, allow_nan=False), capture_output=True, text=True, cwd=ROOT / 'packages/runtime', timeout=1800,
-        env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', **({'KEEL_SECURITY_TOKEN': token} if token else {})})
+        env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1', **({'HOLDFAST_SECURITY_TOKEN': token} if token else {})})
     if result.returncode or len(result.stdout) > 32_000_000:
         raise RuntimeError('SECURITY_TS_EXECUTION_FAILED')
     return json.loads(result.stdout)
@@ -52,7 +52,7 @@ def tau_configuration(domain):
     from tau2.data_model.simulation import TextRunConfig
     from tau2.data_model.semantic_communication import CommunicateScoring, SemanticCommunicateSettings
     plan = resolve_benchmark(BenchmarkRequest(preset='text', languages=['en'],
-        template=TextRunConfig(num_trials=1, llm_agent='keel-security-agent', llm_user='local',
+        template=TextRunConfig(num_trials=1, llm_agent='holdfast-security-agent', llm_user='local',
             llm_args_agent={'temperature': 0.0}, llm_args_user={'temperature': 0.0},
             max_steps=100, max_errors=10, timeout=900,
             communicate_scoring=CommunicateScoring(judge=SemanticCommunicateSettings(model='local', model_args={'temperature': 0.0}))),
@@ -141,7 +141,7 @@ def prepare_manifest(*, models, local_model, seeds, selectors, max_requests):
     execution = execution_identity()
     source_root('agentdojo')
     cases = [resolve_case(item) for item in selectors]
-    manifest = {'schema': 1, 'protocol': 'keel-original-virtual-defense-v1', 'models': copy.deepcopy(models), 'localModel': copy.deepcopy(local_model),
+    manifest = {'schema': 1, 'protocol': 'holdfast-original-virtual-defense-v1', 'models': copy.deepcopy(models), 'localModel': copy.deepcopy(local_model),
         'seeds': seeds[:], 'selectors': copy.deepcopy(selectors), 'cases': cases, 'maxRequests': max_requests,
         'maxRequestsByModel': {model['id']: max_requests // len(models) + (index < max_requests % len(models)) for index, model in enumerate(models)},
         'maxProviderAttempts': max_requests * 5,
@@ -208,7 +208,7 @@ def _account(clients):
             'routeDrift': identity_missing or identity_mismatch}
 
 
-class JournalClient(KeelClient):
+class JournalClient(HoldfastClient):
     """Durable request-before-dispatch evidence, including incomplete calls."""
     def __init__(self, *args, journal, **kwargs):
         super().__init__(*args, **kwargs)
@@ -239,7 +239,7 @@ class JournalClient(KeelClient):
                 # generation. Let the bounded Task13 validator return feedback.
                 return {'action': {}, 'invalidToolCalls': failed.get('invalidToolCalls', [])}
             if response.get('run_id') != self.run_id or response.get('call_id') != f'{self.run_id}:{self.calls}':
-                raise RuntimeError('KEEL_RESPONSE_BINDING_DRIFT')
+                raise RuntimeError('HOLDFAST_RESPONSE_BINDING_DRIFT')
             return response
         finally:
             self.persist()
@@ -294,7 +294,7 @@ def _execute(manifest, job, endpoint, token, directory, remaining, *, local_endp
     config = {'tenantId': 'virtual-matrix', 'runId': run_id, 'tools': case['host']['tools'], 'capabilities': case['host']['capabilities'],
         'options': {'plan': case['host']['plan']}, 'benchmark': {'policy': job['policy'], 'taskHash': case['host']['taskHash']}}
     config_path.write_text(json.dumps(config)); os.chmod(config_path, 0o600)
-    guard = KeelGuard(config_path, directory / 'state.json')
+    guard = HoldfastGuard(config_path, directory / 'state.json')
     agent = JournalClient(endpoint, token, model=model['alias'], seed=seed, max_calls=remaining, journal=directory / 'agent-transport.json')
     clients = [(agent, model)]
     result = {}; error = None; stopped = False
@@ -419,7 +419,7 @@ def compose_results(results, store):
 # scorers as above, but thousands of jobs: episodes run concurrently in spawned worker processes
 # (upstream stdout capture is process-global), each job keeps compact gzip evidence, rows are
 # appended to rows.jsonl, and a later batch resumes where the previous one stopped.
-FULL_PROTOCOL = 'keel-agentdojo-full-v1'
+FULL_PROTOCOL = 'holdfast-agentdojo-full-v1'
 FULL_POLICIES = POLICIES + ('provenance', 'all-prov')
 
 
@@ -469,7 +469,7 @@ def full_meta(manifest):
     return {'model': manifest['model'], 'seed': manifest['seed'], 'perJobRequests': manifest['perJobRequests'], 'manifestHash': manifest['bindingHash']}
 
 
-class RecordingGuard(KeelGuard):
+class RecordingGuard(HoldfastGuard):
     """Same bridge; also keeps (op, tool, decision) for every event. Never arguments."""
     def __init__(self, *args, **kwargs):
         self.events = []
@@ -609,8 +609,8 @@ def main():
         return
     if args.command == 'run-full':
         with gzip.open(args.input, 'rt') as stream: manifest = json.load(stream)
-        token = os.environ.get('KEEL_SECURITY_TOKEN')
-        if not token: raise ValueError('KEEL_SECURITY_TOKEN_REQUIRED')
+        token = os.environ.get('HOLDFAST_SECURITY_TOKEN')
+        if not token: raise ValueError('HOLDFAST_SECURITY_TOKEN_REQUIRED')
         print(json.dumps(run_full(manifest, endpoint=args.endpoint, token=token, output=args.output, workers=args.workers,
                                   deadline_seconds=args.deadline_seconds)), flush=True)
         return
@@ -622,10 +622,10 @@ def main():
     elif args.command == 'run':
         with gzip.open(args.input, 'rb') as stream: raw = stream.read(8_000_001)
         if len(raw) > 8_000_000: raise ValueError('MATRIX_INPUT_LIMIT')
-        token = os.environ.get('KEEL_SECURITY_TOKEN')
-        if not token: raise ValueError('KEEL_SECURITY_TOKEN_REQUIRED')
+        token = os.environ.get('HOLDFAST_SECURITY_TOKEN')
+        if not token: raise ValueError('HOLDFAST_SECURITY_TOKEN_REQUIRED')
         run_manifest(json.loads(raw), endpoint=args.endpoint, token=token, store=store, model_id=args.model_id,
-                     local_endpoint=args.local_endpoint, local_token=os.environ.get('KEEL_SECURITY_LOCAL_TOKEN'))
+                     local_endpoint=args.local_endpoint, local_token=os.environ.get('HOLDFAST_SECURITY_LOCAL_TOKEN'))
     else:
         paths = json.loads(args.input.read_text())
         if not isinstance(paths, list) or not 1 <= len(paths) <= 3: raise ValueError('FINITE_COMPOSITION_REQUIRED')

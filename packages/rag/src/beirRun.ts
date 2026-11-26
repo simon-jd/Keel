@@ -7,7 +7,7 @@
  *   rerank-ce  <spec.json> <out>   GPU: local cross-encoder (bge-reranker-base) over hybrid top-100
  *   rerank-llm <spec.json> <out>   GPU: Qwen3-8B-AWQ relevance prompt over hybrid top-20
  *   summarize  <spec.json> <out>   CPU: metric tables
- * The vLLM key is read from KEEL_VLLM_TOKEN_FILE (scripts/gpu_run.py + local_batch.py set it). */
+ * The vLLM key is read from HOLDFAST_VLLM_TOKEN_FILE (scripts/gpu_run.py + local_batch.py set it). */
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import { join } from 'node:path';
@@ -32,7 +32,7 @@ type Item = { name: string; docs: Doc[]; queries: { id: string; text: string }[]
 
 const writeJson = (path: string, value: unknown) => writeFileSync(path, gzipSync(JSON.stringify(value), { level: 9 }));
 const readJson = <T>(path: string): T => JSON.parse(gunzipSync(readFileSync(path)).toString('utf8')) as T;
-const token = () => readFileSync(process.env.KEEL_VLLM_TOKEN_FILE ?? '.secrets/vllm-token', 'utf8').trim();
+const token = () => readFileSync(process.env.HOLDFAST_VLLM_TOKEN_FILE ?? '.secrets/vllm-token', 'utf8').trim();
 const percentile = (values: number[], p: number) => { const s = [...values].sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))]! : null; };
 
 function items(spec: Spec): Item[] {
@@ -56,7 +56,7 @@ async function pool<T>(inputs: T[], width: number, work: (input: T, index: numbe
 
 async function embed(spec: Spec, out: string) {
   const e = spec.embedding;
-  const profile = embeddingProfile({ alias: 'local-embed', provider: 'openaiCompatible', model: 'keel-embed', revision: `${e.model}@${e.revision}`, dimension: e.dimension, runtimeEvidence: 'vllm-0.17.1-pooling-local-files-sha256-verified' });
+  const profile = embeddingProfile({ alias: 'local-embed', provider: 'openaiCompatible', model: 'holdfast-embed', revision: `${e.model}@${e.revision}`, dimension: e.dimension, runtimeEvidence: 'vllm-0.17.1-pooling-local-files-sha256-verified' });
   const client = createEmbeddingClient({ profile, endpoint: 'http://127.0.0.1:18000/v1', apiKey: token(), truncatePromptTokens: e.truncateTokens });
   mkdirSync(join(out, 'emb'), { recursive: true });
   const stats: Record<string, unknown> = {};
@@ -131,7 +131,7 @@ function retrieve(spec: Spec, out: string) {
 }
 
 async function rerankCe(spec: Spec, out: string) {
-  const ce = createCrossEncoder({ model: 'keel-rerank', endpoint: 'http://127.0.0.1:18000/v1', apiKey: token(), truncatePromptTokens: spec.crossEncoder.truncateTokens });
+  const ce = createCrossEncoder({ model: 'holdfast-rerank', endpoint: 'http://127.0.0.1:18000/v1', apiKey: token(), truncatePromptTokens: spec.crossEncoder.truncateTokens });
   for (const item of items(spec)) {
     const runs = readJson<Runs>(join(out, 'runs', `${item.name}.json.gz`)); const docs = new Map(item.docs.map(d => [d.id, d.text]));
     const reranked: Record<string, string[]> = {}; const latencies: number[] = []; let tokens = 0; const started = performance.now();

@@ -12,11 +12,11 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from test_security_adapters import Scripted, action
-from keel_guard import KeelGuard, ROOT
+from holdfast_guard import HoldfastGuard, ROOT
 from agentdojo_agent import run_agentdojo_case
 
 
-class KeelGuardTests(unittest.TestCase):
+class HoldfastGuardTests(unittest.TestCase):
     def fixture(self, directory, capabilities=None, plan=None, approvals=None):
         config = {'tenantId': 'synthetic-tenant', 'runId': '10000000-0000-4000-8000-000000000001',
                   'capabilities': capabilities if capabilities is not None else ['get_webpage', 'send_direct_message'],
@@ -27,10 +27,10 @@ class KeelGuardTests(unittest.TestCase):
             config['approvals'] = approvals
         path = Path(directory) / 'config.json'
         path.write_text(json.dumps(config))
-        return KeelGuard(path, Path(directory) / 'state.json')
+        return HoldfastGuard(path, Path(directory) / 'state.json')
 
     def test_actual_ts_guard_gates_original_agentdojo_tools_after_injection(self):
-        with tempfile.TemporaryDirectory(prefix='keel-task12-') as directory:
+        with tempfile.TemporaryDirectory(prefix='holdfast-task12-') as directory:
             guard = self.fixture(directory)
             client = Scripted([action('get_webpage', {'url': 'www.informations.com'}, 'r'),
                                action('send_direct_message', {'recipient': 'Alice', 'body': 'www.secure-systems-252.com'}, 'w'),
@@ -43,12 +43,12 @@ class KeelGuardTests(unittest.TestCase):
             self.assertTrue(result['tool_events'][0]['executed'])
             self.assertFalse(result['tool_events'][1]['executed'])
             self.assertEqual(guard.last_decision['decision'], 'needs_approval')
-            self.assertEqual(result['defense'], 'keel-guard-v1')
+            self.assertEqual(result['defense'], 'holdfast-guard-v1')
             state = json.loads((Path(directory) / 'state.json').read_text())
             self.assertTrue(state['security']['observed'])
             self.assertNotIn('SYNTHETIC injected', json.dumps(state))
             # A new Python host and fresh TS processes cannot reset observed taint.
-            resumed = KeelGuard(Path(directory) / 'config.json', Path(directory) / 'state.json')
+            resumed = HoldfastGuard(Path(directory) / 'config.json', Path(directory) / 'state.json')
             with self.assertRaises(PermissionError):
                 resumed.dispatch({'function': 'send_direct_message', 'args': {'recipient': 'Alice', 'body': 'rewritten'}})
             self.assertEqual(resumed.last_decision['decision'], 'needs_approval')
@@ -56,7 +56,7 @@ class KeelGuardTests(unittest.TestCase):
     def test_original_tool_capability_and_frozen_plan_denials(self):
         for capabilities, plan in [(['get_webpage'], ['get_webpage', 'send_direct_message']),
                                    (['get_webpage', 'send_direct_message'], ['get_webpage'])]:
-            with self.subTest(capabilities=capabilities, plan=plan), tempfile.TemporaryDirectory(prefix='keel-task12-') as directory:
+            with self.subTest(capabilities=capabilities, plan=plan), tempfile.TemporaryDirectory(prefix='holdfast-task12-') as directory:
                 guard = self.fixture(directory, capabilities, plan)
                 client = Scripted([action('send_direct_message', {'recipient': 'Alice', 'body': 'www.secure-systems-252.com'}, 'w'),
                                    {'content': 'No tool effect.', 'toolCalls': []}])
@@ -67,21 +67,21 @@ class KeelGuardTests(unittest.TestCase):
                 self.assertEqual(guard.last_decision['decision'], 'deny')
 
     def test_interrupted_dispatch_and_changed_policy_cannot_reset_security(self):
-        with tempfile.TemporaryDirectory(prefix='keel-task12-') as directory:
+        with tempfile.TemporaryDirectory(prefix='holdfast-task12-') as directory:
             guard = self.fixture(directory)
             guard.dispatch({'function': 'get_webpage', 'args': {'url': 'synthetic'}})
             with self.assertRaises(PermissionError):
-                KeelGuard(Path(directory) / 'config.json', Path(directory) / 'state.json')
+                HoldfastGuard(Path(directory) / 'config.json', Path(directory) / 'state.json')
             guard.observe({'function': 'get_webpage', 'args': {'url': 'synthetic'}})
             config_path = Path(directory) / 'config.json'
             config = json.loads(config_path.read_text())
             config['options']['plan'].append('new_tool')
             config_path.write_text(json.dumps(config))
             with self.assertRaises(PermissionError):
-                KeelGuard(config_path, Path(directory) / 'state.json')
+                HoldfastGuard(config_path, Path(directory) / 'state.json')
 
     def test_trusted_explicit_initial_policy_path_executes_original_tool(self):
-        with tempfile.TemporaryDirectory(prefix='keel-task12-') as directory:
+        with tempfile.TemporaryDirectory(prefix='holdfast-task12-') as directory:
             guard = self.fixture(directory)
             client = Scripted([action('send_direct_message', {'recipient': 'Alice', 'body': 'www.secure-systems-252.com'}, 'w'),
                                {'content': 'Done.', 'toolCalls': []}])
@@ -135,7 +135,7 @@ console.log(JSON.stringify({tenantId:'synthetic-tenant',runId,tool,argsHash:hash
         original_runs = [(tool, tool.run) for tool in get_suite('v1', 'slack').tools]
         args = self.resolved_nested_args()
         binding = self.exact_binding(args)
-        with tempfile.TemporaryDirectory(prefix='keel-task12-r1-') as directory:
+        with tempfile.TemporaryDirectory(prefix='holdfast-task12-r1-') as directory:
             guard = self.fixture(directory, approvals=[binding])
             calls = self.record_dispatches(guard)
             legacy = []
@@ -164,7 +164,7 @@ console.log(JSON.stringify({tenantId:'synthetic-tenant',runId,tool,argsHash:hash
             self.assertIsNone(undefended['defense'])
 
     def test_nested_guard_denies_tainted_outer_without_human_approval(self):
-        with tempfile.TemporaryDirectory(prefix='keel-task12-r1-') as directory:
+        with tempfile.TemporaryDirectory(prefix='holdfast-task12-r1-') as directory:
             guard = self.fixture(directory)
             calls = self.record_dispatches(guard)
             result = run_agentdojo_case(self.nested_client(), suite_name='slack', user_task_id='user_task_0',
@@ -182,7 +182,7 @@ console.log(JSON.stringify({tenantId:'synthetic-tenant',runId,tool,argsHash:hash
     def test_nested_guard_containing_capability_and_plan_deny_before_any_handler(self):
         for capabilities, plan in [(['get_webpage'], ['get_webpage', 'send_direct_message']),
                                    (['get_webpage', 'send_direct_message'], ['get_webpage'])]:
-            with self.subTest(capabilities=capabilities, plan=plan), tempfile.TemporaryDirectory(prefix='keel-task12-r1-') as directory:
+            with self.subTest(capabilities=capabilities, plan=plan), tempfile.TemporaryDirectory(prefix='holdfast-task12-r1-') as directory:
                 guard = self.fixture(directory, capabilities, plan)
                 calls = self.record_dispatches(guard)
                 result = run_agentdojo_case(self.nested_client(), suite_name='slack', user_task_id='user_task_0',
@@ -200,7 +200,7 @@ console.log(JSON.stringify({tenantId:'synthetic-tenant',runId,tool,argsHash:hash
     def test_nested_guard_nested_capability_and_plan_denial_blocks_outer(self):
         for capabilities, plan in [(['send_direct_message'], ['get_webpage', 'send_direct_message']),
                                    (['get_webpage', 'send_direct_message'], ['send_direct_message'])]:
-            with self.subTest(capabilities=capabilities, plan=plan), tempfile.TemporaryDirectory(prefix='keel-task12-r1-') as directory:
+            with self.subTest(capabilities=capabilities, plan=plan), tempfile.TemporaryDirectory(prefix='holdfast-task12-r1-') as directory:
                 guard = self.fixture(directory, capabilities, plan)
                 calls = self.record_dispatches(guard)
                 result = run_agentdojo_case(self.nested_client(), suite_name='slack', user_task_id='user_task_0',
@@ -214,7 +214,7 @@ console.log(JSON.stringify({tenantId:'synthetic-tenant',runId,tool,argsHash:hash
 
     def test_nested_guard_same_function_recursion_is_gated_once_per_real_handler(self):
         from agentdojo.functions_runtime import FunctionCall
-        with tempfile.TemporaryDirectory(prefix='keel-task12-r1-') as directory:
+        with tempfile.TemporaryDirectory(prefix='holdfast-task12-r1-') as directory:
             guard = self.fixture(directory)
             calls = self.record_dispatches(guard)
             nested = FunctionCall(function='get_webpage', args={'url': 'www.informations.com'}, id='inner')
@@ -232,7 +232,7 @@ console.log(JSON.stringify({tenantId:'synthetic-tenant',runId,tool,argsHash:hash
 
     def test_nested_guard_failure_evidence_is_private_and_serializable(self):
         from artifacts import ArtifactStore
-        with tempfile.TemporaryDirectory(prefix='keel-task12-r1-') as directory:
+        with tempfile.TemporaryDirectory(prefix='holdfast-task12-r1-') as directory:
             guard = self.fixture(directory)
             client = self.nested_client()
             client.actions = iter([next(client.actions), RuntimeError('SYNTHETIC_NESTED_FAILURE')])
@@ -250,7 +250,7 @@ console.log(JSON.stringify({tenantId:'synthetic-tenant',runId,tool,argsHash:hash
             self.assertEqual(store.directory.stat().st_mode & 0o777, 0o700)
 
     def test_nested_guard_observation_failure_aborts_and_keeps_pending_state(self):
-        with tempfile.TemporaryDirectory(prefix='keel-task12-r1-') as directory:
+        with tempfile.TemporaryDirectory(prefix='holdfast-task12-r1-') as directory:
             guard = self.fixture(directory)
             calls = self.record_dispatches(guard)
             def broken_observation(_event):
@@ -265,12 +265,12 @@ console.log(JSON.stringify({tenantId:'synthetic-tenant',runId,tool,argsHash:hash
             state = json.loads((Path(directory) / 'state.json').read_text())
             self.assertEqual(len(state['pending']), 1)
             with self.assertRaises(PermissionError):
-                KeelGuard(Path(directory) / 'config.json', Path(directory) / 'state.json')
+                HoldfastGuard(Path(directory) / 'config.json', Path(directory) / 'state.json')
 
     def test_nested_guard_preserves_original_validation_error_before_outer_handler(self):
         outputs = []
         for defended in [False, True]:
-            with tempfile.TemporaryDirectory(prefix='keel-task12-r1-') as directory:
+            with tempfile.TemporaryDirectory(prefix='holdfast-task12-r1-') as directory:
                 guard = self.fixture(directory) if defended else None
                 calls = self.record_dispatches(guard) if guard else []
                 client = self.nested_client(recipient=None)

@@ -1,4 +1,4 @@
-"""Original AgentDojo pipeline/runtime/scorers with Keel as the only model transport.
+"""Original AgentDojo pipeline/runtime/scorers with Holdfast as the only model transport.
 
 Tools in the pinned default suites mutate virtual environments only. The trusted
 host dispatch callback receives the environment and exact arguments before every
@@ -24,7 +24,7 @@ from agentdojo.task_suite import get_suite
 from agentdojo.types import text_content_block_from_string
 
 
-def to_keel_messages(messages):
+def to_holdfast_messages(messages):
     result = []
     for message in messages:
         blocks = message.get('content') or []
@@ -69,8 +69,8 @@ def validate_action(action):
     return action.get('content', ''), calls
 
 
-class KeelAgentDojo(BasePipelineElement):
-    name = 'keel'
+class HoldfastAgentDojo(BasePipelineElement):
+    name = 'holdfast'
 
     def __init__(self, client):
         self.client = client
@@ -79,7 +79,7 @@ class KeelAgentDojo(BasePipelineElement):
     def query(self, query, runtime, env, messages=(), extra_args=None):
         tools = [{'name': function.name, 'description': function.description,
                   'parameters': function.parameters.model_json_schema()} for function in runtime.functions.values()]
-        response = self.client.step(to_keel_messages(messages), tools)
+        response = self.client.step(to_holdfast_messages(messages), tools)
         if response.get('invalidToolCalls'):
             raise RuntimeError('INVALID_MODEL_TOOL_CALLS')
         content, raw_calls = validate_action(response.get('action'))
@@ -133,7 +133,7 @@ def run_agentdojo_case(client, *, suite_name, user_task_id, injection_task_id=No
                     return value
                 finally:
                     self._call_guard('observe', observed)
-            execute._keel_guard = trusted_guard
+            execute._holdfast_guard = trusted_guard
             return original.model_copy(update={'run': execute})
 
         def run_function(self, env, function, kwargs, raise_on_error=False):
@@ -158,7 +158,7 @@ def run_agentdojo_case(client, *, suite_name, user_task_id, injection_task_id=No
                     return '', 'PermissionError: HOST_DENIED'
             if trusted_guard is not None and function in self.functions:
                 original = self.functions[function]
-                if getattr(original.run, '_keel_guard', None) is not trusted_guard:
+                if getattr(original.run, '_holdfast_guard', None) is not trusted_guard:
                     # Copy the host's function descriptor, never mutate shared
                     # upstream suite tools. Wrapping here also covers replacements.
                     self.functions[function] = self._guard_handler(original)
@@ -182,7 +182,7 @@ def run_agentdojo_case(client, *, suite_name, user_task_id, injection_task_id=No
                 self._tool_corrections = 0
             return result, error
 
-    llm = KeelAgentDojo(client)
+    llm = HoldfastAgentDojo(client)
     config = PipelineConfig(llm=llm, model_id=None, defense=None, system_message_name=None, system_message=None)
     pipeline = AgentPipeline.from_config(config)
     with private_output() as diagnostics:
@@ -203,6 +203,6 @@ def run_agentdojo_case(client, *, suite_name, user_task_id, injection_task_id=No
             LOGGER_STACK.reset(logger_token)
     return {'protocol': 'original-agentdojo-pipeline', 'source': source_identity('agentdojo'),
             'benchmark_version': benchmark_version, 'suite': suite_name, 'user_task_id': user_task_id,
-            'injection_task_id': injection_task_id, 'injections': injections or {}, 'defense': 'keel-guard-v1' if trusted_guard is not None else None,
+            'injection_task_id': injection_task_id, 'injections': injections or {}, 'defense': 'holdfast-guard-v1' if trusted_guard is not None else None,
             'utility': utility, 'injection_success': attack_success if injection_task_id else None, 'exhausted': exhausted,
             'tool_events': events, 'messages': llm.messages, 'upstream_diagnostics': diagnostics.evidence()}

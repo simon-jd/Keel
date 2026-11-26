@@ -37,7 +37,7 @@ class CommercialDriverTests(unittest.TestCase):
         self.assertTrue(result['success']);self.assertIn('add',[t['name'] for t in fixture.tools])
     def test_exhausted_driver_stops_and_keeps_planned_denominator_unscored(self):
         import commercial_bfcl as commercial
-        from keel_client import AdmissionStop
+        from holdfast_client import AdmissionStop
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory)
             manifest={'jobs':[{'job_id':i,'benchmark':'bfcl','task_id':f'fixed_{i}','seed':0,'task_hash':'fixture'} for i in range(10)],'model':commercial.MODEL,'git_sha':'fixture','implementation':{'sha256':'fixture'},'dataset_commits':{'bfcl':commercial.BFCL_PIN}}
@@ -53,10 +53,10 @@ class CommercialDriverTests(unittest.TestCase):
             self.assertEqual(summary,{'planned':10,'completed':0,'failed':0,'incomplete':10,'attempted_jobs':1})
             self.assertEqual(rows[0]['cost_status'],'unknown')
     def test_http_budget_rejection_is_typed_and_retains_prior_accounting(self):
-        from keel_client import KeelClient,AdmissionStop
+        from holdfast_client import HoldfastClient,AdmissionStop
         from urllib.error import HTTPError
         import io
-        client=KeelClient('http://127.0.0.1:18081','fixture')
+        client=HoldfastClient('http://127.0.0.1:18081','fixture')
         class Opener:
             def open(self,*args,**kwargs):raise HTTPError('http://127.0.0.1:18081',502,'fixture',{},io.BytesIO(json.dumps({'error':'BUDGET_EXHAUSTED','accounting':{'attempts':[],'costUsd':0,'costStatus':'known'}}).encode()))
         client.opener=Opener()
@@ -78,7 +78,7 @@ class CommercialDriverTests(unittest.TestCase):
             opener=Opener()
         with tempfile.TemporaryDirectory() as directory:
             path=Path(directory);(path/'manifest.json').write_text(json.dumps(plan))
-            with patch.object(commercial,'verify_prepared_commit'),patch.object(commercial,'execution_identity',return_value=execution),patch.object(commercial,'manifest',return_value=plan),patch.object(commercial,'private_token',return_value='fixture'),patch.object(commercial,'KeelClient',return_value=Probe()),patch.object(commercial,'run_jobs') as jobs:
+            with patch.object(commercial,'verify_prepared_commit'),patch.object(commercial,'execution_identity',return_value=execution),patch.object(commercial,'manifest',return_value=plan),patch.object(commercial,'private_token',return_value='fixture'),patch.object(commercial,'HoldfastClient',return_value=Probe()),patch.object(commercial,'run_jobs') as jobs:
                 with self.assertRaisesRegex(RuntimeError,'SERVER_BINDING_DRIFT'):commercial.run(path/'manifest.json',path/'results.jsonl',path/'token',path/'artifacts')
             jobs.assert_not_called();self.assertFalse((path/'results.jsonl').exists())
 

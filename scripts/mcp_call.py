@@ -57,7 +57,7 @@ def main():
     with urllib.request.urlopen(meta_url, timeout=10) as r:
         print(json.dumps({"protected_resource_metadata": json.load(r)}, indent=1))
     init, sid = post(a.url, token, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
-        "protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "keel-mcp-call", "version": "1.0.0"}}})
+        "protocolVersion": PROTOCOL, "capabilities": {}, "clientInfo": {"name": "holdfast-mcp-call", "version": "1.0.0"}}})
     print(json.dumps({"initialize": (init or {}).get("result", init)}, indent=1))
     post(a.url, token, {"jsonrpc": "2.0", "method": "notifications/initialized"}, sid)
     if a.list:

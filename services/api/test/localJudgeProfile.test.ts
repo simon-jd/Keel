@@ -3,7 +3,7 @@ import {createAgentApp} from '../src/routes/agent.js';
 import {createRouter} from 'models/router';
 import {createLocalJudgeRoute,localJudgeIdentityFromEnvironment,LOCAL_JUDGE_PROFILE,LOCAL_JUDGE_RESPONSE_FORMAT} from 'models/localJudgeProfile';
 import {createJudge,observeWithIntent,RUBRIC} from '../../../packages/evals/src/judge.js';
-const token='a'.repeat(32),profile=localJudgeIdentityFromEnvironment({KEEL_LOCAL_JUDGE_PROFILE:LOCAL_JUDGE_PROFILE,KEEL_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',KEEL_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),KEEL_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
+const token='a'.repeat(32),profile=localJudgeIdentityFromEnvironment({HOLDFAST_LOCAL_JUDGE_PROFILE:LOCAL_JUDGE_PROFILE,HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',HOLDFAST_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
 const body={model:'local',messages:[{role:'user',content:'fixture'}],temperature:0,seed:0,maxTokens:1024,tools:[]};
 const request=(path:string,data?:unknown,auth=token)=>new Request(`http://127.0.0.1:18080${path}`,{headers:{authorization:`Bearer ${auth}`,'content-type':'application/json'},...(data===undefined?{}:{method:'POST',body:JSON.stringify(data)})});
 afterEach(()=>vi.unstubAllGlobals());
@@ -28,7 +28,7 @@ test('CPU fixture goes through verified authenticated API and trusted models nat
 });
 test('explicit CLI profile commands reject missing trusted configuration before cohort or secret access',async()=>{
  const {main}=await import('../src/routes/label.js');
- for(const name of ['KEEL_LOCAL_JUDGE_PROFILE','KEEL_LOCAL_JUDGE_MODEL_SOURCE','KEEL_LOCAL_JUDGE_MODEL_REVISION','KEEL_LOCAL_JUDGE_RUNTIME_VERSION'])vi.stubEnv(name,undefined);
+ for(const name of ['HOLDFAST_LOCAL_JUDGE_PROFILE','HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE','HOLDFAST_LOCAL_JUDGE_MODEL_REVISION','HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION'])vi.stubEnv(name,undefined);
  try{for(const command of ['local-reproduce','local-judge','agent-local-reproduce','agent-local-judge'])await expect(main([command,'v1','/not-a-token','fresh-profile-fixture'])).rejects.toThrow('LOCAL_JUDGE_PROFILE_CONFIGURATION_REQUIRED');}
  finally{vi.unstubAllEnvs();}
 });
@@ -40,7 +40,7 @@ test('malformed provider stream retains charged physical attempt and usage throu
  expect(events[1]).toMatchObject({state:'failed',failure:{evidence:{rawResponseHash:expect.stringMatching(/^[a-f0-9]{64}$/),accounting:{status:'failed',costStatus:'known',costUsd:0,attempts:[{attempt:1,outcome:'failed',costStatus:'known',costUsd:0,usage:{input:19,output:7}}]}}}});expect(provider).toHaveBeenCalledTimes(1);
 });
 test('v2 synthetic transport composes authenticated metadata, its own native wire, and the strict final parser',async()=>{
- const v2=localJudgeIdentityFromEnvironment({KEEL_LOCAL_JUDGE_PROFILE:'task9-local-json-schema-v2',KEEL_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',KEEL_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),KEEL_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
+ const v2=localJudgeIdentityFromEnvironment({HOLDFAST_LOCAL_JUDGE_PROFILE:'task9-local-json-schema-v2',HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',HOLDFAST_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
  const rationale='The selected tool and arguments satisfy the request.\nEvidence: "quoted" Unicode 支持 and C:\\path.';
  let content=JSON.stringify({label:'pass',rationale});
  // Transport fixtures do not run xgrammar or claim its acceptance of escaped strings.
@@ -66,7 +66,7 @@ test('v2 synthetic transport composes authenticated metadata, its own native wir
 });
 test('CLI keeps legacy and historical v1 output names and gives v2 a separate explicit namespace',async()=>{
  const {judgeRunPrefix}=await import('../src/routes/label.js');
- const v2=localJudgeIdentityFromEnvironment({KEEL_LOCAL_JUDGE_PROFILE:'task9-local-json-schema-v2',KEEL_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',KEEL_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),KEEL_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
+ const v2=localJudgeIdentityFromEnvironment({HOLDFAST_LOCAL_JUDGE_PROFILE:'task9-local-json-schema-v2',HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',HOLDFAST_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
  expect(judgeRunPrefix(false)).toBe('');expect(judgeRunPrefix(true)).toBe('agent-');
  expect(judgeRunPrefix(false,profile)).toBe('local-json-schema-');expect(judgeRunPrefix(true,profile)).toBe('agent-local-json-schema-');
  expect(judgeRunPrefix(false,v2)).toBe('local-json-schema-v2-');expect(judgeRunPrefix(true,v2)).toBe('agent-local-json-schema-v2-');

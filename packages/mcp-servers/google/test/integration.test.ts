@@ -228,7 +228,7 @@ async function call(name: string, arguments_: Record<string, unknown>, proof?: s
         return await c.callTool({
             name, arguments: arguments_, ...(proof ? {
                 _meta: {
-                    'keel/approval': proof
+                    'holdfast/approval': proof
                 }
             } : {})
         });

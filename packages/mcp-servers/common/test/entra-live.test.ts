@@ -9,23 +9,23 @@ import { ActionJournal } from '../src/journal.js';
 import { client, database } from './helpers.js';
 
 /*
- * Opt-in live check against a REAL Microsoft Entra ID tenant. Skipped unless KEEL_ENTRA_LIVE_CONFIG is set.
- *   KEEL_ENTRA_LIVE_CONFIG  private JSON {tenantId, apiAppId, clientAppId, clientSpId, issuer, jwksUri} (outside git)
- *   KEEL_ENTRA_LIVE_TOKENS  directory with Entra-issued tokens (<name>.jwt, mode 0600, outside git):
+ * Opt-in live check against a REAL Microsoft Entra ID tenant. Skipped unless HOLDFAST_ENTRA_LIVE_CONFIG is set.
+ *   HOLDFAST_ENTRA_LIVE_CONFIG  private JSON {tenantId, apiAppId, clientAppId, clientSpId, issuer, jwksUri} (outside git)
+ *   HOLDFAST_ENTRA_LIVE_TOKENS  directory with Entra-issued tokens (<name>.jwt, mode 0600, outside git):
  *       granted-api  client credentials for api://<api>/.default after the Mcp.Invoke grant (positive)
  *       pregrant-api client credentials before the grant: no roles, no scp            (missing role)
  *       self-aud     client credentials for the client app itself: same issuer, other aud (wrong audience)
  *       graph        client credentials for Microsoft Graph                          (foreign audience)
  *       cli-probe    Azure CLI delegated token with scp=mcp.probe only               (missing scope)
- *   KEEL_ENTRA_LIVE_EXPIRED optional token name that must be genuinely expired by now (real expiry)
- *   KEEL_ENTRA_LIVE_OUT     where to write the redacted results JSON
+ *   HOLDFAST_ENTRA_LIVE_EXPIRED optional token name that must be genuinely expired by now (real expiry)
+ *   HOLDFAST_ENTRA_LIVE_OUT     where to write the redacted results JSON
  * Tokens and ids never reach the output: tokens are reduced to a sha256 prefix, ids replaced by placeholders.
  */
-const cfgPath = process.env['KEEL_ENTRA_LIVE_CONFIG'];
+const cfgPath = process.env['HOLDFAST_ENTRA_LIVE_CONFIG'];
 describe.skipIf(!cfgPath)('live Entra ID authorization server', () => {
   test('real Entra tokens: positive and negative cases over the MCP HTTP surface', { timeout: 120000 }, async () => {
     const cfg = JSON.parse(readFileSync(cfgPath!, 'utf8')) as Record<string, string>;
-    const dir = process.env['KEEL_ENTRA_LIVE_TOKENS']!;
+    const dir = process.env['HOLDFAST_ENTRA_LIVE_TOKENS']!;
     const tokens = Object.fromEntries(readdirSync(dir).filter(f => f.endsWith('.jwt')).map(f => [f.slice(0, -4), readFileSync(`${dir}/${f}`, 'utf8').trim()]));
     const claimsOf = (t: string) => JSON.parse(Buffer.from(t.split('.')[1]!, 'base64url').toString()) as Record<string, unknown>;
     const userOid = tokens['cli-probe'] ? String(claimsOf(tokens['cli-probe']).oid) : 'none';
@@ -84,7 +84,7 @@ describe.skipIf(!cfgPath)('live Entra ID authorization server', () => {
       const verified = await new JwtVerifier({ ...baseAuth, resource: server.url }).verifyAccessToken(granted);
       expect(verified.scopes).toEqual(['mcp']);
       record({ id: 'P3', kind: 'positive', case: 'verifier accepts client-credentials token with role Mcp.Invoke', ok: true, token: describeToken(granted),
-        result: { scopes: verified.scopes, client_is_keel_mcp_client: verified.clientId === cfg.clientAppId, tenant: verified.extra?.tenantId } });
+        result: { scopes: verified.scopes, client_is_holdfast_mcp_client: verified.clientId === cfg.clientAppId, tenant: verified.extra?.tenantId } });
       const c = await client(server.url, granted);
       try {
         const tools = (await c.listTools()).tools.map(t => t.name);
@@ -117,7 +117,7 @@ describe.skipIf(!cfgPath)('live Entra ID authorization server', () => {
       const hdr = JSON.parse(Buffer.from(h, 'base64url').toString()) as Record<string, unknown>;
       await probe('N8', 'negative', 'unknown kid (header altered) on the real granted token', `${Buffer.from(JSON.stringify({ ...hdr, kid: 'not-a-published-kid' })).toString('base64url')}.${p}.${s}`, 401);
       await probe('N9', 'negative', 'no Authorization header', undefined, 401);
-      const expiredName = process.env['KEEL_ENTRA_LIVE_EXPIRED'];
+      const expiredName = process.env['HOLDFAST_ENTRA_LIVE_EXPIRED'];
       if (expiredName) {
         const t = tokens[expiredName]!;
         expect(Number(claimsOf(t).exp)).toBeLessThan(now());
@@ -125,7 +125,7 @@ describe.skipIf(!cfgPath)('live Entra ID authorization server', () => {
       }
     } finally {
       await skewed?.close(); await server.close(); await db.close();
-      const out = process.env['KEEL_ENTRA_LIVE_OUT'];
+      const out = process.env['HOLDFAST_ENTRA_LIVE_OUT'];
       const summary = { positive: results.filter(r => r.kind === 'positive').length, positive_ok: results.filter(r => r.kind === 'positive' && r.ok).length,
         negative: results.filter(r => r.kind === 'negative').length, negative_ok: results.filter(r => r.kind === 'negative' && r.ok).length };
       if (out) writeFileSync(out, JSON.stringify({ generated_utc: new Date().toISOString(), summary, results }, null, 1) + '\n');

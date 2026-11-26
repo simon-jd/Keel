@@ -6,7 +6,7 @@ import { PostgresStore } from '../src/store.js';
 import { call, scripted, task } from './helpers.js';
 const client = new Client({ connectionString: process.env.TEST_DATABASE_URL! });
 await client.connect();
-const tool = defineTool({ name: 'counter.write', schema: z.object({ value: z.number() }), sideEffect: true,
+const tool = defineTool({ description: 'fixture', name: 'counter.write', schema: z.object({ value: z.number() }), sideEffect: true,
   async run(_args, ctx) {
     await client.query('INSERT INTO effect_counter VALUES ($1,1)', [ctx.actionKey]);
     process.stdout.write('EFFECT_COMMITTED\n');

@@ -12,7 +12,7 @@ let client: Client | undefined;
 const migrationDirectory = new URL('../migrations/', import.meta.url);
 
 beforeAll(async () => {
-  container = await externalDatabase() ?? await new PostgreSqlContainer('pgvector/pgvector:0.8.1-pg17').withLabels({ project: 'keel', purpose: 'db-tests' }).withResourcesQuota({ memory: 512 * 1024 * 1024, cpu: 1 }).start();
+  container = await externalDatabase() ?? await new PostgreSqlContainer('pgvector/pgvector:0.8.1-pg17').withLabels({ project: 'holdfast', purpose: 'db-tests' }).withResourcesQuota({ memory: 512 * 1024 * 1024, cpu: 1 }).start();
   client = new Client({ connectionString: container.getConnectionUri() });
   await client.connect();
 });

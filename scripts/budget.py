@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail-closed Keel commercial-API reservations. No cloud provisioning or API clients."""
+"""Fail-closed Holdfast commercial-API reservations. No cloud provisioning or API clients."""
 import argparse
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -75,7 +75,7 @@ def quote_estimate(quote, max_input_tokens, max_output_tokens, requests, *, allo
 
 
 def validate_ledger(data):
-    if (data.get('schema_version') != 1 or data.get('project') != 'keel'
+    if (data.get('schema_version') != 1 or data.get('project') != 'holdfast'
             or data.get('currency') != 'USD' or money(data.get('project_limit_usd')) != Decimal('10')
             or money(data.get('gate_usd')) != LIMIT or not isinstance(data.get('reservations'), list)):
         raise ValueError('Ledger identity/limits malformed; refusing execution.')
@@ -538,7 +538,7 @@ def main():
                 raise ValueError('Command required.')
             claim(args.ledger, args.reservation)
             try:
-                code = subprocess.run(command, env=dict(os.environ, KEEL_BUDGET_RESERVATION_ID=args.reservation)).returncode
+                code = subprocess.run(command, env=dict(os.environ, HOLDFAST_BUDGET_RESERVATION_ID=args.reservation)).returncode
             except OSError:
                 finish(args.ledger, args.reservation, False)
                 raise
@@ -547,10 +547,10 @@ def main():
         else:
             with locked_ledger(args.ledger) as path:
                 if args.action == 'init' and not path.exists():
-                    atomic_write(path, {'schema_version': 1, 'project': 'keel', 'currency': 'USD',
+                    atomic_write(path, {'schema_version': 1, 'project': 'holdfast', 'currency': 'USD',
                                         'project_limit_usd': '10.00', 'gate_usd': '9.00', 'reservations': []})
                 ledger = json.loads(path.read_text())
-                result = {'project': 'keel', 'total_usd': str(validate_ledger(ledger)),
+                result = {'project': 'holdfast', 'total_usd': str(validate_ledger(ledger)),
                           'reservations': len(ledger['reservations'])}
         print(json.dumps(result))
         return 0

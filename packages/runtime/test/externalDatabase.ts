@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 /** Isolated per-suite database on the controller-admitted, already-running fixture. */
 export async function externalDatabase() {
-  const base = process.env['KEEL_TEST_POSTGRES_URL'];
+  const base = process.env['HOLDFAST_TEST_POSTGRES_URL'];
   if (!base) return undefined;
   const admin = new Client({ connectionString: base });
   const name = 'fixture_' + randomUUID().replaceAll('-', '');

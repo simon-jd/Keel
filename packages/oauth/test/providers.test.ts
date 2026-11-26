@@ -21,7 +21,7 @@ test('Slack user consent and rotating response preserve user identity', async()=
 });
 // Bot mode must not accept user records, and Slack's HTTP-200 error envelope is an error.
 test('Slack bot is separate and semantic errors are rejected',async()=>{
-  const service=new OAuthService(new PostgresTokenStore(h.pool,h.cipher),[slack({...h.config('slack'),redirectUri:'https://keel.example/callback',tokenKind:'bot'})]);
+  const service=new OAuthService(new PostgresTokenStore(h.pool,h.cipher),[slack({...h.config('slack'),redirectUri:'https://holdfast.example/callback',tokenKind:'bot'})]);
   const started=await service.start('slack','t',['chat:write']); expect(new URL(started.authUrl).searchParams.get('scope')).toBe('chat:write');
   h.respond((_req,res)=>res.end(JSON.stringify({ok:true,access_token:'bot',token_type:'bot',scope:'chat:write',authed_user:{access_token:'user',scope:'search:read'}})));
   expect(await service.callback('code',started.state)).toMatchObject({accessToken:'bot',identity:'slack-bot',expiresAt:null});
@@ -109,5 +109,5 @@ test('Google distinguishes desktop PKCE from confidential incremental web client
   const desktop=google({...h.config('google'),clientType:'desktop'});
   const url=new URL(desktop.authorize('state','challenge',['read']));
   expect(url.searchParams.has('include_granted_scopes')).toBe(false); expect(url.searchParams.get('code_challenge')).toBe('challenge');
-  expect(()=>google({clientId:'id',redirectUri:'https://keel.example/callback',clientType:'web'})).toThrow('CONFIG_INVALID');
+  expect(()=>google({clientId:'id',redirectUri:'https://holdfast.example/callback',clientType:'web'})).toThrow('CONFIG_INVALID');
 });

@@ -45,7 +45,7 @@ wall and memory limits bound the admitted invocation.
 
 `configureTracing({ endpoint: '<OTLP signal URL>' })` uses the built-in OTLP
 exporter and always enables PII at `http://127.0.0.1:18082/redact`. A trusted
-operator may set `piiEndpoint` or `KEEL_PII_ENDPOINT` to another fixed numeric
+operator may set `piiEndpoint` or `HOLDFAST_PII_ENDPOINT` to another fixed numeric
 loopback HTTP `/redact` endpoint. DNS hostnames, external hosts, authentication,
 queries, fragments and redirects are rejected. Without the sidecar, numeric
 metrics still export but **all string attributes in the affected batch are
@@ -78,7 +78,7 @@ An arbitrary injected third-party exporter can still perform its own I/O.
 
 Tests: `make test-pii` and `make test-ts` run under `scripts/with_pii_sidecar.py`,
 which starts the real sidecar on a free loopback port, exports
-`KEEL_TEST_PII_ENDPOINT`, and stops it afterwards. The HTTP tests skip without that
+`HOLDFAST_TEST_PII_ENDPOINT`, and stops it afterwards. The HTTP tests skip without that
 variable. `make measure-pii-overhead` re-measures the paired SDK overhead and rewrites
 `docs/evidence/pii-overhead.json`; `make test` never does. (The earlier systemd-unit
 controller `tests/run_bounded.py` was retired in 2026-10.) Fault

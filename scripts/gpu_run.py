@@ -52,9 +52,9 @@ def lock_path(test_directory):
     info = directory.lstat()
     if (directory.is_symlink() or not stat.S_ISDIR(info.st_mode)
             or info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700
-            or not directory.name.startswith('keel-gpu-test-')
+            or not directory.name.startswith('holdfast-gpu-test-')
             or not directory.resolve().is_relative_to(Path('/tmp').resolve())):
-        raise ValueError('Test lock must be in an owned private /tmp/keel-gpu-test-* directory.')
+        raise ValueError('Test lock must be in an owned private /tmp/holdfast-gpu-test-* directory.')
     return directory / 'rtx4090.lock'
 
 
@@ -136,7 +136,7 @@ def main():
     parser.add_argument('--local-only', action='store_true')
     parser.add_argument('--timeout-seconds', type=float, default=14400)
     parser.add_argument('--grace-seconds', type=float, default=5)
-    parser.add_argument('--test-lock-directory', help='CPU-only tests: owned mode-0700 /tmp/keel-gpu-test-* directory')
+    parser.add_argument('--test-lock-directory', help='CPU-only tests: owned mode-0700 /tmp/holdfast-gpu-test-* directory')
     parser.add_argument('--serve-model', help='Start local vLLM for this batch only (requires preinstalled vLLM/cache).')
     parser.add_argument('command', nargs=argparse.REMAINDER)
     args = parser.parse_args()

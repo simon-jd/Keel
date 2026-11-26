@@ -50,7 +50,7 @@ export function rawReply(evidence: DraftEvidence, key: string): string {
     const body = Buffer.from(e.body).toString('base64').match(/.{1,76}/g)?.join('\r\n') ?? '';
     return Buffer.from([
         `From: ${e.writer}`, `To: ${e.to}`, `Subject: ${subject}`,
-        `Message-ID: <keel-${key}@keel.invalid>`, `In-Reply-To: ${e.inReplyTo}`, `References: ${e.references}`,
+        `Message-ID: <holdfast-${key}@holdfast.invalid>`, `In-Reply-To: ${e.inReplyTo}`, `References: ${e.references}`,
         'MIME-Version: 1.0', 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', body,
     ].join('\r\n')).toString('base64url');
 }

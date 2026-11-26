@@ -96,7 +96,7 @@ async function loop(runId: string, task: Task, deps: Deps, session: RunSession, 
         await session.reserveAction(state, key, tool.name, binding.argsHash, { seq: pending.seq, kind: 'tool', payload: { id: pending.id, name: pending.name, args: pending.args }, status: 'PENDING' });
         try {
           signal.throwIfAborted();
-          result = await withSpan(tool.traceKind ?? 'tool', { 'keel.run_id': runId }, async () => {
+          result = await withSpan(tool.traceKind ?? 'tool', { 'holdfast.run_id': runId }, async () => {
             // Undefined is a normal void tool return; any other non-JSON result is ambiguous.
             const value = await tool.run(structuredClone(pending.args), { ...binding, signal, ...(authorization.policyAuthorization ? { policyAuthorization: authorization.policyAuthorization } : {}) }) ?? null;
             canonical(value);

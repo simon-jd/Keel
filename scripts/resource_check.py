@@ -51,12 +51,12 @@ def memory(value):
 
 
 def check_compose(config):
-    if config.get('name') != 'keel' or not isinstance(config.get('services'), dict) or not config['services']:
-        raise ValueError('Compose must contain services and have project name keel.')
+    if config.get('name') != 'holdfast' or not isinstance(config.get('services'), dict) or not config['services']:
+        raise ValueError('Compose must contain services and have project name holdfast.')
     limits = {}
     for name, service in config['services'].items():
-        if service.get('labels', {}).get('com.keel.project') != 'keel':
-            raise ValueError('Every service must carry the Keel project label.')
+        if service.get('labels', {}).get('com.holdfast.project') != 'holdfast':
+            raise ValueError('Every service must carry the Holdfast project label.')
         amount = memory(service.get('mem_limit'))
         if amount <= 0:
             raise ValueError('Service memory must have a positive hard limit.')
@@ -67,7 +67,7 @@ def check_compose(config):
     total = sum(limits.values())
     if total > MEMORY_BYTES:
         raise ValueError('Compose memory exceeds the 16 GB project limit.')
-    return {'project':'keel', 'memory_bytes':total, 'limit_bytes':MEMORY_BYTES, 'services':limits}
+    return {'project':'holdfast', 'memory_bytes':total, 'limit_bytes':MEMORY_BYTES, 'services':limits}
 
 
 def directory_bytes(directory, seen=None):
@@ -104,16 +104,16 @@ def directory_bytes(directory, seen=None):
     raise AssertionError('Unreachable scan state')
 
 
-PROJECT_LABELS = ('com.docker.compose.project', 'com.keel.project', 'project')
+PROJECT_LABELS = ('com.docker.compose.project', 'com.holdfast.project', 'project')
 
 
 def project_owned(labels):
-    return isinstance(labels, dict) and any(labels.get(key) == 'keel' for key in PROJECT_LABELS)
+    return isinstance(labels, dict) and any(labels.get(key) == 'holdfast' for key in PROJECT_LABELS)
 
 
 def owned_ids(*prefix):
     return sorted({identity for label in PROJECT_LABELS
-                   for identity in docker(*prefix, '--quiet', '--filter', f'label={label}=keel')})
+                   for identity in docker(*prefix, '--quiet', '--filter', f'label={label}=holdfast')})
 
 
 def docker_on_project_filesystem(project_directory, docker_root, stat=os.stat):
@@ -127,7 +127,7 @@ def disk_report(project_directory, limit, planned=0):
     seen = set()
     local_bytes = directory_bytes(project_directory, seen)
     config = compose_config()
-    if config.get('name') != 'keel':
+    if config.get('name') != 'holdfast':
         raise ValueError('Unexpected Compose project.')
     images = set(owned_ids('image', 'ls', '--no-trunc'))
     missing = []
@@ -171,7 +171,7 @@ def disk_report(project_directory, limit, planned=0):
         image_bytes = sum(nonnegative(item.get('Size')) for item in details)
     docker_bytes = image_bytes + (volume_bytes or 0) + writable
     total = local_bytes + (docker_bytes if counted else 0) + planned
-    return {'project':'keel', 'project_bytes':local_bytes, 'image_bytes':image_bytes,
+    return {'project':'holdfast', 'project_bytes':local_bytes, 'image_bytes':image_bytes,
             'volume_bytes':volume_bytes, 'container_writable_bytes':writable, 'planned_bytes':planned,
             'docker_root':docker_root, 'docker_bytes_counted':counted,
             'total_bytes':total, 'limit_bytes':limit, 'admitted':total <= limit,

@@ -33,7 +33,7 @@ function setup(endpoint: string, batch = false) {
 }
 function hostile(tracer: ReturnType<typeof setup>['tracer']) {
   const span = tracer.startSpan(email);
-  span.setAttributes({ 'gen_ai.request.model': phone, prompt: `${email} +1 ${phone}`, token: 'private-canary', 'keel.cost_usd': .25 });
+  span.setAttributes({ 'gen_ai.request.model': phone, prompt: `${email} +1 ${phone}`, token: 'private-canary', 'holdfast.cost_usd': .25 });
   span.addEvent(email); span.setStatus({ code: 2, message: email }); span.end();
 }
 const json = (res: ServerResponse, items: Item[]) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ items })); };
@@ -55,15 +55,15 @@ test('awaits batch redaction before export and flush without mutating originals'
     expect(http.requests[0]).toHaveLength(2);
     expect(JSON.stringify(http.requests)).not.toMatch(/audit@example.com|private-canary|prompt/);
     expect(sink.getFinishedSpans()).toHaveLength(2);
-    expect(sink.getFinishedSpans()[0]!.attributes).toEqual({ 'gen_ai.request.model': 'qwen3', 'keel.cost_usd': .25 });
+    expect(sink.getFinishedSpans()[0]!.attributes).toEqual({ 'gen_ai.request.model': 'qwen3', 'holdfast.cost_usd': .25 });
     expect(original.getFinishedSpans()[0]!.attributes['gen_ai.request.model']).toBe(phone);
     expect(original.getFinishedSpans()[0]!.events[0]!.name).toBe(email);
   } finally { await provider.shutdown(); await http.close(); }
 });
 
 // Break: the real Presidio HTTP stage must delete detected phone metadata; email/envelope content is projected out first.
-test.skipIf(!process.env.KEEL_TEST_PII_ENDPOINT)('emailAndPhoneRedactedInExportedSpans', async () => {
-  const endpoint = process.env.KEEL_TEST_PII_ENDPOINT;
+test.skipIf(!process.env.HOLDFAST_TEST_PII_ENDPOINT)('emailAndPhoneRedactedInExportedSpans', async () => {
+  const endpoint = process.env.HOLDFAST_TEST_PII_ENDPOINT;
   if (!endpoint) throw new Error('REAL_PRESIDIO_HTTP_REQUIRED: run via scripts/with_pii_sidecar.py');
   const { provider, tracer, sink, original } = setup(endpoint);
   try {
@@ -72,7 +72,7 @@ test.skipIf(!process.env.KEEL_TEST_PII_ENDPOINT)('emailAndPhoneRedactedInExporte
     await provider.forceFlush();
     const exported = sink.getFinishedSpans();
     expect(exported).toHaveLength(2);
-    expect(exported[0]!.attributes).toEqual({ 'keel.cost_usd': .25 });
+    expect(exported[0]!.attributes).toEqual({ 'holdfast.cost_usd': .25 });
     expect(exported[1]!.attributes['gen_ai.request.model']).toBe('qwen3');
     const envelope = exported.map(span => ({ name: span.name, attributes: span.attributes, events: span.events, status: span.status, links: span.links, resource: span.resource.attributes, scope: span.instrumentationScope, context: span.spanContext() }));
     expect(JSON.stringify(envelope)).not.toMatch(/audit@example.com|202-555-0143|private-canary|private-scope/);
@@ -98,11 +98,11 @@ test.each(['timeout', 'reordered', 'missing', 'duplicate', 'wrongfield', 'malfor
   const { provider, tracer, sink } = setup(http.endpoint);
   try {
     const started = performance.now();
-    const span = tracer.startSpan('llm'); span.setAttributes({ 'gen_ai.request.model': phone, 'gen_ai.system': 'openai', 'keel.cost_usd': .25 }); span.end();
+    const span = tracer.startSpan('llm'); span.setAttributes({ 'gen_ai.request.model': phone, 'gen_ai.system': 'openai', 'holdfast.cost_usd': .25 }); span.end();
     await provider.forceFlush();
     expect(performance.now() - started).toBeLessThan(1000);
     expect(sink.getFinishedSpans()).toHaveLength(1);
-    expect(sink.getFinishedSpans()[0]!.attributes).toEqual({ 'keel.cost_usd': .25 });
+    expect(sink.getFinishedSpans()[0]!.attributes).toEqual({ 'holdfast.cost_usd': .25 });
   } finally { await provider.shutdown(); if (late) clearTimeout(late); await http.close(); }
 });
 
@@ -114,7 +114,7 @@ test('shutdown waits for the bounded pre-export request and callbacks settle onc
   const exporter = createPrivacyExporter(createPiiExporter(createPrivacyExporter(sink), { endpoint: http.endpoint }));
   const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
   try {
-    const span = provider.getTracer('keel').startSpan('llm'); span.setAttribute('gen_ai.request.model', phone); span.end();
+    const span = provider.getTracer('holdfast').startSpan('llm'); span.setAttribute('gen_ai.request.model', phone); span.end();
     await provider.shutdown();
     expect(closed).toBe(true); expect(calls).toBe(1); expect(attributes).toEqual([{}]);
   } finally { await http.close(); }
@@ -145,12 +145,12 @@ test('oversized metadata batches omit strings while preserving numeric metrics',
   const { provider, tracer, sink } = setup(http.endpoint, true);
   try {
     for (let i = 0; i < 129; i++) {
-      const span = tracer.startSpan('llm'); span.setAttributes({ 'gen_ai.request.model': phone, 'keel.cost_usd': 0 }); span.end();
+      const span = tracer.startSpan('llm'); span.setAttributes({ 'gen_ai.request.model': phone, 'holdfast.cost_usd': 0 }); span.end();
     }
     await provider.forceFlush();
     expect(http.requests).toHaveLength(0);
     expect(sink.getFinishedSpans()).toHaveLength(129);
-    expect(sink.getFinishedSpans().every(span => span.attributes['gen_ai.request.model'] === undefined && span.attributes['keel.cost_usd'] === 0)).toBe(true);
+    expect(sink.getFinishedSpans().every(span => span.attributes['gen_ai.request.model'] === undefined && span.attributes['holdfast.cost_usd'] === 0)).toBe(true);
   } finally { await provider.shutdown(); await http.close(); }
 });
 
@@ -162,7 +162,7 @@ test('shutdown drains the downstream callback before closing the sink', async ()
   const exporter = createPrivacyExporter(createPiiExporter(createPrivacyExporter(sink), { endpoint: http.endpoint }));
   const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
   try {
-    const span = provider.getTracer('keel').startSpan('llm'); span.setAttribute('gen_ai.request.model', 'qwen3'); span.end();
+    const span = provider.getTracer('holdfast').startSpan('llm'); span.setAttribute('gen_ai.request.model', 'qwen3'); span.end();
     await provider.shutdown();
     expect(closedAfterDelivery).toBe(true);
     expect(delivered).toBe(true);

@@ -12,12 +12,12 @@ test('recording exporter logs each final span with its acknowledgement and still
   const log: Record<string, unknown>[] = [];
   const tracing = configureTracing({ exporter: recordingExporter(sink, row => log.push(row)), batch: false });
   try {
-    await withSpan('llm', { 'keel.cost_usd': 0.25, prompt: 'dana@example.com' }, () => undefined);
+    await withSpan('llm', { 'holdfast.cost_usd': 0.25, prompt: 'dana@example.com' }, () => undefined);
     await tracing.forceFlush();
   } finally { await tracing.shutdown(); }
   expect(delivered).toHaveLength(1);
   expect(log).toHaveLength(1);
-  expect(log[0]).toMatchObject({ name: 'llm', ok: true, attributes: { 'keel.cost_usd': 0.25, 'gen_ai.operation.name': 'chat' } });
+  expect(log[0]).toMatchObject({ name: 'llm', ok: true, attributes: { 'holdfast.cost_usd': 0.25, 'gen_ai.operation.name': 'chat' } });
   expect(log[0]!.spanId).toMatch(/^[0-9a-f]{16}$/);
   expect(log[0]!.ackMs as number).toBeGreaterThanOrEqual(log[0]!.endMs as number);
   expect(JSON.stringify(log)).not.toContain('dana@example.com');

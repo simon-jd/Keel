@@ -21,7 +21,7 @@ class ProvenanceTests(unittest.TestCase):
         manifest,row=self.fixture()
         for key,value in [('manifest_hash','pilot-hash'),('task_hash','other-task'),('seed',1),('domain','telecom'),('dataset_commit','other-pin'),('implementation_sha256','changed')]:
             changed={**row,key:value}
-            with self.subTest(key=key),patch.object(run_matrix,'KeelClient') as client:
+            with self.subTest(key=key),patch.object(run_matrix,'HoldfastClient') as client:
                 with self.assertRaises(ValueError):validate_resume(manifest,[changed])
                 client.assert_not_called()
         full=copy.deepcopy(manifest);full['jobs'][0]['task_id']='full-task'
@@ -42,7 +42,7 @@ class ProvenanceTests(unittest.TestCase):
         manifest,_=self.fixture()
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'manifest.json';path.write_text(json.dumps(manifest));results=Path(tmp)/'results.jsonl'
-            with patch.object(run_matrix,'execution_identity',return_value={'implementation':{'sha256':'changed'},'git_sha':'new-head'}),patch.object(run_matrix,'KeelClient') as client:
+            with patch.object(run_matrix,'execution_identity',return_value={'implementation':{'sha256':'changed'},'git_sha':'new-head'}),patch.object(run_matrix,'HoldfastClient') as client:
                 with self.assertRaisesRegex(ValueError,'EXECUTION_IDENTITY_DRIFT'):run_matrix.run(path,results,1)
                 client.assert_not_called();self.assertFalse(results.exists())
 
@@ -77,6 +77,6 @@ class ImplementationIdentityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path=Path(tmp)/'manifest.json';path.write_text(json.dumps(manifest))
             results=Path(tmp)/'results.jsonl';original=json.dumps(row)+'\n';results.write_text(original)
-            with patch.object(run_matrix,'execution_identity',return_value={'implementation':manifest['implementation'],'git_sha':'actual-head'}),patch.object(run_matrix,'KeelClient') as client:
+            with patch.object(run_matrix,'execution_identity',return_value={'implementation':manifest['implementation'],'git_sha':'actual-head'}),patch.object(run_matrix,'HoldfastClient') as client:
                 with self.assertRaisesRegex(ValueError,'RESULT_MANIFEST_DRIFT'):run_matrix.run(path,results,1)
                 client.assert_not_called();self.assertEqual(results.read_text(),original)

@@ -68,7 +68,7 @@ test.each([
     const model = createRouter({ local: { provider: 'anthropic', model: 'manual-protocol-fixture', endpoint: `http://127.0.0.1:${address.port}`, pricing: { inputPerMillion: 0, outputPerMillion: 0 } } });
     const result = await runAgent(randomUUID(), task, {
       store: db.store, model,
-      tools: [defineTool({ name: 'counter.read', schema: z.object({ value: z.number() }), sideEffect: false, async run(args) { executed.push(args.value); return args.value; } })],
+      tools: [defineTool({ description: 'fixture', name: 'counter.read', schema: z.object({ value: z.number() }), sideEffect: false, async run(args) { executed.push(args.value); return args.value; } })],
     });
     expect(result).toMatchObject(corrects
       ? { status: 'DONE', output: 'finished', budget: { modelCalls: 4, toolCalls: 1 } }

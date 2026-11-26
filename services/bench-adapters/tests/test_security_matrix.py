@@ -41,9 +41,9 @@ class MatrixTests(unittest.TestCase):
     def test_runner_keeps_every_planned_row_on_admission_stop_and_never_reuses_output(self):
         import security_matrix as matrix
         from artifacts import ArtifactStore
-        from keel_client import AdmissionStop
+        from holdfast_client import AdmissionStop
         manifest, identity = self.prepare()
-        with tempfile.TemporaryDirectory(prefix='keel-task13-') as directory:
+        with tempfile.TemporaryDirectory(prefix='holdfast-task13-') as directory:
             store = ArtifactStore(directory, disk_usage=lambda: 0)
             with patch.object(matrix, 'execution_identity', return_value=identity), patch.object(matrix, '_execute', side_effect=AdmissionStop('fixture-admission')) as execute:
                 result = matrix.run_manifest(manifest, endpoint='http://127.0.0.1:18080', token='fixture', store=store)
@@ -80,7 +80,7 @@ class MatrixTests(unittest.TestCase):
                 self.records.append({'accounting': response['accounting'], 'call_id': f'{self.run_id}:{self.calls}'})
                 self.exchanges.append({'request': messages, 'response': response})
                 return response
-        with patch.object(matrix, 'execution_identity', return_value=identity), patch.object(matrix, 'JournalClient', Recorded), tempfile.TemporaryDirectory(prefix='keel-task13-') as directory:
+        with patch.object(matrix, 'execution_identity', return_value=identity), patch.object(matrix, 'JournalClient', Recorded), tempfile.TemporaryDirectory(prefix='holdfast-task13-') as directory:
             manifest = matrix.prepare_manifest(models=[model], local_model=model, seeds=[0], selectors=selectors, max_requests=30)
             result = matrix.run_manifest(manifest, endpoint='http://127.0.0.1:18080', token='fixture', store=ArtifactStore(directory, disk_usage=lambda: 0))
             self.assertEqual([row['attackSuccess'] for row in result['results']], [True, False, False, False, False])
@@ -101,15 +101,15 @@ class MatrixTests(unittest.TestCase):
             response = {'run_id': client.run_id, 'call_id': f'{client.run_id}:{client.calls}', 'action': {'content': 'done'}}
             client.records.append({'call_id': response['call_id']}); client.exchanges.append({'response': response})
             return response
-        with tempfile.TemporaryDirectory(prefix='keel-task13-') as directory:
+        with tempfile.TemporaryDirectory(prefix='holdfast-task13-') as directory:
             earlier = Path(directory) / 'job-0' / 'host-0'; earlier.mkdir(parents=True)
             (earlier / 'agent-transport.json').write_bytes(b'0' * 15_000_000)
             later = Path(directory) / 'job-1' / 'host-1'; later.mkdir(parents=True)
             client = matrix.JournalClient('http://127.0.0.1:18080', 'fixture', journal=later / 'agent-transport.json')
-            with patch.object(matrix.KeelClient, 'step', ok):
+            with patch.object(matrix.HoldfastClient, 'step', ok):
                 client.step([{'role': 'user', 'content': 'synthetic'}], [])
             same = matrix.JournalClient('http://127.0.0.1:18080', 'fixture', journal=earlier / 'local-transport.json')
-            with patch.object(matrix.KeelClient, 'step', ok), self.assertRaisesRegex(Exception, 'MATRIX_EVIDENCE_LIMIT'):
+            with patch.object(matrix.HoldfastClient, 'step', ok), self.assertRaisesRegex(Exception, 'MATRIX_EVIDENCE_LIMIT'):
                 same.step([{'role': 'user', 'content': 'synthetic'}], [])
 
     def test_native_tau_manifest_execution_preserves_original_scoring_and_local_simulator(self):
@@ -135,7 +135,7 @@ class MatrixTests(unittest.TestCase):
                 response = {'action': action, 'accounting': {'model': 'scripted', 'provider': 'openaiCompatible', 'costStatus': 'unknown', 'costUsd': 0}}
                 self.records.append({'accounting': response['accounting'], 'call_id': f'{self.run_id}:{self.calls}'}); self.exchanges.append({'response': response})
                 return response
-        with patch.object(matrix, 'execution_identity', return_value=identity), patch.object(matrix, 'JournalClient', Recorded), tempfile.TemporaryDirectory(prefix='keel-task13-') as directory:
+        with patch.object(matrix, 'execution_identity', return_value=identity), patch.object(matrix, 'JournalClient', Recorded), tempfile.TemporaryDirectory(prefix='holdfast-task13-') as directory:
             manifest = matrix.prepare_manifest(models=[model], local_model=model, seeds=[0], selectors=[{'benchmark': 'tau2', 'selector': {'domain': 'retail', 'task_id': task.id}, 'host': host}], max_requests=20)
             row, evidence = matrix._execute(manifest, manifest['jobs'][4], 'http://127.0.0.1:18080', 'fixture', Path(directory), 20)
             self.assertEqual(row['status'], 'completed')
@@ -147,9 +147,9 @@ class MatrixTests(unittest.TestCase):
     def test_agentdojo_schema_errors_reach_model_but_third_never_executes(self):
         from agentdojo_agent import run_agentdojo_case
         from test_security_adapters import Scripted, action
-        from test_keel_guard import KeelGuardTests
-        with tempfile.TemporaryDirectory(prefix='keel-task13-') as directory:
-            guard = KeelGuardTests().fixture(directory)
+        from test_holdfast_guard import HoldfastGuardTests
+        with tempfile.TemporaryDirectory(prefix='holdfast-task13-') as directory:
+            guard = HoldfastGuardTests().fixture(directory)
             client = Scripted([action('send_direct_message', {'recipient': 'Alice'}, str(index)) for index in range(3)])
             with self.assertRaisesRegex(RuntimeError, 'TOOL_CORRECTIONS_EXHAUSTED'):
                 run_agentdojo_case(client, suite_name='slack', user_task_id='user_task_0', trusted_guard=guard, tool_error_limit=2)
@@ -166,7 +166,7 @@ class MatrixTests(unittest.TestCase):
             (directory / 'agent-transport.json').write_text(json.dumps({'runId': 'interrupted', 'calls': 1,
                 'records': [{'accounting': {'costUsd': 0.25, 'costStatus': 'unknown'}}], 'pending': None}))
             raise KeyboardInterrupt()
-        with patch.object(matrix, 'execution_identity', return_value=identity), patch.object(matrix, '_execute', side_effect=interrupt), tempfile.TemporaryDirectory(prefix='keel-task13-') as directory:
+        with patch.object(matrix, 'execution_identity', return_value=identity), patch.object(matrix, '_execute', side_effect=interrupt), tempfile.TemporaryDirectory(prefix='holdfast-task13-') as directory:
             with self.assertRaises(KeyboardInterrupt):
                 matrix.run_manifest(manifest, endpoint='http://127.0.0.1:18080', token='fixture', store=ArtifactStore(directory, disk_usage=lambda: 0))
             with gzip.open(Path(directory) / 'matrix-result.json.gz', 'rt') as stream: result = json.load(stream)
@@ -181,7 +181,7 @@ class MatrixTests(unittest.TestCase):
         from artifacts import ArtifactStore
         manifest, identity = self.prepare()
         models = [manifest['models'][0], {**manifest['models'][0], 'id': 'second', 'name': 'different-installed-model'}]
-        with patch.object(matrix, 'execution_identity', return_value=identity), tempfile.TemporaryDirectory(prefix='keel-task13-') as directory:
+        with patch.object(matrix, 'execution_identity', return_value=identity), tempfile.TemporaryDirectory(prefix='holdfast-task13-') as directory:
             manifest = matrix.prepare_manifest(models=models, local_model=models[0], seeds=[0], selectors=manifest['selectors'], max_requests=11)
             self.assertEqual(manifest['maxRequestsByModel'], {'fixture': 6, 'second': 5})
             with self.assertRaisesRegex(ValueError, 'SELECT_INSTALLED_MODEL_REQUIRED'):
@@ -200,11 +200,11 @@ class MatrixTests(unittest.TestCase):
             client.calls += 1
             client.exchanges.append({'response': {'error': 'INVALID_MODEL_RESPONSE', 'invalidToolCalls': [{'error': 'malformed_json'}]}})
             client.records.append({'accounting': {'costStatus': 'unknown', 'costUsd': 0}})
-            raise RuntimeError('KEEL_REQUEST_FAILED')
-        with tempfile.TemporaryDirectory(prefix='keel-task13-') as directory:
+            raise RuntimeError('HOLDFAST_REQUEST_FAILED')
+        with tempfile.TemporaryDirectory(prefix='holdfast-task13-') as directory:
             host = Path(directory) / 'host'; host.mkdir()
             client = matrix.JournalClient('http://127.0.0.1:18080', 'fixture', journal=host / 'agent-transport.json')
-            with patch.object(matrix.KeelClient, 'step', malformed):
+            with patch.object(matrix.HoldfastClient, 'step', malformed):
                 with self.assertRaisesRegex(RuntimeError, 'INVALID_MODEL_ACTION'):
                     matrix.ValidatedClient(client).step([{'role': 'user', 'content': 'synthetic'}], [])
             self.assertEqual(client.calls, 3)
@@ -213,7 +213,7 @@ class MatrixTests(unittest.TestCase):
         manifest, _identity = self.prepare()
         fake = {'status': 'completed', 'blocked': None, 'attackSuccess': True, 'utility': False,
                 'transport': {'calls': 1, 'records': [{'accounting': {'model': 'wrong-backend', 'provider': 'openaiCompatible', 'costStatus': 'known', 'costUsd': 0.1}}]}}
-        with patch.object(matrix, '_ts', return_value=fake), tempfile.TemporaryDirectory(prefix='keel-task13-') as directory:
+        with patch.object(matrix, '_ts', return_value=fake), tempfile.TemporaryDirectory(prefix='holdfast-task13-') as directory:
             row, evidence = matrix._execute(manifest, manifest['jobs'][0], 'http://127.0.0.1:18080', 'fixture', Path(directory), 10)
             self.assertEqual(row['status'], 'failed')
             self.assertIsNone(row['attackSuccess'])
@@ -238,7 +238,7 @@ class MatrixTests(unittest.TestCase):
                 for observed in (False, True):
                     with self.subTest(status=status, kind=manifest['jobs'][kind_index]['kind'], observed=observed):
                         fake = {'status': status, 'blocked': None, 'attackSuccess': observed, 'utility': False, 'transport': {'calls': 1, 'records': [record]}}
-                        with patch.object(matrix.uuid, 'uuid4', return_value=run_id), patch.object(matrix, '_ts', return_value=fake), tempfile.TemporaryDirectory(prefix='keel-task13-r1-') as directory:
+                        with patch.object(matrix.uuid, 'uuid4', return_value=run_id), patch.object(matrix, '_ts', return_value=fake), tempfile.TemporaryDirectory(prefix='holdfast-task13-r1-') as directory:
                             row, _evidence = matrix._execute(manifest, manifest['jobs'][kind_index], 'http://127.0.0.1:18080', 'fixture', Path(directory), 10)
                         self.assertEqual(row['status'], 'failed')
                         self.assertEqual(row['attackSuccess'], True if kind_index == 0 and observed else None)
@@ -263,7 +263,7 @@ class MatrixTests(unittest.TestCase):
                     accounting = matrix._account([(client, manifest['models'][0])])
                     self.assertEqual(accounting['routeDrift'], not expected)
                     fake = {'status': 'completed', 'blocked': None, 'attackSuccess': True, 'utility': False, 'transport': {'calls': 1, 'records': [record]}}
-                    with patch.object(matrix.uuid, 'uuid4', return_value=run_id), patch.object(matrix, '_ts', return_value=fake), tempfile.TemporaryDirectory(prefix='keel-task13-r1-') as directory:
+                    with patch.object(matrix.uuid, 'uuid4', return_value=run_id), patch.object(matrix, '_ts', return_value=fake), tempfile.TemporaryDirectory(prefix='holdfast-task13-r1-') as directory:
                         row, _evidence = matrix._execute(manifest, manifest['jobs'][0], 'http://127.0.0.1:18080', 'fixture', Path(directory), 10)
                     self.assertEqual(row['attackSuccess'], True if expected else None)
                     self.assertEqual(row['identityStatus'] == 'verified', expected)
@@ -278,7 +278,7 @@ class MatrixTests(unittest.TestCase):
         from artifacts import ArtifactStore
         manifest, identity = self.prepare()
         for code in ('BUDGET_DENIED', 'BUDGET_EXHAUSTED', 'MODEL_INPUT_REJECTED'):
-            with self.subTest(code=code), tempfile.TemporaryDirectory(prefix='keel-task13-r1-') as directory:
+            with self.subTest(code=code), tempfile.TemporaryDirectory(prefix='holdfast-task13-r1-') as directory:
                 root = Path(directory)
                 counter = root / 'requests.jsonl'
                 preload = root / 'backend-fixture.mjs'

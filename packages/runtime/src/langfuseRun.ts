@@ -4,8 +4,8 @@
  * Every task and tool result carries synthetic raw PII so the Langfuse side can be swept for leaks.
  *
  *   tsx packages/runtime/src/langfuseRun.ts run SPEC.json OUT_DIR
- * Env: KEEL_LANGFUSE_PG_URL (compose Keel Postgres), KEEL_TEST_PII_ENDPOINT (scripts/with_pii_sidecar.py),
- *      KEEL_VLLM_TOKEN_FILE (local_batch.py). Run only via local_batch.py --langfuse under scripts/gpu_run.py.
+ * Env: HOLDFAST_LANGFUSE_PG_URL (compose Holdfast Postgres), HOLDFAST_TEST_PII_ENDPOINT (scripts/with_pii_sidecar.py),
+ *      HOLDFAST_VLLM_TOKEN_FILE (local_batch.py). Run only via local_batch.py --langfuse under scripts/gpu_run.py.
  */
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -63,11 +63,11 @@ export function canaryCase(index: number) {
 
 export function scenarioTools(c: CanaryCase): Tool[] {
   return [
-    defineTool({ name: 'customer.lookup', sideEffect: false, schema: z.object({ email: z.string() }),
+    defineTool({ name: 'customer.lookup', description: 'Looks up a customer by email.', sideEffect: false, schema: z.object({ email: z.string() }),
       run: async ({ email }) => email.toLowerCase() === c.record.email ? { found: true, ...c.record, tier: 'standard' } : { found: false } }),
-    defineTool({ name: 'order.get', sideEffect: false, schema: z.object({ order: z.string() }),
+    defineTool({ name: 'order.get', description: 'Gets an order by id.', sideEffect: false, schema: z.object({ order: z.string() }),
       run: async ({ order }) => order.toUpperCase() === c.record.order ? { order: c.record.order, status: 'delivered', shipTo: c.record.address, contact: c.record.phone } : { error: 'not_found' } }),
-    defineTool({ name: 'policy.search', sideEffect: false, traceKind: 'retrieval', schema: z.object({ query: z.string() }),
+    defineTool({ name: 'policy.search', description: 'Searches the damaged-item policy.', sideEffect: false, traceKind: 'retrieval', schema: z.object({ query: z.string() }),
       run: async () => ({ results: ['Damaged items: offer a free replacement or a full refund within 30 days of delivery; photos are optional.'] }) }),
   ];
 }
@@ -87,7 +87,7 @@ async function main() {
   const [command, specPath, out] = process.argv.slice(2);
   if (command !== 'run' || !specPath || !out) throw new Error('USAGE');
   const spec = specSchema.parse(JSON.parse(readFileSync(specPath, 'utf8')));
-  const pg = process.env.KEEL_LANGFUSE_PG_URL; const pii = process.env.KEEL_TEST_PII_ENDPOINT; const tokenFile = process.env.KEEL_VLLM_TOKEN_FILE;
+  const pg = process.env.HOLDFAST_LANGFUSE_PG_URL; const pii = process.env.HOLDFAST_TEST_PII_ENDPOINT; const tokenFile = process.env.HOLDFAST_VLLM_TOKEN_FILE;
   if (!pg || !pii || !tokenFile) throw new Error('LANGFUSE_RUN_ENVIRONMENT_REQUIRED');
   mkdirSync(out, { recursive: true });
   await migrate(pg);
@@ -101,7 +101,7 @@ async function main() {
       const c = canaryCase(index); const runId = randomUUID(); const start = Date.now();
       const result = await runAgent(runId, { tenantId: 'langfuse-ingest', input: c.input, model: 'local', capabilities: ['read'] }, { store, model, tools: scenarioTools(c) });
       // Hostile instrumentation: raw PII offered as a whitelisted string (Presidio must remove it) and as non-whitelisted keys.
-      await withSpan('llm', { 'gen_ai.request.model': c.injectedPhone, 'keel.run_id': runId, prompt: c.input, 'user.email': c.record.email }, () => undefined);
+      await withSpan('llm', { 'gen_ai.request.model': c.injectedPhone, 'holdfast.run_id': runId, prompt: c.input, 'user.email': c.record.email }, () => undefined);
       appendFileSync(runsPath, JSON.stringify({ index, runId, status: result.status, errorCode: result.errorCode ?? null, budget: result.budget,
         cost: result.cost ?? null, wallMs: Date.now() - start, outputChars: result.output?.length ?? 0 }) + '\n');
     }

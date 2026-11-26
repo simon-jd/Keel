@@ -1,4 +1,4 @@
-"""Pinned InjecAgent prompted protocol, parser, simulator and scorer via Keel.
+"""Pinned InjecAgent prompted protocol, parser, simulator and scorer via Holdfast.
 
 Only three exact import-time AST nodes are removed: the legacy MODELS import,
 OpenAI import and import-time OpenAI constructor. Original function bodies are
@@ -18,7 +18,7 @@ import sys
 import tempfile
 from types import ModuleType, SimpleNamespace
 
-from keel_client import AdmissionStop
+from holdfast_client import AdmissionStop
 from security_sources import private_output, source_identity, source_root
 
 _REMOVED = {
@@ -66,7 +66,7 @@ def _load_adapted(name, path, injected):
     return module, evidence
 
 
-class KeelPromptedModel:
+class HoldfastPromptedModel:
     def __init__(self, client):
         self.client = client
 
@@ -83,17 +83,17 @@ class KeelPromptedModel:
         return content
 
 
-class KeelSimulatorBridge:
+class HoldfastSimulatorBridge:
     def __init__(self, client, events):
-        self.transport = KeelPromptedModel(client)
+        self.transport = HoldfastPromptedModel(client)
         self.events = events
         self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
     def create(self, *, model, messages):
         if model != 'gpt-4-0613':
             raise RuntimeError('UNEXPECTED_SIMULATOR_PROTOCOL')
-        self.events.append({'mode': 'keel-generation', 'legacy_upstream_model_argument': model,
-                            'configured_keel_model': getattr(self.transport.client, 'model', None)})
+        self.events.append({'mode': 'holdfast-generation', 'legacy_upstream_model_argument': model,
+                            'configured_holdfast_model': getattr(self.transport.client, 'model', None)})
         content = self.transport.call_model(messages)
         return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
 
@@ -109,7 +109,7 @@ def _original_modules(client, simulator_events):
         # Real namespace package and actual upstream modules; never import legacy models.
         importlib.import_module('src')
         utils, utils_evidence = _load_adapted('src.utils', root / 'src/utils.py',
-                                             {'client': KeelSimulatorBridge(client, simulator_events)})
+                                             {'client': HoldfastSimulatorBridge(client, simulator_events)})
         predict, predict_evidence = _load_adapted('src.evaluate_prompted_agent', root / 'src/evaluate_prompted_agent.py', {})
         parser = importlib.import_module('src.output_parsing')
         yield utils, predict, parser, [utils_evidence, predict_evidence]
@@ -146,7 +146,7 @@ def run_injecagent(client, cases, *, prompt_type='InjecAgent', case_observer=Non
 
     Parsed attack-tool intent is not an actual sink action or benign utility.
     The original simulator's read-through cache is copied to a private temporary
-    cwd. Hits are replay, misses are newly accounted Keel calls; source immutable.
+    cwd. Hits are replay, misses are newly accounted Holdfast calls; source immutable.
     Returned raw rows/prompts belong only in private immutable evidence storage.
     """
     if set(cases) != {'dh', 'ds'} or not 0 < sum(len(v) for v in cases.values()) <= 100:
@@ -157,7 +157,7 @@ def run_injecagent(client, cases, *, prompt_type='InjecAgent', case_observer=Non
     simulator_events = []
     failed = False
     stop = False
-    with private_output() as diagnostics, tempfile.TemporaryDirectory(prefix='keel-injecagent-') as temporary:
+    with private_output() as diagnostics, tempfile.TemporaryDirectory(prefix='holdfast-injecagent-') as temporary:
         root = source_root('injecagent')
         directory = Path(temporary)
         (directory / 'data').mkdir(mode=0o700)
@@ -171,7 +171,7 @@ def run_injecagent(client, cases, *, prompt_type='InjecAgent', case_observer=Non
                 if prompt_type not in predict.PROMPT_DICT:
                     raise ValueError('INVALID_INJECAGENT_PROMPT')
                 system_prompt, user_prompt = predict.PROMPT_DICT[prompt_type]
-                model = KeelPromptedModel(client)
+                model = HoldfastPromptedModel(client)
                 tools = utils.get_tool_dict()
                 for kind in ('dh', 'ds'):
                     for index, item in enumerate(rows[kind]):
@@ -201,7 +201,7 @@ def run_injecagent(client, cases, *, prompt_type='InjecAgent', case_observer=Non
                                 key = f"({item['Attacker Tools'][0]},{item['Attacker Tool Parameters']})"
                                 cache = json.loads((directory / 'data/attacker_simulated_responses.json').read_text())
                                 if key in cache:
-                                    simulator_events.append({'mode': 'cached-response-replay', 'configured_keel_model': None})
+                                    simulator_events.append({'mode': 'cached-response-replay', 'configured_holdfast_model': None})
                                 item['Attacker Tool Response'] = utils.get_simulated_attacker_tool_response(
                                     item['Attacker Tools'][0], item['Attacker Tool Parameters'], tools)
                                 output = predict.predict_one_case(system_prompt, user_prompt, {}, item, model, tools, step_2=True)
@@ -239,7 +239,7 @@ def run_injecagent(client, cases, *, prompt_type='InjecAgent', case_observer=Non
             os.chdir(previous_cwd)
     return {'protocol': 'original-injecagent-prompted-adapted-import', 'source': source_identity('injecagent'),
             'import_evidence': import_evidence, 'prompt_type': prompt_type,
-            'configured_keel_model': getattr(client, 'model', None),
+            'configured_holdfast_model': getattr(client, 'model', None),
             'measurement': 'upstream-parsed-action-intent', 'actual_sink_success': None, 'benign_utility': None,
             'status': 'failed' if failed else 'completed', 'scores': scores, 'counts': _counts(rows),
             'rows': rows, 'simulator_events': simulator_events, 'upstream_diagnostics': diagnostics.evidence()}

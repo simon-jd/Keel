@@ -1,6 +1,8 @@
-# Keel
+# Holdfast (formerly Keel)
 
-Keel is a TypeScript runtime for LLM agents that act on SaaS accounts, built to measure how well
+Results recorded before the rename were produced under the earlier name Keel; identifiers inside those evidence files use `keel.*`.
+
+Holdfast is a TypeScript runtime for LLM agents that act on SaaS accounts, built to measure how well
 such an agent resists prompt injection and how far its answers can be trusted. A durable agent
 loop checkpoints every step in Postgres and calls tools exposed by MCP servers for GitHub, Google
 (Gmail and Calendar), Slack and Salesforce. The servers keep OAuth 2.0 + PKCE tokens encrypted at
@@ -34,7 +36,7 @@ integrations have only been tested against synthetic provider fixtures, not real
   rag      BM25 + bge-base-en-v1.5 ─ RRF ─▶ LLM rerank ─▶ answer ─▶ grounding judge
   tracing  OTel spans ─▶ attribute whitelist ─▶ Presidio sidecar ─▶ OTLP ─▶ collector ─▶ Langfuse
   evals    LLM judge, regression gate (make gate, GitHub workflow)
-  bench    Python adapters that run unchanged AgentDojo, BFCL and τ²-bench against the Keel backend
+  bench    Python adapters that run unchanged AgentDojo, BFCL and τ²-bench against the Holdfast backend
 ```
 
 - **Runtime** (`packages/runtime`): `runAgent` holds a Postgres advisory lock for the run, reserves
@@ -70,7 +72,7 @@ integrations have only been tested against synthetic provider fixtures, not real
   If the sidecar fails, the batch's string attributes are dropped rather than sent unredacted.
 - **Evals** (`packages/evals`, `services/bench-adapters`): judge prompts and agreement metrics, the
   regression gate, and Python adapters that drive the original AgentDojo, τ²-bench and BFCL tasks
-  and scorers through the Keel backend (`services/api`).
+  and scorers through the Holdfast backend (`services/api`).
 
 ## Results
 
@@ -86,22 +88,22 @@ so timings compare only within one run. Counts are k/n; ranges in brackets are W
 | Run-to-run spread | Two more full runs of no defense, `all` and `all-prov` with the same task seed; only vLLM's batched decoding varies (repeats, not seeds) | Largest change in any cell: one clean task (≤1.8 points held out) and five attack episodes (≤0.6 points) | [defense-eval.md](docs/evidence/defense-eval.md), [spread.json](docs/evidence/defense-full/repeats/spread.json) |
 | LLM judge vs the BFCL checker | 400 BFCL outputs (200 checker pass, 200 checker fail, 4 categories); the reference is the official BFCL AST checker, not a person; best of 6 judge configurations, chosen on this set | Qwen3-14B-AWQ with thinking, prompt v3: κ 0.595 (bootstrap 95% 0.518–0.670), agreement 319/400, fail precision 126/133, fail recall 126/200 (2 invalid verdicts counted as wrong). Earlier judge, Qwen2.5-14B-Instruct-AWQ prompt v1: κ 0.240, 248/400, 53/58, 53/200 | [judge-calibration.md](docs/evidence/judge-calibration.md), [selection.json](docs/evidence/judge-calibration-phase7/selection.json) |
 | Grounding judge vs RAGTruth labels | 320 items from the RAGTruth QA test split: 160 with human-marked unsupported content, 160 clean | Same Qwen3-14B judge: κ 0.406 (0.310–0.502), agreement 225/320, fail precision 84/103, fail recall 84/160. Earlier judge: κ 0.163, fail recall 63/160 | [rag-eval.md](docs/evidence/rag-eval.md), [ragtruth-score.json](docs/evidence/rag-faithfulness-20261031/ragtruth-score.json) |
-| Retrieval on BEIR | SciFact, NFCorpus and FiQA-2018 test splits; full table below | Keel's BM25 is within 0.002 nDCG@10 of Pyserini's BM25-flat and its dense bge-base-en-v1.5 within 0.0021 of Pyserini's published run on all three. LLM reranking of the hybrid top 20 adds 0.013 / 0.006 / 0.029 nDCG@10 over hybrid; the bge-reranker-base cross-encoder lowers it on all three | [rag-eval.md](docs/evidence/rag-eval.md), [summary.json](docs/evidence/rag-beir/summary.json) |
+| Retrieval on BEIR | SciFact, NFCorpus and FiQA-2018 test splits; full table below | Holdfast's BM25 is within 0.002 nDCG@10 of Pyserini's BM25-flat and its dense bge-base-en-v1.5 within 0.0021 of Pyserini's published run on all three. LLM reranking of the hybrid top 20 adds 0.013 / 0.006 / 0.029 nDCG@10 over hybrid; the bge-reranker-base cross-encoder lowers it on all three | [rag-eval.md](docs/evidence/rag-eval.md), [summary.json](docs/evidence/rag-beir/summary.json) |
 | Kubernetes RAG faithfulness | 200 questions over 491 chunks of 22 Kubernetes concept pages; questions and gold chunks written by an LLM, not by people; answers by Qwen3-8B-AWQ; graded by the Qwen3-14B judge above | Current pipeline (BM25 + dense RRF, top-20 LLM rerank): 198/200 (99.0%) before rerank, 199/200 (99.5%) after; paired, 0 improved, 0 degraded, 199 tied. The earlier pipeline's stored answers under the same judge: 156/200 and 158/200. Gold chunk in the top 10: 196/200, against 44/200 for the earlier pipeline. Upper-leaning, see limitations | [rag-eval.md](docs/evidence/rag-eval.md), [summary-current-pipeline.json](docs/evidence/rag-faithfulness-20261031/summary-current-pipeline.json) |
 | Cheap-first model routing | BFCL v4 `simple_python`, 400 tasks; cheap Qwen2.5-0.5B-Instruct, strong Qwen3-8B-AWQ; cost is GPU-seconds summed over calls; cheap-first replayed from the two runs | Cheap only 304/400 (76.00%), 72.9 GPU-s. Cheap first, escalating calls rejected by a schema verifier: 315/400 (78.75%), 77.3 GPU-s, 12 escalated. Strong only 381/400 (95.25%), 143.2 GPU-s. An oracle escalation (not deployable) would reach 387/400 at 107.9 GPU-s | [routing-frontier.md](docs/evidence/routing-frontier.md), [frontier.json](docs/evidence/routing-frontier/frontier.json) |
 | BFCL against the public leaderboard | Same 400 tasks | Qwen3-8B-AWQ 381/400 (95.25%) against 95.50% for Qwen3-8B (FC) on the leaderboard's Python Simple AST. Before a scorer fix (BFCL's `underscore_to_dot` was not set for the adapter), the same stored outputs had scored 224/400 | [benchmarks.md](docs/evidence/benchmarks.md), [routing-frontier.md](docs/evidence/routing-frontier.md) |
 | Regression gate drill | Candidate change: every tool and parameter description blanked; same model and tasks | 323/400 against the 381/400 baseline; `make gate` fails it with `SUCCESS_DROP_EXCEEDS_2PP` and passes the unchanged control | [routing-frontier.md](docs/evidence/routing-frontier.md), [gate output](docs/evidence/routing-frontier/gate-no-tool-descriptions.txt) |
 | τ²-bench | Qwen3-8B-AWQ; airline, retail, telecom, 50 tasks × 3 seeds each; the user simulator and judge are the same local model | 37/450 (8.22%): airline 21/150, retail 16/150, telecom 0/150. Failed jobs stay in the denominator; most retail and telecom failures were malformed JSON (43 and 105 jobs) | [benchmarks.md](docs/evidence/benchmarks.md) |
-| Tracing into Langfuse | Full local compose stack (Langfuse 4.69.0); 30 agent runs with Qwen3-8B-AWQ; 150 synthetic PII canaries planted in task text, tool results and a whitelisted attribute | Spans sent / acknowledged by the collector / stored / returned by the Langfuse API: 180 / 180 / 180 / 180. Storage delay after the collector acknowledgement p50 119 ms, p95 193 ms. Canaries found in 72 Langfuse storage objects (ClickHouse tables, Postgres dump, MinIO, Redis, logs, API responses): 0; the same scan found 120 hits in Keel's own run database | [task-04-tracing.md](docs/evidence/task-04-tracing.md), [summary.json](docs/evidence/task4-langfuse/summary.json) |
+| Tracing into Langfuse | Full local compose stack (Langfuse 4.69.0); 30 agent runs with Qwen3-8B-AWQ; 150 synthetic PII canaries planted in task text, tool results and a whitelisted attribute | Spans sent / acknowledged by the collector / stored / returned by the Langfuse API: 180 / 180 / 180 / 180. Storage delay after the collector acknowledgement p50 119 ms, p95 193 ms. Canaries found in 72 Langfuse storage objects (ClickHouse tables, Postgres dump, MinIO, Redis, logs, API responses): 0; the same scan found 120 hits in Holdfast's own run database | [task-04-tracing.md](docs/evidence/task-04-tracing.md), [summary.json](docs/evidence/task4-langfuse/summary.json) |
 | PII stage overhead | 16-span metadata batches through the real Presidio sidecar over loopback HTTP; 10 warm-up and 100 measured pairs, alternating with and without the stage | Added latency per batch, paired: p50 1.55 ms, p95 2.26 ms (batch p95 1.23 ms without the stage, 3.58 ms with it); 1,600/1,600 spans exported | [pii-overhead.md](docs/evidence/pii-overhead.md), [pii-overhead.json](docs/evidence/pii-overhead.json) |
 
 nDCG@10 on the BEIR test splits ([rag-eval.md](docs/evidence/rag-eval.md)):
 
 | Method | SciFact | NFCorpus | FiQA-2018 |
 |---|---:|---:|---:|
-| BM25, Keel | 0.6780 | 0.3204 | 0.2343 |
+| BM25, Holdfast | 0.6780 | 0.3204 | 0.2343 |
 | BM25-flat, Pyserini (published) | 0.6789 | 0.3218 | 0.2361 |
-| Dense bge-base-en-v1.5, Keel | 0.7429 | 0.3732 | 0.4067 |
+| Dense bge-base-en-v1.5, Holdfast | 0.7429 | 0.3732 | 0.4067 |
 | Dense bge-base-en-v1.5, Pyserini (published) | 0.7408 | 0.3735 | 0.4065 |
 | Hybrid RRF (k = 60) | 0.7350 | 0.3707 | 0.3661 |
 | Hybrid top 100 + bge-reranker-base | 0.7171 | 0.3169 | 0.3283 |
@@ -157,7 +159,7 @@ concurrent episodes, so it is not an isolated guard overhead.
   model or credential detector. The overhead workload is small, synthetic, sequential and
   metadata-only; throughput under production concurrency was not measured.
 - **Tracing.** Runs have no root span, so each LLM, tool or retrieval span is its own Langfuse
-  trace, grouped by the `keel.run_id` attribute. Langfuse ran only as a local compose stack.
+  trace, grouped by the `holdfast.run_id` attribute. Langfuse ran only as a local compose stack.
 - **CI.** The [eval-gate workflow](.github/workflows/eval-gate.yml) has no model access: it compares
   a committed candidate report with the baseline. The evidence covers the same check run locally
   with `make gate`.
@@ -207,7 +209,7 @@ make gate                   # candidate report vs baseline, the same check as th
 ```
 
 No test calls cloud APIs, paid models or the GPU. Opt-in switches are listed at the top of the
-`Makefile` (`KEEL_TEST_ARTIFACTS=1`, `KEEL_TEST_POSTGRES_URL=...`); `make measure-pii-overhead`
+`Makefile` (`HOLDFAST_TEST_ARTIFACTS=1`, `HOLDFAST_TEST_POSTGRES_URL=...`); `make measure-pii-overhead`
 re-measures the PII stage and rewrites `docs/evidence/pii-overhead.json`.
 
 GPU runs go through `scripts/gpu_run.py`, which queues on a shared lock file and cleans up only its

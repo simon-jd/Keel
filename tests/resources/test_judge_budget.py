@@ -16,7 +16,7 @@ class JudgeBudgetTests(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.path=Path(self.temp.name)/'ledger.json'
-        self.path.write_text(json.dumps(dict(schema_version=1,project='keel',currency='USD',project_limit_usd='10',gate_usd='9',reservations=[])))
+        self.path.write_text(json.dumps(dict(schema_version=1,project='holdfast',currency='USD',project_limit_usd='10',gate_usd='9',reservations=[])))
         now=datetime.now(timezone.utc)
         self.quote=dict(kind='commercial_api',provider='azure',currency='USD',unit='token',source='https://prices.azure.com/api/retail/prices',quoted_at=(now-timedelta(seconds=1)).isoformat().replace('+00:00','Z'),valid_until=(now+timedelta(hours=1)).isoformat().replace('+00:00','Z'),model='gpt-4.1-mini',version='2025-04-14',region='westus',sku='GlobalStandard',quote_id='synthetic-retail',input_usd_per_unit='0.0000004',output_usd_per_unit='0.0000016')
         jobs=[]
@@ -35,7 +35,7 @@ class JudgeBudgetTests(unittest.TestCase):
     def test_exact_reserve_and_prior_spend_are_retained(self):
         self.assertEqual(judge.estimate(self.quote),Decimal('2.516582400'))
         old_quote={**self.quote,'region':'eastus','quote_id':'synthetic-old-retail'}
-        old_binding=dict(endpoint='https://keel-old-fixture.openai.azure.com/openai/v1',deployment='keel-mini',model='gpt-4.1-mini',version='2025-04-14',region='eastus',sku='GlobalStandard',quote_id=old_quote['quote_id'],request_hashes=['a'*64])
+        old_binding=dict(endpoint='https://holdfast-old-fixture.openai.azure.com/openai/v1',deployment='holdfast-mini',model='gpt-4.1-mini',version='2025-04-14',region='eastus',sku='GlobalStandard',quote_id=old_quote['quote_id'],request_hashes=['a'*64])
         old_id=budget.reserve_commercial(self.path,old_quote,old_binding)['reservation_id']
         old_token=budget.claim_commercial(self.path,old_id,old_binding)['claim_token']
         for _ in range(10):budget.consume_commercial(self.path,old_id,old_token,old_binding,'a'*64)

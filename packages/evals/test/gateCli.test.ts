@@ -12,7 +12,7 @@ afterEach(()=>{for(const dir of dirs.splice(0))rmSync(dir,{recursive:true,force:
 function run(...args:string[]){return spawnSync(tsx,[cli,...args],{encoding:'utf8'});}
 function candidate(edit:(report:Report)=>void):string{
  const report=JSON.parse(readFileSync(baseline,'utf8')) as Report;edit(report);
- const dir=mkdtempSync(join(tmpdir(),'keel-gate-'));dirs.push(dir);
+ const dir=mkdtempSync(join(tmpdir(),'holdfast-gate-'));dirs.push(dir);
  const path=join(dir,'candidate.json');writeFileSync(path,JSON.stringify(report));return path;
 }
 it('passes an unchanged candidate',()=>{

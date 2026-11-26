@@ -1,5 +1,5 @@
 export type Message = { role: 'system' | 'user' | 'assistant' | 'tool'; content: string; toolCalls?: ToolCall[]; toolCallId?: string };
-export type ToolDef = { name: string; description?: string; parameters: Record<string, unknown> };
+export type ToolDef = { name: string; description: string; parameters: Record<string, unknown> };
 export type ChatRequest = { model: string; messages: Message[]; tools?: ToolDef[]; temperature?: number; maxTokens?: number; seed?: number };
 export type ToolCall = { id: string; name: string; args: unknown };
 export type Usage = { input: number; output: number };

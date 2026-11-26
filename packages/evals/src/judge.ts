@@ -103,8 +103,8 @@ export function createJudge(options:JudgeOptions){
    while(true){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>1_000_000){await reader.cancel();throw fail('JUDGE_RESPONSE_LIMIT');}chunks.push(value);}
   }catch(error){if(error instanceof JudgeFailure)throw error;throw fail('JUDGE_RESPONSE_READ_FAILED');}finally{reader.releaseLock();}
   const raw=Buffer.concat(chunks).toString('utf8');rawResponseHash=hash(raw);
-  let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{throw fail('INVALID_KEEL_RESPONSE');}
-  if(!body||typeof body!=='object'||Array.isArray(body))throw fail('INVALID_KEEL_RESPONSE');
+  let body:Record<string,unknown>;try{body=JSON.parse(raw);}catch{throw fail('INVALID_HOLDFAST_RESPONSE');}
+  if(!body||typeof body!=='object'||Array.isArray(body))throw fail('INVALID_HOLDFAST_RESPONSE');
   // Validate independently so one invalid field cannot erase a separately valid sibling.
   let accountingError:string|null=null,usageError=false;
   try{accounting=safeAccounting(body.accounting);}catch(error){const code=error instanceof Error?error.message:'';accountingError=['INVALID_LOCAL_ACCOUNTING','INVALID_ATTEMPT_ACCOUNTING','INCOMPLETE_KNOWN_ACCOUNTING','INVALID_JUDGE_USAGE'].includes(code)?code:'INVALID_LOCAL_ACCOUNTING';}

@@ -26,8 +26,8 @@ COMPOSE = ROOT / 'infra/docker-compose.yml'
 SERVICES = ['postgres', 'langfuse', 'langfuse-worker', 'collector']
 LANGFUSE = 'http://127.0.0.1:13000'
 PROJECT_ID = 'keel-local-ingest'
-CLICKHOUSE = 'keel-clickhouse-1'
-POSTGRES = 'keel-postgres-1'
+CLICKHOUSE = 'holdfast-clickhouse-1'
+POSTGRES = 'holdfast-postgres-1'
 # Stack mem_limits (resource_check.py compose) + this batch cap + headroom for the PII sidecar and
 # inspection processes must stay under the 16 GB share. Recorded Qwen3-8B-AWQ vLLM batch peak: 5.37 GB
 # (security rerun 2026-10-28); pilot 2026-10-29 measured 0.51 GB of sidecar + inspection processes.
@@ -57,9 +57,9 @@ def summarize(sent, stored, runs):
     found = [s for s in sent if s['spanId'] in stored]
     run_cost = []
     for run in runs:
-        mine = [s for s in sent if s['attributes'].get('keel.run_id') == run['runId']]
+        mine = [s for s in sent if s['attributes'].get('holdfast.run_id') == run['runId']]
         langfuse = sum(stored[s['spanId']]['cost'] or 0 for s in mine if s['spanId'] in stored)
-        sent_usd = sum(s['attributes'].get('keel.cost_usd', 0) for s in mine)
+        sent_usd = sum(s['attributes'].get('holdfast.cost_usd', 0) for s in mine)
         run_cost.append({'runId': run['runId'], 'runtime_usd': run['knownUsd'], 'sent_usd': round(sent_usd, 12),
                          'langfuse_usd': round(langfuse, 12),
                          'match': abs(run['knownUsd'] - sent_usd) < 1e-12 and abs(sent_usd - langfuse) < 1e-12})
@@ -87,9 +87,9 @@ def stack_environment():
     token = lambda: secrets.token_hex(24)
     public, secret = f'pk-lf-{secrets.token_hex(16)}', f'sk-lf-{secrets.token_hex(16)}'
     values = {
-        'KEEL_POSTGRES_PASSWORD': token(), 'LANGFUSE_POSTGRES_PASSWORD': token(), 'LANGFUSE_SALT': token(),
+        'HOLDFAST_POSTGRES_PASSWORD': token(), 'LANGFUSE_POSTGRES_PASSWORD': token(), 'LANGFUSE_SALT': token(),
         'LANGFUSE_ENCRYPTION_KEY': secrets.token_hex(32), 'LANGFUSE_NEXTAUTH_SECRET': token(),
-        'CLICKHOUSE_PASSWORD': token(), 'REDIS_PASSWORD': token(), 'MINIO_ROOT_USER': 'keel' + secrets.token_hex(4),
+        'CLICKHOUSE_PASSWORD': token(), 'REDIS_PASSWORD': token(), 'MINIO_ROOT_USER': 'holdfast' + secrets.token_hex(4),
         'MINIO_ROOT_PASSWORD': token(),
         'LANGFUSE_INIT_ORG_ID': 'keel-local', 'LANGFUSE_INIT_ORG_NAME': 'keel-local',
         'LANGFUSE_INIT_PROJECT_ID': PROJECT_ID, 'LANGFUSE_INIT_PROJECT_NAME': PROJECT_ID,
@@ -152,7 +152,7 @@ def explore(out):
                                                         '/api/public/v2/traces', '/api/public/projects']}
         stats = subprocess.run(['docker', 'stats', '--no-stream', '--format', '{{json .}}'], check=True, text=True, capture_output=True).stdout
         (out / 'explore.json').write_text(json.dumps({'tables': tables, 'columns': columns, 'api': api,
-            'stats': [json.loads(l) for l in stats.splitlines() if '"keel-' in l]}, indent=1))
+            'stats': [json.loads(l) for l in stats.splitlines() if '"holdfast-' in l]}, indent=1))
     finally:
         down()
 
@@ -223,12 +223,12 @@ def storage_blobs():
         out = subprocess.run(['docker', 'exec', CLICKHOUSE, 'clickhouse-client', '--user', 'langfuse', '-q',
                               f"SELECT * FROM default.`{row['name']}` FORMAT JSONEachRow"], capture_output=True, check=True)
         blobs['clickhouse/' + row['name']] = out.stdout
-    blobs['langfuse-postgres/pg_dump'] = subprocess.run(['docker', 'exec', 'keel-langfuse-postgres-1', 'pg_dump', '-U', 'langfuse', 'langfuse'],
+    blobs['langfuse-postgres/pg_dump'] = subprocess.run(['docker', 'exec', 'holdfast-langfuse-postgres-1', 'pg_dump', '-U', 'langfuse', 'langfuse'],
                                                         capture_output=True, check=True).stdout
-    for container, path in [('keel-minio-1', '/data'), ('keel-redis-1', '/data')]:
+    for container, path in [('holdfast-minio-1', '/data'), ('holdfast-redis-1', '/data')]:
         blobs.update(tar_members(container, path))
     for service in ['collector', 'langfuse', 'langfuse-worker']:
-        logs = subprocess.run(['docker', 'logs', f'keel-{service}-1'], capture_output=True)
+        logs = subprocess.run(['docker', 'logs', f'holdfast-{service}-1'], capture_output=True)
         blobs[f'logs/{service}'] = logs.stdout + logs.stderr
     return blobs
 
@@ -259,9 +259,9 @@ def stored_facts(rows):
     for row in rows:
         # Langfuse prefixes span attributes with `attributes.` (resource/scope keys have their own prefixes).
         metadata = {name.removeprefix('attributes.'): value for name, value in zip(row.get('metadata_names') or [], row.get('metadata_values') or [])}
-        cost = metadata.get('keel.cost_usd')
+        cost = metadata.get('holdfast.cost_usd')
         fact = {'storedMs': ch_ms(row['created_at']), 'cost': float(cost) if cost is not None else None,
-                'runId': metadata.get('keel.run_id'), 'rows': 1}
+                'runId': metadata.get('holdfast.run_id'), 'rows': 1}
         prior = facts.get(row['span_id'])
         if prior:
             fact = {**prior, 'storedMs': min(prior['storedMs'], fact['storedMs']), 'rows': prior['rows'] + 1}
@@ -280,7 +280,7 @@ def run(out, runs):
     try:
         up(env)
         report['stack_ready_utc'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
-        batch_env = {**os.environ, 'KEEL_LANGFUSE_PG_URL': f"postgresql://keel:{env['KEEL_POSTGRES_PASSWORD']}@127.0.0.1:15432/keel"}
+        batch_env = {**os.environ, 'HOLDFAST_LANGFUSE_PG_URL': f"postgresql://holdfast:{env['HOLDFAST_POSTGRES_PASSWORD']}@127.0.0.1:15432/holdfast"}
         started = time.monotonic()
         code = subprocess.run(['python3', str(ROOT / 'scripts/gpu_run.py'), '--local-only', '--timeout-seconds', '3000', '--',
                                str(bench), str(ROOT / 'scripts/with_pii_sidecar.py'), '--',
@@ -290,7 +290,7 @@ def run(out, runs):
         report['batch'] = {'exit_code': code, 'seconds_including_lock_wait': round(time.monotonic() - started),
                            'load_after': machine_load()}
         report['container_memory'] = [json.loads(l) for l in subprocess.run(['docker', 'stats', '--no-stream', '--format', '{{json .}}'],
-                                      text=True, capture_output=True).stdout.splitlines() if '"keel-' in l]
+                                      text=True, capture_output=True).stdout.splitlines() if '"holdfast-' in l]
         sent = [json.loads(l) for l in (out / 'batch/sent.jsonl').read_text().splitlines() if l.strip()]
         run_rows = [json.loads(l) for l in (out / 'batch/runs.jsonl').read_text().splitlines() if l.strip()]
         report['settle'] = settle(len(sent))
@@ -304,24 +304,24 @@ def run(out, runs):
         report['public_api'] = {'endpoint': '/api/public/v2/observations', 'status': api['status'], 'count': api['count'],
                                 'sent_ids_returned': len(sent_ids & set(api['ids']))}
         report['langfuse_cost_fields'] = {'total_cost_sum': sum(float(r.get('total_cost') or 0) for r in events),
-                                          'note': 'Langfuse has no price for keel-local; per-run cost is the keel.cost_usd attribute'}
+                                          'note': 'Langfuse has no price for keel-local; per-run cost is the holdfast.cost_usd attribute'}
         report['summary'] = summarize(sent, stored_facts(events),
                                       [{'runId': r['runId'], 'knownUsd': (r['cost'] or {}).get('knownUsd', 0)} for r in run_rows])
         canaries = json.loads((out / 'batch/done.json').read_text())['canaries']
         blobs = storage_blobs()
         blobs['public-api/responses'] = json.dumps(api).encode()
         hits = scan_for_canaries(blobs, canaries)
-        # Positive control: Keel's own run store keeps the raw task by design, so the scanner must find canaries there.
-        control = subprocess.run(['docker', 'exec', POSTGRES, 'pg_dump', '-U', 'keel', 'keel'], capture_output=True, check=True).stdout
+        # Positive control: Holdfast's own run store keeps the raw task by design, so the scanner must find canaries there.
+        control = subprocess.run(['docker', 'exec', POSTGRES, 'pg_dump', '-U', 'holdfast', 'holdfast'], capture_output=True, check=True).stdout
         report['pii'] = {'canaries': len(canaries), 'langfuse_blobs_scanned': len(blobs),
                          'langfuse_bytes_scanned': sum(map(len, blobs.values())), 'raw_pii_hits': hits,
-                         'positive_control_keel_run_store_hits': len(scan_for_canaries({'keel': control}, canaries).get('keel', []))}
+                         'positive_control_holdfast_run_store_hits': len(scan_for_canaries({'holdfast': control}, canaries).get('holdfast', []))}
         report['runs_summary'] = {'statuses': {s: sum(1 for r in run_rows if r['status'] == s) for s in {r['status'] for r in run_rows}},
                                   'model_calls': sum(r['budget']['modelCalls'] for r in run_rows),
                                   'tool_calls': sum(r['budget']['toolCalls'] for r in run_rows)}
     finally:
         down()
-        report['stack_removed'] = not subprocess.run(['docker', 'ps', '-aq', '--filter', 'label=com.keel.project=keel'],
+        report['stack_removed'] = not subprocess.run(['docker', 'ps', '-aq', '--filter', 'label=com.holdfast.project=holdfast'],
                                                      text=True, capture_output=True).stdout.strip()
         (out / 'summary.json').write_text(json.dumps(report, indent=1, sort_keys=True))
     return report

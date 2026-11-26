@@ -91,7 +91,7 @@ class MemoryInventoryTests(unittest.TestCase):
         parent=S(pid=1,children=lambda recursive:[],parents=lambda:[],memory_info=lambda:S(rss=50))
         service=S(pid=3,info={'pid':3,'name':'node','status':'running','uids':S(real=1000),
                              'cwd':'/','exe':'/usr/bin/node','memory_info':S(rss=resources.TOTAL_MEMORY_LIMIT-resources.BATCH_MEMORY_LIMIT+1)})
-        with patch.object(resources.psutil,'Process',return_value=parent),patch.object(resources.psutil,'process_iter',return_value=[service]),patch.object(resource_check,'owned_ids',return_value=[]),patch.object(resources,'disk_snapshot',return_value={'total_bytes':1}),patch.object(Path,'read_text',return_value='0::/user.slice/keel-service.scope') as read:
+        with patch.object(resources.psutil,'Process',return_value=parent),patch.object(resources.psutil,'process_iter',return_value=[service]),patch.object(resource_check,'owned_ids',return_value=[]),patch.object(resources,'disk_snapshot',return_value={'total_bytes':1}),patch.object(Path,'read_text',return_value='0::/user.slice/holdfast-service.scope') as read:
             report=resources.memory_snapshot()
             self.assertEqual(report['other_native_rss_bytes'],resources.TOTAL_MEMORY_LIMIT-resources.BATCH_MEMORY_LIMIT+1)
             self.assertEqual(report['other_reserved_bytes'],resources.TOTAL_MEMORY_LIMIT-resources.BATCH_MEMORY_LIMIT+1)
@@ -114,8 +114,8 @@ class MemoryInventoryTests(unittest.TestCase):
         native=process(3,str(root),'/usr/bin/node',100,'node')
         inspection=process(2,str(root),'/usr/bin/bash',20,'bash')
         other=process(4,None,None,9000000000,'unrelated')
-        container={'Config':{'Labels':{'project':'keel'}},'State':{'Running':True},'HostConfig':{'Memory':512}}
-        with patch.object(resources.psutil,'Process',return_value=parent),patch.object(resources.psutil,'process_iter',return_value=[native,inspection,other]),patch.object(resource_check,'owned_ids',return_value=['owned']),patch.object(resource_check,'docker',return_value=[container]),patch.object(Path,'read_text',return_value='0::/docker/non-keel-container'):
+        container={'Config':{'Labels':{'project':'holdfast'}},'State':{'Running':True},'HostConfig':{'Memory':512}}
+        with patch.object(resources.psutil,'Process',return_value=parent),patch.object(resources.psutil,'process_iter',return_value=[native,inspection,other]),patch.object(resource_check,'owned_ids',return_value=['owned']),patch.object(resource_check,'docker',return_value=[container]),patch.object(Path,'read_text',return_value='0::/docker/non-holdfast-container'):
             report=resources.memory_snapshot()
             self.assertEqual(report['batch_rss_bytes'],50)
             self.assertEqual(report['other_native_rss_bytes'],100)

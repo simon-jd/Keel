@@ -121,16 +121,16 @@ export function sameLocalJudgeIdentity(a:unknown,b:unknown):boolean {
  catch{return false;}
 }
 export function localJudgeIdentityFromEnvironment(env:Record<string,string|undefined>):LocalJudgeIdentity|undefined {
- const selected=env.KEEL_LOCAL_JUDGE_PROFILE;
+ const selected=env.HOLDFAST_LOCAL_JUDGE_PROFILE;
  if(selected===undefined) {
-  const configured=['KEEL_LOCAL_JUDGE_MODEL_SOURCE','KEEL_LOCAL_JUDGE_MODEL_REVISION','KEEL_LOCAL_JUDGE_RUNTIME_VERSION'];
+  const configured=['HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE','HOLDFAST_LOCAL_JUDGE_MODEL_REVISION','HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION'];
   if(configured.some(key=>env[key]!==undefined))throw new Error('LOCAL_JUDGE_PROFILE_OPT_IN_REQUIRED');
   return undefined;
  }
  return buildIdentity({
-  modelSource:env.KEEL_LOCAL_JUDGE_MODEL_SOURCE??'',
-  modelRevision:env.KEEL_LOCAL_JUDGE_MODEL_REVISION??'',
-  runtimeVersion:env.KEEL_LOCAL_JUDGE_RUNTIME_VERSION??'',
+  modelSource:env.HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE??'',
+  modelRevision:env.HOLDFAST_LOCAL_JUDGE_MODEL_REVISION??'',
+  runtimeVersion:env.HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION??'',
  },selected);
 }
 const bindings=new WeakMap<object,LocalJudgeIdentity>();

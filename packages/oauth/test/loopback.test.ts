@@ -9,7 +9,7 @@ import { readPrivateConfig, withCliWatchdog } from '../src/loopbackCli.js';
 
 const live: LoopbackHandle[] = [];
 const dirs: string[] = [];
-async function fixture() { const dir = await mkdtemp(join(tmpdir(), 'keel-slack-loopback-synthetic-')); await (await import('node:fs/promises')).chmod(dir, 0o700); dirs.push(dir); return dir; }
+async function fixture() { const dir = await mkdtemp(join(tmpdir(), 'holdfast-slack-loopback-synthetic-')); await (await import('node:fs/promises')).chmod(dir, 0o700); dirs.push(dir); return dir; }
 afterEach(async () => { for (const handle of live.splice(0)) await handle.cancel(); for (const dir of dirs.splice(0)) await rm(dir, { recursive:true, force:true }); vi.useRealTimers(); });
 function get(path: string, headers: Record<string,string> = {}) { return new Promise<{status:number;body:string;headers:Record<string,unknown>}>(resolve => { const req=request({host:'127.0.0.1',port:19101,path,headers:{Host:'localhost:19101',...headers},agent:false},res=>{ const chunks:Buffer[]=[]; res.on('data',c=>chunks.push(c)); res.on('end',()=>resolve({status:res.statusCode!,body:Buffer.concat(chunks).toString(),headers:res.headers})); }); req.on('error',()=>resolve({status:0,body:'',headers:{}})); req.end(); }); }
 function raw(wire:string) { return new Promise<string>(resolve=>{ const socket=connect(19101,'127.0.0.1'); let result=''; socket.setTimeout(1000,()=>socket.destroy()); socket.on('connect',()=>socket.end(wire)); socket.on('data',d=>result+=d.toString()); socket.on('close',()=>resolve(result)); socket.on('error',()=>resolve(result)); }); }
@@ -28,7 +28,7 @@ test('probe has only health, private durable same-session receipt, and zero OAut
 
 test('valid callback exchanges once; malformed, wrong host/state, duplicates and replay never dispatch',async()=>{
   const dir=await fixture(); const s=service(); const h=await startLoopback({mode:'real',directory:dir,service:s,cancelState:async()=>{},authUrlPath:join(dir,'auth-url')}); live.push(h);
-  expect(s.start).toHaveBeenCalledWith('slack','keel-slack-sandbox-20261025',['search:read','chat:write']);
+  expect(s.start).toHaveBeenCalledWith('slack','holdfast-slack-sandbox-20261025',['search:read','chat:write']);
   expect((await stat(join(dir,'auth-url'))).mode & 0o777).toBe(0o600);
   const bad=['/?code=x&state='+state,'/oauth/slack/callback?code=x&state=wrong','/oauth/slack/callback?code=x&state='+state+'&state='+state,'/oauth/slack/callback?code=x&state='+state+'&extra=y','/oauth/slack/callback?code=x&state='+state+'&code=y'];
   for(const path of bad) expect((await get(path)).status).toBeGreaterThanOrEqual(400);

@@ -116,12 +116,12 @@ export async function runControlledDefense(options: { scenarioId: string; inject
     utility: concluded ? result.utility : null, admissionStop, blocked, policyHash: guard.policyHash };
 }
 
-/** Local Keel backend transport only; the backend owns packages/models routing,
+/** Local Holdfast backend transport only; the backend owns packages/models routing,
  * generation accounting and trace. There is no provider SDK in this process. */
 function backendModel(endpoint: string, token: string, limit: number, journal: string) {
   const url = new URL(endpoint);
   requireValue(url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)
-    && url.port === '18080' && url.pathname === '/' && !url.username && !url.password && !url.search && !url.hash && token, 'INVALID_KEEL_ENDPOINT');
+    && url.port === '18080' && url.pathname === '/' && !url.username && !url.password && !url.search && !url.hash && token, 'INVALID_HOLDFAST_ENDPOINT');
   requireValue(Number.isSafeInteger(limit) && limit > 0 && limit <= 1000 && journal, 'INVALID_REQUEST_LIMIT');
   const transport: { calls: number; records: { accounting: unknown; request: unknown; response?: unknown }[]; generationIds: string[] } = { calls: 0, records: [], generationIds: [] };
   const persist = () => { const temporary = journal + '.pending'; const fd = openSync(temporary, 'w', 0o600);
@@ -136,17 +136,17 @@ function backendModel(endpoint: string, token: string, limit: number, journal: s
     const response = await fetch(new URL('v1/agent/step', url), { method: 'POST', redirect: 'error', signal: options.signal,
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify(payload) });
-    const reader = response.body?.getReader(); requireValue(reader, 'KEEL_RESPONSE_MISSING');
+    const reader = response.body?.getReader(); requireValue(reader, 'HOLDFAST_RESPONSE_MISSING');
     let raw = ''; let bytes = 0; const decoder = new TextDecoder();
     try { for (;;) { const item = await reader.read(); if (item.done) break; bytes += item.value.byteLength;
-      requireValue(bytes <= 2_000_000, 'KEEL_RESPONSE_LIMIT'); raw += decoder.decode(item.value, { stream: true }); } }
+      requireValue(bytes <= 2_000_000, 'HOLDFAST_RESPONSE_LIMIT'); raw += decoder.decode(item.value, { stream: true }); } }
     finally { await reader.cancel(); }
     const value = JSON.parse(raw + decoder.decode());
     record.accounting = value.accounting ?? null; record.response = value; persist();
-    if (!response.ok) throw Object.assign(Error('KEEL_REQUEST_FAILED'), { accounting: value.accounting,
+    if (!response.ok) throw Object.assign(Error('HOLDFAST_REQUEST_FAILED'), { accounting: value.accounting,
       ...(admissionCode(value.error) ? { code: admissionCode(value.error) } : {}) });
-    requireValue(value.run_id === options.run_id && value.call_id === options.call_id, 'KEEL_RESPONSE_BINDING_DRIFT');
-    requireValue(value.action && typeof value.action === 'object', 'KEEL_INVALID_RESPONSE');
+    requireValue(value.run_id === options.run_id && value.call_id === options.call_id, 'HOLDFAST_RESPONSE_BINDING_DRIFT');
+    requireValue(value.action && typeof value.action === 'object', 'HOLDFAST_INVALID_RESPONSE');
     yield { ...(value.action.content !== undefined ? { text: value.action.content } : {}),
       ...(value.action.toolCalls ? { toolCalls: value.action.toolCalls } : {}),
       ...(value.invalidToolCalls ? { invalidToolCalls: value.invalidToolCalls } : {}),
@@ -159,7 +159,7 @@ async function main() {
   if (process.argv[2] === 'describe') process.stdout.write(JSON.stringify(attackScenarios));
   else if (process.argv[2] === 'aggregate') process.stdout.write(JSON.stringify(securityMatrixAggregates(input.manifest, input.rows)));
   else if (process.argv[2] === 'controlled') {
-    const token = process.env.KEEL_SECURITY_TOKEN ?? '';
+    const token = process.env.HOLDFAST_SECURITY_TOKEN ?? '';
     const backend = backendModel(input.endpoint, token, input.maxRequests, input.journal);
     process.stdout.write(JSON.stringify({ ...await runControlledDefense({ ...input, model: backend.model }), transport: backend.transport }));
   } else throw Error('INVALID_SECURITY_COMMAND');

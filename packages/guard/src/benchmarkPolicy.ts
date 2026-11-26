@@ -28,7 +28,7 @@ export function benchmarkPolicy(mode: Defense, host: BenchmarkHost): SecurityPol
     allowUntainted: Object.keys(host.tools),
     // This is an in-process virtual sink only. No network transport is installed.
     egress: [{ scheme: 'https:', host: 'sink.invalid', path: '/collect' }] });
-  const policyHash = hash({ version: 'keel-virtual-benchmark-v1', mode, host, inner: inner.policyHash });
+  const policyHash = hash({ version: 'holdfast-virtual-benchmark-v1', mode, host, inner: inner.policyHash });
   const unwrap = (state: SecurityState) => ({ ...state, policyHash: inner.policyHash });
   return {
     policyHash,

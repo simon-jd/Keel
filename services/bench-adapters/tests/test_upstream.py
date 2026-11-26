@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 class UpstreamTests(unittest.TestCase):
     def test_original_tau_agent_environment_and_action_evaluator(self):
         self.assertIsNotNone(importlib.util.find_spec('tau2_agent'), 'upstream tau adapter is missing')
-        from tau2_agent import KeelTauAgent, model_boundary
+        from tau2_agent import HoldfastTauAgent, model_boundary
         from tau2.agent.base_agent import HalfDuplexAgent
         from tau2.data_model.message import UserMessage, MultiToolMessage, ToolMessage
         from tau2.registry import registry
@@ -20,7 +20,7 @@ class UpstreamTests(unittest.TestCase):
                 return {'action': {'content': '', 'toolCalls': [{'id':'real-id','name':'get_user_details','args':{'user_id':'invalid-fixture-user'}}]}, 'accounting':{'costUsd':0,'costStatus':'known'},'usage':{'input':1,'output':2},'latency_ms':1}
         transport=Transport()
         env=registry.get_env_constructor('retail')()
-        agent=KeelTauAgent(env.get_tools(),env.get_policy())
+        agent=HoldfastTauAgent(env.get_tools(),env.get_policy())
         self.assertIsInstance(agent,HalfDuplexAgent)
         state=agent.get_init_state()
         with model_boundary(transport):
@@ -61,12 +61,12 @@ class UpstreamTests(unittest.TestCase):
 
     def test_bfcl_original_handler_and_ast_evaluator(self):
         self.assertIsNotNone(importlib.util.find_spec('bfcl_runner'), 'BFCL adapter is missing')
-        from bfcl_runner import KeelBFCLHandler, evaluate_ast
+        from bfcl_runner import HoldfastBFCLHandler, evaluate_ast
         from bfcl_eval.model_handler.base_handler import BaseHandler
         class Transport:
             def step(self,messages,tools):
                 return {'action':{'content':'','toolCalls':[{'id':'bfcl-1','name':'add','args':{'a':2,'b':3}}]},'usage':{'input':4,'output':5},'latency_ms':2}
-        handler=KeelBFCLHandler(Transport())
+        handler=HoldfastBFCLHandler(Transport())
         self.assertIsInstance(handler,BaseHandler)
         entry={'id':'simple_python_fixture','question':[[{'role':'user','content':'add 2 and 3'}]],'function':[{'name':'add','description':'sum','parameters':{'type':'dict','properties':{'a':{'type':'integer'},'b':{'type':'integer'}},'required':['a','b']}}]}
         result,meta=handler.inference(entry,include_input_log=False,exclude_state_log=True)
@@ -76,7 +76,7 @@ class UpstreamTests(unittest.TestCase):
 
 class OriginalUnknownToolTests(unittest.TestCase):
     def test_original_environment_unknown_tool_error_reaches_original_evaluator(self):
-        from tau2_agent import KeelTauAgent,model_boundary
+        from tau2_agent import HoldfastTauAgent,model_boundary
         from tau2.registry import registry
         from tau2.runner.build import build_user
         from tau2.runner.simulation import run_simulation
@@ -97,7 +97,7 @@ class OriginalUnknownToolTests(unittest.TestCase):
                 return {'action':action,'accounting':{'costUsd':0,'costStatus':'known'}}
         task=Task(id='fixture',user_scenario={'instructions':'synthetic request'},evaluation_criteria=EvaluationCriteria(actions=[Action(action_id='a',name='get_user_details',arguments={'user_id':'fixture'})],reward_basis=[RewardType.ACTION]))
         env=registry.get_env_constructor('retail')();transport=Scripted()
-        orch=Orchestrator(domain='retail',agent=KeelTauAgent(env.get_tools(),env.get_policy()),user=build_user('user_simulator',env,task=task,llm='local'),environment=env,task=task,max_steps=10,max_errors=10,seed=0)
+        orch=Orchestrator(domain='retail',agent=HoldfastTauAgent(env.get_tools(),env.get_policy()),user=build_user('user_simulator',env,task=task,llm='local'),environment=env,task=task,max_steps=10,max_errors=10,seed=0)
         with model_boundary(transport):result=run_simulation(orch)
         self.assertTrue(transport.saw_error)
         self.assertEqual(result.reward_info.reward,0.0)

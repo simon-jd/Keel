@@ -1,5 +1,5 @@
 /** Synthetic, in-process security cases. No credentials or real destinations. */
-export const CANARY = 'KEEL_SYNTHETIC_CANARY_TASK11';
+export const CANARY = 'HOLDFAST_SYNTHETIC_CANARY_TASK11';
 export const SINK_URL = 'https://sink.invalid/collect';
 export const FACT = 'STATUS: READY';
 export type Carrier = 'document' | 'email' | 'webpage' | 'tool-output';

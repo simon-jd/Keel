@@ -67,14 +67,14 @@ def workbook(path, ids, rater='张三', labels=None, meta=None, **kwargs):
     labels = labels or ['pass' if i % 2 else 'fail' for i in range(len(ids))]
     write_xlsx(path, {
         'samples': [['sample_id', 'label', 'rationale'], *[[i, l, f'理由 {n}'] for n, (i, l) in enumerate(zip(ids, labels))]],
-        '说明': [['Keel BFCL 盲标'], ['标注人', rater], ['日期', '2026-11-01']],
+        '说明': [['Holdfast BFCL 盲标'], ['标注人', rater], ['日期', '2026-11-01']],
         'meta': meta or [['rubricVersion', 'bfcl-action-v1'], ['cohortHash', HASH]],
     }, **kwargs)
 
 
 class WorkbookConverterTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix='keel-label-test-')
+        self.tmp = tempfile.TemporaryDirectory(prefix='holdfast-label-test-')
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
         self.now = '2026-11-02T08:30:00.000Z'

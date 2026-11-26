@@ -3,7 +3,7 @@ import {createJudge,hash,JudgeFailure,observeWithIntent,parseVerdict,reproduce,R
 import {verifyJudgeApiProfile} from '../src/localJudgeProtocol.js';
 import {localJudgeIdentityFromEnvironment,LOCAL_JUDGE_PROFILE} from '../../models/src/localJudgeProfile.js';
 
-const profile=localJudgeIdentityFromEnvironment({KEEL_LOCAL_JUDGE_PROFILE:LOCAL_JUDGE_PROFILE,KEEL_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',KEEL_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),KEEL_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
+const profile=localJudgeIdentityFromEnvironment({HOLDFAST_LOCAL_JUDGE_PROFILE:LOCAL_JUDGE_PROFILE,HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',HOLDFAST_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
 const token='x'.repeat(32),sample={id:'fixture',input:{},action:{}};
 function response(init?:RequestInit,extra:Record<string,unknown>={},identity=profile){
  const request=JSON.parse(String(init?.body));const usage={input:2,output:3};
@@ -80,7 +80,7 @@ test('strict final parser retains complete escaped and multiline rationale and r
  for(const raw of [JSON.stringify({label:'pass',rationale:''}),JSON.stringify({label:'pass',rationale:' \t\n\u00a0'}),JSON.stringify({label:'pass',rationale:'x'.repeat(32769)}),'{"label":"pass","rationale":"x","extra":true}','{"label":"pass","rationale":"x","rationale":"y"}','{"label":"fail","label":"pass","rationale":"x"}','{"label":"pass","rationale":"unterminated}',...['\u0000','\t','\b','\f','\u001f','\n'].map(control=>`{"label":"pass","rationale":"A${control}B"}`)])expect(()=>parseVerdict(raw)).toThrow();
 });
 test('v2 preflight and every physical call reject v1 identity without losing accounted failure',async()=>{
- const v2=localJudgeIdentityFromEnvironment({KEEL_LOCAL_JUDGE_PROFILE:'task9-local-json-schema-v2',KEEL_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',KEEL_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),KEEL_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
+ const v2=localJudgeIdentityFromEnvironment({HOLDFAST_LOCAL_JUDGE_PROFILE:'task9-local-json-schema-v2',HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',HOLDFAST_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
  for(const [expected,actual] of [[profile,v2],[v2,profile]] as const){
   const fetcher=vi.fn(async()=>new Response(JSON.stringify(actual)));
   await expect(createJudge({token,localJudgeProfile:expected,fetch:fetcher}).observe(sample,RUBRIC)).rejects.toThrow('IDENTITY_MISMATCH');expect(fetcher).toHaveBeenCalledTimes(1);

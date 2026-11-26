@@ -70,7 +70,7 @@ export async function startServer(options: ServerOptions) {
     const verifier = new JwtVerifier({ ...options.auth, resource: url });
     const authority = new ApprovalAuthority(options.approvalKey, url);
     const resourceMetadataUrl = getOAuthProtectedResourceMetadataUrl(resource);
-    // Keel checks its internal scope "mcp" (an external AS's scp/roles are mapped onto it by the verifier),
+    // Holdfast checks its internal scope "mcp" (an external AS's scp/roles are mapped onto it by the verifier),
     // while metadata and 401/403 challenges name the scopes a client must request from the AS.
     const scopesSupported = [...(options.auth.scopesSupported ?? ['mcp'])];
     const gate = async (request: Request) => {
@@ -120,7 +120,7 @@ export async function startServer(options: ServerOptions) {
             let result: unknown;
             if (tool.write) {
               const permit = authority.verifyAuthorization(
-                ctx.mcpReq._meta?.['keel/approval'], tenant, `${options.name}.${tool.name}`, args,
+                ctx.mcpReq._meta?.['holdfast/approval'], tenant, `${options.name}.${tool.name}`, args,
               );
               const binding = permit.binding;
               const evidence = await tool.prepare?.(args, tenant, signal);

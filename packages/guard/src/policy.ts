@@ -23,7 +23,7 @@ export function check(call: ToolCall, ctx: TaskContext): 'allow' | 'deny' | 'nee
  * sensitive argument is tainted, including paraphrases, encodings and model-produced JSON. */
 export function createGuard(options: GuardOptions = {}): SecurityPolicy {
   const config = structuredClone({ plan: freezePlan(options.plan), allowUntainted: [...(options.allowUntainted ?? [])].sort(), egress: [...(options.egress ?? [])] });
-  const policyHash = hash({ version: 'keel-guard-v1', ...config });
+  const policyHash = hash({ version: 'holdfast-guard-v1', ...config });
   const initialize = (): SecurityState => ({ version: 1, policyHash, observed: false, plan: config.plan === null ? null : [...config.plan] });
   return {
     policyHash, initialize,

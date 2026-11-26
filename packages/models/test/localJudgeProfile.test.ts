@@ -13,7 +13,7 @@ test('trusted route supplies native JSON schema; request cannot replace the conf
  for await(const _chunk of router.stream({...req,responseFormat:{type:'text'}} as ChatRequest,{signal:AbortSignal.timeout(1000)})){ /* final chunk */ }
  expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))).toMatchObject({response_format:responseFormat});
 });
-const environment={KEEL_LOCAL_JUDGE_PROFILE:LOCAL_JUDGE_PROFILE,KEEL_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',KEEL_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),KEEL_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'};
+const environment={HOLDFAST_LOCAL_JUDGE_PROFILE:LOCAL_JUDGE_PROFILE,HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',HOLDFAST_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'};
 const identity=()=>localJudgeIdentityFromEnvironment(environment)!;
 const req:ChatRequest={model:'local',messages:[{role:'system',content:'fixed rubric'},{role:'user',content:'fixture'}],tools:[],seed:0,temperature:0,maxTokens:1024};
 function sse(tail='data: [DONE]\n\n'){return new Response(`data: {"choices":[{"index":0,"delta":{"content":"{}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":3}}\n\n${tail}`,{headers:{'content-type':'text/event-stream'}});}
@@ -21,10 +21,10 @@ async function collect(route:Route,request=req){const out=[];for await(const c o
 test('explicit operator opt-in requires a pinned source revision and supported runtime',()=>{
  expect(localJudgeIdentityFromEnvironment({})).toBeUndefined();
  expect(identity()).toMatchObject({wirePolicySha256:'f9698e63f922a48a4b59c540268461bd9195b67cc74cabf5ebeddb2a159fac09',schemaSha256:'d50bf2a45960e43fa6e6be0ef4ae110493bbf459263578817aeb9524a027879b'});
- for(const selected of [LOCAL_JUDGE_PROFILE,'task9-local-json-schema-v2'])for(const changed of [{KEEL_LOCAL_JUDGE_PROFILE:undefined},{KEEL_LOCAL_JUDGE_PROFILE:'unknown'},{KEEL_LOCAL_JUDGE_PROFILE:'constructor'},{KEEL_LOCAL_JUDGE_MODEL_SOURCE:''},{KEEL_LOCAL_JUDGE_MODEL_REVISION:'main'},{KEEL_LOCAL_JUDGE_RUNTIME_VERSION:'unknown'}])expect(()=>localJudgeIdentityFromEnvironment({...environment,KEEL_LOCAL_JUDGE_PROFILE:selected,...changed})).toThrow();
+ for(const selected of [LOCAL_JUDGE_PROFILE,'task9-local-json-schema-v2'])for(const changed of [{HOLDFAST_LOCAL_JUDGE_PROFILE:undefined},{HOLDFAST_LOCAL_JUDGE_PROFILE:'unknown'},{HOLDFAST_LOCAL_JUDGE_PROFILE:'constructor'},{HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE:''},{HOLDFAST_LOCAL_JUDGE_MODEL_REVISION:'main'},{HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION:'unknown'}])expect(()=>localJudgeIdentityFromEnvironment({...environment,HOLDFAST_LOCAL_JUDGE_PROFILE:selected,...changed})).toThrow();
 });
 test('v2 explicitly selects its own bounded no-pattern wire while historical v1 stays reconstructible',async()=>{
- const original=identity(),v2=localJudgeIdentityFromEnvironment({...environment,KEEL_LOCAL_JUDGE_PROFILE:'task9-local-json-schema-v2'})!;
+ const original=identity(),v2=localJudgeIdentityFromEnvironment({...environment,HOLDFAST_LOCAL_JUDGE_PROFILE:'task9-local-json-schema-v2'})!;
  expect(original).toEqual({profile:'task9-local-json-schema-v1',protocol:'openai-chat-completions-sse-json-schema-v1',wirePolicySha256:'f9698e63f922a48a4b59c540268461bd9195b67cc74cabf5ebeddb2a159fac09',schemaSha256:'d50bf2a45960e43fa6e6be0ef4ae110493bbf459263578817aeb9524a027879b',configured:{attribution:'operator-configured',modelSource:'fixture/model',modelRevision:'a'.repeat(40),servedModel:'keel-local',runtime:{name:'vllm',version:'0.17.1'}},liveEnforcement:'NOT_YET_PROVEN'});
  expect(LOCAL_JUDGE_SCHEMA.properties.rationale).toEqual({type:'string',minLength:1,maxLength:32768,pattern:'\\S'});
  expect(validateLocalJudgeIdentity(JSON.parse(JSON.stringify(original)))).toEqual(original);

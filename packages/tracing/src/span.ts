@@ -14,18 +14,18 @@ const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 export function safeAttributes(attrs: Record<string, unknown>): Attributes {
   const safe: Attributes = {};
   for (const [key, value] of Object.entries(attrs)) {
-    if (['gen_ai.usage.input_tokens', 'gen_ai.usage.output_tokens', 'keel.attempt_count', 'keel.unknown_attempt_count'].includes(key)) {
+    if (['gen_ai.usage.input_tokens', 'gen_ai.usage.output_tokens', 'holdfast.attempt_count', 'holdfast.unknown_attempt_count'].includes(key)) {
       if (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0) safe[key] = value;
-    } else if (key === 'keel.cost_usd') {
+    } else if (key === 'holdfast.cost_usd') {
       if (typeof value === 'number' && Number.isFinite(value) && value >= 0) safe[key] = value;
     } else if (typeof value === 'string') {
       if ((key === 'gen_ai.system' || key === 'gen_ai.provider.name') && ['openai', 'anthropic', 'openaiCompatible', 'azureCommercial'].includes(value)) safe[key] = value;
-      else if (key === 'keel.cost_status' && ['known', 'unknown'].includes(value)) safe[key] = value;
+      else if (key === 'holdfast.cost_status' && ['known', 'unknown'].includes(value)) safe[key] = value;
       else if (key === 'gen_ai.operation.name' && ['chat', 'execute_tool', 'retrieval'].includes(value)) safe[key] = value;
       else if (key === 'error.type' && value === 'operation_failed') safe[key] = value;
       else if (key === 'gen_ai.request.model' && /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(value)) safe[key] = value;
-      else if (key === 'keel.run_id' && new RegExp(`^${uuid}$`, 'i').test(value)) safe[key] = value;
-      else if (key === 'keel.call_id' && new RegExp(`^${uuid}:[0-9]+$`, 'i').test(value)) safe[key] = value;
+      else if (key === 'holdfast.run_id' && new RegExp(`^${uuid}$`, 'i').test(value)) safe[key] = value;
+      else if (key === 'holdfast.call_id' && new RegExp(`^${uuid}:[0-9]+$`, 'i').test(value)) safe[key] = value;
     }
   }
   return safe;

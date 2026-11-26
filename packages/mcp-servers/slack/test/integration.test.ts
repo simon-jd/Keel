@@ -233,23 +233,23 @@ test('writes require exact host approval and duplicate calls have one provider e
     const permit = await proof(args);
     expect((await b.callTool({
       name: 'post_message', arguments: args, _meta: {
-        'keel/approval': permit
+        'holdfast/approval': permit
       }
     })).isError).toBe(true);
     expect(writes).toBe(0);
     const results = await Promise.all([1, 2].map(() => c.callTool({
       name: 'post_message', arguments: args, _meta: {
-        'keel/approval': permit
+        'holdfast/approval': permit
       }
     })));
     expect(results.some(r => !r.isError)).toBe(true);
     expect(writes).toBe(1);
-    expect(messages[0]?.text).toBe('fixture-only\n[keel-action:' + 'a'.repeat(64) + ']');
+    expect(messages[0]?.text).toBe('fixture-only\n[holdfast-action:' + 'a'.repeat(64) + ']');
     expect((await c.callTool({
       name: 'post_message', arguments: {
         ...args, text: 'changed'
       }, _meta: {
-        'keel/approval': permit
+        'holdfast/approval': permit
       }
     })).isError).toBe(true);
     expect(writes).toBe(1);
@@ -269,7 +269,7 @@ test('lost write reply reconciles by marker and lookup failures never authorize 
     mode = 'lost';
     expect((await c.callTool({
       name: 'post_message', arguments: args, _meta: {
-        'keel/approval': await proof(args)
+        'holdfast/approval': await proof(args)
       }
     })).isError).toBe(true);
     expect(writes).toBe(1);
@@ -379,7 +379,7 @@ test('Slack lookup rejects forged mismatched and ambiguous marker results and is
     mode = 'lost';
     await c.callTool({
       name: 'post_message', arguments: args, _meta: {
-        'keel/approval': await proof(args)
+        'holdfast/approval': await proof(args)
       }
     });
     expect(messages).toHaveLength(1);
@@ -462,7 +462,7 @@ test('refreshes a 401 during writer revalidation before dispatch without duplica
     mode = 'writer401';
     const result = await c.callTool({
       name: 'post_message', arguments: args, _meta: {
-        'keel/approval': await proof(args)
+        'holdfast/approval': await proof(args)
       }
     });
     expect(result.isError).not.toBe(true);
@@ -483,7 +483,7 @@ test('writer identity uses the documented auth.test POST method', async () => {
   try {
     expect((await c.callTool({
       name: 'post_message', arguments: args, _meta: {
-        'keel/approval': await proof(args)
+        'holdfast/approval': await proof(args)
       }
     })).isError).not.toBe(true);
     expect(writes).toBe(1);

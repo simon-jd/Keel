@@ -11,7 +11,7 @@ import langfuse_ingest as li  # noqa: E402
 
 def span(span_id, end, ack, run='r1', cost=0.5, name='llm', ok=True):
     return {'spanId': span_id, 'traceId': 't' + span_id, 'name': name, 'endMs': end, 'ackMs': ack, 'ok': ok,
-            'attributes': {'keel.run_id': run, 'keel.cost_usd': cost}}
+            'attributes': {'holdfast.run_id': run, 'holdfast.cost_usd': cost}}
 
 
 class LangfuseIngestTests(unittest.TestCase):
@@ -52,7 +52,7 @@ class LangfuseIngestTests(unittest.TestCase):
     def test_events_rows_become_stored_facts(self):
         # Langfuse v4 OTel ingestion stores spans in events_full with attributes as parallel name/value arrays.
         row = {'span_id': 'abc', 'created_at': '2026-10-29 15:01:02.250000', 'total_cost': '0',
-               'metadata_names': ['attributes.keel.run_id', 'attributes.keel.cost_usd', 'scope.name'], 'metadata_values': ['r1', '0.00008505', 'keel']}
+               'metadata_names': ['attributes.holdfast.run_id', 'attributes.holdfast.cost_usd', 'scope.name'], 'metadata_values': ['r1', '0.00008505', 'holdfast']}
         facts = li.stored_facts([row, {**row, 'created_at': '2026-10-29 15:01:03.000000'}])
         self.assertEqual(facts, {'abc': {'storedMs': 1793286062250.0, 'cost': 0.00008505, 'runId': 'r1', 'rows': 2}})
         self.assertIsNone(li.stored_facts([{**row, 'metadata_names': [], 'metadata_values': []}])['abc']['cost'])

@@ -6,7 +6,7 @@ import type { Socket } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 
 export const SLACK_LOOPBACK_REDIRECT = 'http://localhost:19101/oauth/slack/callback';
-export const SLACK_LOOPBACK_TENANT = 'keel-slack-sandbox-20261025';
+export const SLACK_LOOPBACK_TENANT = 'holdfast-slack-sandbox-20261025';
 const SCOPES = ['search:read', 'chat:write'];
 type StartResult = { authUrl: string; state: string };
 type CallbackService = { start(provider:'slack',tenant:string,scopes:string[]):Promise<StartResult>; callback(code:string,state:string):Promise<unknown> };

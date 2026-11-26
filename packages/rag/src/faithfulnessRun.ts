@@ -124,7 +124,7 @@ async function main(){
   const rows=prepareFromRuns(JSON.parse(gunzipSync(readFileSync(a)).toString('utf8')),readJsonl('data/rag/chunks.jsonl'),readJsonl('data/rag/qa.jsonl'));
   writeFileSync(b,rows.map(r=>JSON.stringify(r)).join('\n')+'\n');process.stdout.write(`${rows.length} rows\n`);
  }else if(command==='answer'&&a&&b){
-  const token=readFileSync(process.env.KEEL_TOKEN_FILE??'.secrets/benchmark-token','utf8').trim();mkdirSync(b,{recursive:true});
+  const token=readFileSync(process.env.HOLDFAST_TOKEN_FILE??'.secrets/benchmark-token','utf8').trim();mkdirSync(b,{recursive:true});
   const path=join(b,'answers.jsonl'),done=new Set<string>(existsSync(path)?readJsonl(path).map((r:AnswerRow)=>`${r.id}:${r.condition}`):[]);
   await answerAll({token},readJsonl(a),row=>appendFileSync(path,JSON.stringify(row)+'\n'),done);
  }else if(command==='samples'&&a&&b&&c){

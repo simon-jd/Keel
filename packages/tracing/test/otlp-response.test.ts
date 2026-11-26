@@ -67,12 +67,12 @@ test('owned OTLP delegate preserves headers and valid request protobuf', async (
   vi.stubEnv('OTEL_EXPORTER_OTLP_TRACES_HEADERS', 'authorization=Basic%20Zml4dHVyZQ==,x-langfuse-ingestion-version=4');
   const tracing = configureTracing({ endpoint: `http://127.0.0.1:${address.port}/v1/traces`, batch: false });
   try {
-    await withSpan('tool', { 'keel.cost_usd': 0 }, () => undefined); await tracing.forceFlush();
+    await withSpan('tool', { 'holdfast.cost_usd': 0 }, () => undefined); await tracing.forceFlush();
     expect(requests).toHaveLength(1);
     expect(requests[0]!.path).toBe('/v1/traces');
     expect(requests[0]!.headers).toMatchObject({ authorization: 'Basic Zml4dHVyZQ==', 'x-langfuse-ingestion-version': '4', 'content-type': 'application/x-protobuf' });
     expect(requests[0]!.body.includes(Buffer.from('tool'))).toBe(true);
-    expect(requests[0]!.body.includes(Buffer.from('keel.cost_usd'))).toBe(true);
+    expect(requests[0]!.body.includes(Buffer.from('holdfast.cost_usd'))).toBe(true);
   } finally { await tracing.shutdown(); vi.unstubAllEnvs(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
@@ -91,7 +91,7 @@ test.each(['non2xx', 'network'] as const)('owned OTLP %s failure retains safe SD
   const exporter = createPrivacyExporter(createSafeOtlpExporter({ url: `http://127.0.0.1:${address.port}/v1/traces`, timeoutMillis: 50 }));
   const provider = new TracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] });
   try {
-    provider.getTracer('keel').startSpan('tool').end();
+    provider.getTracer('holdfast').startSpan('tool').end();
     const failure: unknown = await provider.forceFlush().then(() => undefined, (error: unknown) => error);
     expect(failure).toBeDefined();
     expect(inspect(failure)).toContain('TRACE_EXPORT_FAILED');
@@ -106,12 +106,12 @@ test('built-in OTLP defaults to the loopback PII sidecar and never exports an un
   const server = createServer(async (req, res) => { const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(Buffer.from(chunk)); bodies.push(Buffer.concat(chunks)); res.writeHead(200, { 'content-type': 'application/x-protobuf' }); res.end(); });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const address = server.address(); if (!address || typeof address === 'string') throw new Error('FIXTURE_BIND_FAILED');
-  vi.stubEnv('KEEL_PII_ENDPOINT', '');
+  vi.stubEnv('HOLDFAST_PII_ENDPOINT', '');
   const tracing = configureTracing({ endpoint: `http://127.0.0.1:${address.port}/v1/traces`, batch: false });
   try {
-    await withSpan('llm', { 'gen_ai.request.model': '202-555-0143', 'keel.cost_usd': .25 }, () => undefined); await tracing.forceFlush();
+    await withSpan('llm', { 'gen_ai.request.model': '202-555-0143', 'holdfast.cost_usd': .25 }, () => undefined); await tracing.forceFlush();
     expect(bodies).toHaveLength(1);
     expect(bodies[0]!.includes(Buffer.from('202-555-0143'))).toBe(false);
-    expect(bodies[0]!.includes(Buffer.from('keel.cost_usd'))).toBe(true);
+    expect(bodies[0]!.includes(Buffer.from('holdfast.cost_usd'))).toBe(true);
   } finally { await tracing.shutdown(); vi.unstubAllEnvs(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); }
 });

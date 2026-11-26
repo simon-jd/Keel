@@ -1,4 +1,4 @@
-# Keel tool execution threat model
+# Holdfast tool execution threat model
 
 This model covers the runtime and the isolated evaluation adapters. Task13 CPU
 tests establish execution boundaries with scripted transports. Measured on local
@@ -38,7 +38,7 @@ approval behavior and UNKNOWN reconciliation are unchanged.
 
 Original AgentDojo tools and τ² environments, state transitions, user simulator and
 scorers remain upstream. The τ² model transport replacement reaches agent,
-simulator and semantic judges through Keel; simulator/judges are local. Ordinary
+simulator and semantic judges through Holdfast; simulator/judges are local. Ordinary
 tool errors stay model-visible. Malformed structural responses get bounded
 correction requests in new Task13 Python runs; malformed controlled calls abort
 the bounded controlled harness without side effects.

@@ -12,19 +12,19 @@ test('export boundary strips all SDK content surfaces and preserves safe metrics
   const sink = new InMemorySpanExporter();
   const provider = new TracerProvider({ resource: resourceFromAttributes({ 'service.name': 'alice@example.com', 'host.name': 'secret-host' }), spanProcessors: [new SimpleSpanProcessor({ exporter: createPrivacyExporter(sink) })] });
   const span = provider.getTracer('secret-scope').startSpan('alice@example.com', { links: [{ context: { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), traceFlags: 1 }, attributes: { secret: 'token' } }] });
-  span.setAttributes({ prompt: 'alice@example.com', 'keel.cost_usd': 0.123, 'keel.cost_status': 'private', 'gen_ai.request.model': 'alice@example.com' });
+  span.setAttributes({ prompt: 'alice@example.com', 'holdfast.cost_usd': 0.123, 'holdfast.cost_status': 'private', 'gen_ai.request.model': 'alice@example.com' });
   span.addEvent('secret event', { token: 'secret' });
   span.setStatus({ code: 2, message: 'secret exception stack' });
   span.end();
   await provider.forceFlush();
   const exported = sink.getFinishedSpans()[0]!;
   expect(exported.name).toBe('operation');
-  expect(exported.attributes).toEqual({ 'keel.cost_usd': 0.123 });
+  expect(exported.attributes).toEqual({ 'holdfast.cost_usd': 0.123 });
   expect(exported.events).toEqual([]);
   expect(exported.links).toEqual([]);
   expect(exported.status).toEqual({ code: 2 });
-  expect(exported.resource.attributes).toEqual({ 'service.name': 'keel' });
-  expect(exported.instrumentationScope).toEqual({ name: 'keel' });
+  expect(exported.resource.attributes).toEqual({ 'service.name': 'holdfast' });
+  expect(exported.instrumentationScope).toEqual({ name: 'holdfast' });
   await provider.shutdown();
 });
 
@@ -44,7 +44,7 @@ test.each(['explicit', 'signal-env', 'base-env'] as const)('OTLP exporter posts 
   if (source !== 'signal-env') delete process.env.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT;
   const tracing = configureTracing({ ...(source === 'explicit' ? { endpoint } : {}), batch: false });
   try {
-    await withSpan('retrieval', { query: 'alice@example.com', 'keel.cost_usd': 0 }, async () => 'private result');
+    await withSpan('retrieval', { query: 'alice@example.com', 'holdfast.cost_usd': 0 }, async () => 'private result');
     await tracing.forceFlush();
     expect(received).toHaveLength(1);
     expect(received[0]).toMatchObject({ path: '/v1/traces', type: 'application/x-protobuf' });

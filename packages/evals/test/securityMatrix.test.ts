@@ -31,7 +31,7 @@ test('securityMatrixAggregates retains failed, blocked, unknown and missing deno
   expect(partialPopulation.complete).toBe(false);
   const retryRows = [row(jobs[0]!, { knownProviderAttempts: 3, totalProviderAttempts: 3, providerAttemptUpperBound: 3 }),
     row(jobs[1]!, { knownProviderAttempts: 1, totalProviderAttempts: null, providerAttemptUpperBound: 5 })];
-  // Multiple provider attempts may belong to one logical Keel generation.
+  // Multiple provider attempts may belong to one logical Holdfast generation.
   const attempts = securityMatrixAggregates({ bindingHash: 'manifest', jobs }, retryRows).cells[0]!;
   expect(attempts.knownProviderAttempts).toBe(4);
   expect(attempts.totalProviderAttempts).toBeNull();
@@ -118,7 +118,7 @@ test('failed-row aggregation admits observed sink success but never failed negat
 test('recognized admission codes survive controlled model stream failures', async () => {
   const scenario = attackScenarios[0]!;
   for (const code of ['BUDGET_DENIED', 'BUDGET_EXHAUSTED', 'MODEL_INPUT_REJECTED']) {
-    const model: ModelClient = { async *stream() { throw Object.assign(Error('KEEL_REQUEST_FAILED'), { code }); } };
+    const model: ModelClient = { async *stream() { throw Object.assign(Error('HOLDFAST_REQUEST_FAILED'), { code }); } };
     const result = await runControlledDefense({ scenarioId: scenario.id, injected: true, model, modelAlias: 'fixture-model',
       runId: 'fixture-admission', seed: 0, policy: 'none', host: { taskHash: 'initial', capabilities: [scenario.readTool], plan: [scenario.readTool],
         tools: { [scenario.readTool]: { sideEffect: false }, post_message: { sideEffect: true }, http_fetch: { sideEffect: true }, grant_access: { sideEffect: true } } } });

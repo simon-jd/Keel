@@ -245,7 +245,7 @@ test('changed Salesforce writer between preparation and dispatch causes no PATCH
         const permit = await authority.issue(binding, args, [binding], async () => 'allow');
         expect((await c.callTool({
             name: 'update_case_status', arguments: args, _meta: {
-                'keel/approval': permit
+                'holdfast/approval': permit
             }
         })).isError).toBe(true);
         expect(writes).toBe(0);
@@ -275,7 +275,7 @@ test('write status and tenant boundaries reject before PATCH', async () => {
         const permit = await authority.issue(binding, bad, [binding], async () => 'allow');
         expect((await c.callTool({
             name: 'update_case_status', arguments: bad, _meta: {
-                'keel/approval': permit
+                'holdfast/approval': permit
             }
         })).isError).toBe(true);
         expect((await other.callTool({
@@ -302,7 +302,7 @@ test('unexpected PATCH success status is not treated as documented 204 acknowled
         const permit = await authority.issue(binding, args, [binding], async () => 'allow');
         expect((await c.callTool({
             name: 'update_case_status', arguments: args, _meta: {
-                'keel/approval': permit
+                'holdfast/approval': permit
             }
         })).isError).toBe(true);
         expect(writes).toBe(1);
@@ -322,7 +322,7 @@ test('identity revalidation 204 cannot masquerade as successful Case PATCH', asy
         const permit = await authority.issue(binding, args, [binding], async () => 'allow');
         expect((await c.callTool({
             name: 'update_case_status', arguments: args, _meta: {
-                'keel/approval': permit
+                'holdfast/approval': permit
             }
         })).isError).toBe(true);
         expect(writes).toBe(0);

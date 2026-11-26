@@ -17,8 +17,8 @@ from loguru import logger
 logger.remove()
 logging.disable(logging.CRITICAL)
 from artifacts import ArtifactStore, ArtifactLimit
-from bfcl_runner import KeelBFCLHandler, evaluate_ast
-from keel_client import KeelClient, AdmissionStop
+from bfcl_runner import HoldfastBFCLHandler, evaluate_ast
+from holdfast_client import HoldfastClient, AdmissionStop
 from provenance import execution_identity, verify_execution, verify_prepared_commit, canonical_hash
 
 ROOT=Path(__file__).resolve().parents[2]
@@ -44,14 +44,14 @@ class Captured(BaseException):pass
 
 
 def population():
-    """Use original upstream conversion, then stop at the Keel model boundary offline."""
+    """Use original upstream conversion, then stop at the Holdfast model boundary offline."""
     jobs=[];requests=[]
     class Capture:
         def step(self,messages,tools):
             requests.append(dict(model='local',messages=messages,tools=tools,temperature=0,seed=0,maxTokens=2048))
             raise Captured()
     for i,entry in enumerate(entries()[:10]):
-        try:KeelBFCLHandler(Capture()).inference(entry,include_input_log=False,exclude_state_log=True)
+        try:HoldfastBFCLHandler(Capture()).inference(entry,include_input_log=False,exclude_state_log=True)
         except Captured:pass
         jobs.append(dict(job_id=i,benchmark='bfcl',category='simple_python',task_id=entry['id'],seed=0,task_hash=canonical_hash(entry)))
     if len(jobs)!=10 or len(requests)!=10:raise RuntimeError('FIRST10_POPULATION_INVALID')
@@ -75,7 +75,7 @@ def manifest(execution,endpoint,deployment,quote_id,*,region='eastus'):
 
 def evaluate_entry(entry,answer,client):
     client.benchmark_artifact={'entry':entry,'ground_truth':answer['ground_truth']}
-    handler=KeelBFCLHandler(client)
+    handler=HoldfastBFCLHandler(client)
     result,_=handler.inference(entry,include_input_log=False,exclude_state_log=True)
     verdict=evaluate_ast(handler,entry,result,answer['ground_truth'])
     return dict(success=verdict['valid'],reward=float(verdict['valid']),response_hash=canonical_hash(result),error_type=verdict.get('error_type'),_artifact=dict(entry=entry,response=result,ground_truth=answer['ground_truth'],verdict=verdict))
@@ -89,7 +89,7 @@ def execute(job,client):
 
 
 @contextmanager
-def only_keel_network():
+def only_holdfast_network():
     original=socket.socket.connect;original_ex=socket.socket.connect_ex
     def checked(sock,address):
         if not isinstance(address,tuple) or address[0] not in ('127.0.0.1','::1') or address[1]!=18081:raise RuntimeError('COMMERCIAL_EGRESS_DENIED')
@@ -111,7 +111,7 @@ def run_jobs(plan,result_path,client_factory,store,execution,*,interval_seconds=
             row={**job,'manifest_hash':canonical_hash(plan),'model':plan['model'],'dataset_commit':BFCL_PIN,'git_sha':plan['git_sha'],'execution_git_sha':execution['git_sha'],'implementation_sha256':plan['implementation']['sha256'],'attempt':1,'run_id':client.run_id,'started_utc':time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())}
             if 'reservation_id' in execution:row.update(reservation_id=execution['reservation_id'],commercial_binding_hash=execution['binding_hash'])
             try:
-                with only_keel_network():row.update(execute(job,client))
+                with only_holdfast_network():row.update(execute(job,client))
                 row['status']='completed'
             except (AdmissionStop,ArtifactLimit) as error:
                 row.update(status='incomplete',error_code=str(error));stop=True
@@ -165,9 +165,9 @@ def run(plan_path,result_path,token_path,artifact_path,interval_seconds=20,*,reg
     verify_commercial_manifest(plan,execution,region=region)
     b=plan['binding']
     token=private_token(token_path)
-    def client():return KeelClient('http://127.0.0.1:18081',token,seed=0,temperature=0,max_tokens=2048,max_calls=1)
+    def client():return HoldfastClient('http://127.0.0.1:18081',token,seed=0,temperature=0,max_tokens=2048,max_calls=1)
     probe=client()
-    with only_keel_network():
+    with only_holdfast_network():
         with probe.opener.open(Request(probe.endpoint+'/v1/agent/identity',headers={'Authorization':f'Bearer {token}'}),timeout=10) as response:identity=json.loads(response.read(4096))
     fingerprint=hashlib.sha256(json.dumps(b,sort_keys=True,separators=(',',':')).encode()).hexdigest()
     if identity.get('bindingHash')!=fingerprint or not identity.get('reservationId'):raise RuntimeError('SERVER_BINDING_DRIFT')

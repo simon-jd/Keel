@@ -27,7 +27,7 @@ const searchSchema = z.object({
     paging: z.object({ pages: z.number().int().nonnegative() })
   })
 });
-const marker = (key: string) => `[keel-action:${key}]`;
+const marker = (key: string) => `[holdfast-action:${key}]`;
 /** OAuthService supplies the token and actual grants atomically; no provider token is accepted from MCP arguments. */
 export function slackTools(oauth: OAuthService, options: {
   apiBase?: string;
@@ -104,7 +104,7 @@ export function slackTools(oauth: OAuthService, options: {
   return [
     {
       name: 'post_message',
-      description: 'Posts text with an appended [keel-action:<hash>] correlation line. Recovery also requires search:read.',
+      description: 'Posts text with an appended [holdfast-action:<hash>] correlation line. Recovery also requires search:read.',
       schema: postMessageSchema,
       scopes: ['chat:write'],
       write: true,

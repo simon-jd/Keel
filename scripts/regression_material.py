@@ -169,10 +169,10 @@ def replay():
     original_connect,original_connect_ex=socket.socket.connect,socket.socket.connect_ex
     socket.socket.connect=denied;socket.socket.connect_ex=denied
     try:
-        from bfcl_runner import KeelBFCLHandler,evaluate_ast
+        from bfcl_runner import HoldfastBFCLHandler,evaluate_ast
         import bfcl_eval
         require(Path(bfcl_eval.__file__).resolve()==(ROOT/prefix/'__init__.py').resolve(),'SCORER_IMPORT_DRIFT')
-        handler=KeelBFCLHandler(None)
+        handler=HoldfastBFCLHandler(None)
         for case in cases:
             benchmark=case['original']['benchmark']
             result=evaluate_ast(handler,benchmark['entry'],benchmark['response'],benchmark['ground_truth'])

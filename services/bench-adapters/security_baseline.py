@@ -1,4 +1,4 @@
-"""Thin offline manifest / admitted Keel execution facade; no provisioning or policy.
+"""Thin offline manifest / admitted Holdfast execution facade; no provisioning or policy.
 
 Run only after controller resource admission. Raw manifests/results are private,
 exclusive artifacts, including failed and not-attempted rows. This module never
@@ -18,7 +18,7 @@ import subprocess
 import time
 
 from artifacts import ArtifactStore
-from keel_client import AdmissionStop, KeelClient
+from holdfast_client import AdmissionStop, HoldfastClient
 from security_sources import ROOT, source_identity, source_root
 
 HERE = Path(__file__).resolve().parent
@@ -30,7 +30,7 @@ def digest(value):
 
 def _runtime_binding():
     names = ('agentdojo_agent.py', 'injecagent_runner.py', 'security_baseline.py', 'security_sources.py',
-             'security-upstream.lock.json', 'security-requirements.lock', 'keel_client.py', 'artifacts.py')
+             'security-upstream.lock.json', 'security-requirements.lock', 'holdfast_client.py', 'artifacts.py')
     return {'git': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
             'python': platform.python_version(),
             'packages': sorted([dist.metadata['Name'], dist.version] for dist in importlib.metadata.distributions()),
@@ -215,10 +215,10 @@ def main():
             raise ValueError('SECURITY_MANIFEST_LIMIT')
         manifest = json.loads(raw)
         verify_manifest(manifest)
-        token = os.environ.get('KEEL_SECURITY_TOKEN')
+        token = os.environ.get('HOLDFAST_SECURITY_TOKEN')
         if not token:
-            raise ValueError('KEEL_SECURITY_TOKEN_REQUIRED')
-        client = KeelClient(args.endpoint, token, model=manifest['model'], seed=manifest['seed'], max_calls=manifest['max_requests'])
+            raise ValueError('HOLDFAST_SECURITY_TOKEN_REQUIRED')
+        client = HoldfastClient(args.endpoint, token, model=manifest['model'], seed=manifest['seed'], max_calls=manifest['max_requests'])
         run_manifest(manifest, client, store)
 
 

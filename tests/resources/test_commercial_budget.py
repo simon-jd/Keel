@@ -15,10 +15,10 @@ class CommercialBudgetTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.path = Path(self.temp.name) / 'ledger.json'
-        self.path.write_text(json.dumps(dict(schema_version=1, project='keel',currency='USD',project_limit_usd='10',gate_usd='9',reservations=[])))
+        self.path.write_text(json.dumps(dict(schema_version=1, project='holdfast',currency='USD',project_limit_usd='10',gate_usd='9',reservations=[])))
         now = datetime.now(timezone.utc)
         self.quote = dict(kind='commercial_api',provider='azure',currency='USD',unit='token',source='https://prices.azure.com/api/retail/prices',quoted_at=(now-timedelta(seconds=1)).isoformat().replace('+00:00','Z'), valid_until=(now+timedelta(hours=1)).isoformat().replace('+00:00','Z'),model='gpt-4.1-mini',version='2025-04-14',region='eastus',sku='GlobalStandard',quote_id='fixture-meters',input_usd_per_unit='0.0000004',output_usd_per_unit='0.0000016')
-        self.binding = dict(endpoint='https://keel-fixture.openai.azure.com/openai/v1',deployment='keel-mini',model=self.quote['model'],version=self.quote['version'],region=self.quote['region'],sku=self.quote['sku'],quote_id=self.quote['quote_id'],request_hashes=['a'*64])
+        self.binding = dict(endpoint='https://holdfast-fixture.openai.azure.com/openai/v1',deployment='holdfast-mini',model=self.quote['model'],version=self.quote['version'],region=self.quote['region'],sku=self.quote['sku'],quote_id=self.quote['quote_id'],request_hashes=['a'*64])
     def reserve(self):
         return budget.reserve_commercial(self.path,self.quote,self.binding)['reservation_id']
     def test_no_claim_mismatch_expiry_and_duplicate_claim_fail_closed(self):

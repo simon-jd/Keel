@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { TokenCipher, pkceChallenge } from '../src/crypto.js';
 let directory: string; let path: string;
-beforeAll(async () => { directory = await mkdtemp(join(tmpdir(), 'keel-oauth-')); path = join(directory, 'key'); await writeFile(path, Buffer.alloc(32, 17), { mode: 0o600 }); });
+beforeAll(async () => { directory = await mkdtemp(join(tmpdir(), 'holdfast-oauth-')); path = join(directory, 'key'); await writeFile(path, Buffer.alloc(32, 17), { mode: 0o600 }); });
 afterAll(async () => { await rm(directory, { recursive: true, force: true }); });
 // RFC 7636 vector detects wrong hashing, encoding or padding.
 test('pkceChallengeIsS256OfVerifier', () => { expect(pkceChallenge('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk')).toBe('E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM'); });

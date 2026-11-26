@@ -71,7 +71,7 @@ export function createRouter(routes: Record<string, Route>, options: { observer?
     const route = configured.get(req.model);
     if (!route) throw new ModelError('configuration');
     if(isLocalJudgeRoute(route)&&!validLocalJudgeRequest(req))throw new ModelError('invalid_request');
-    const result = await withSpan('llm', { 'gen_ai.system': route.provider, 'gen_ai.provider.name': route.provider, 'gen_ai.request.model': route.model, 'keel.run_id': opts.run_id, 'keel.call_id': opts.call_id }, async span => {
+    const result = await withSpan('llm', { 'gen_ai.system': route.provider, 'gen_ai.provider.name': route.provider, 'gen_ai.request.model': route.model, 'holdfast.run_id': opts.run_id, 'holdfast.call_id': opts.call_id }, async span => {
       const attempts: AttemptAccounting[] = [];
       const report = async (status: CallAccounting['status'], usage?: Usage): Promise<AccountingDelivery> => {
         const accounting: CallAccounting = {
@@ -81,7 +81,7 @@ export function createRouter(routes: Record<string, Route>, options: { observer?
           costStatus: attempts.some((attempt) => attempt.costStatus === 'unknown') ? 'unknown' : 'known', attempts: structuredClone(attempts),
         };
         const knownUsage = attempts.flatMap(attempt => attempt.usage ? [attempt.usage] : []);
-        span.setAttributes({ 'gen_ai.usage.input_tokens': knownUsage.length ? knownUsage.reduce((sum, u) => sum + u.input, 0) : undefined, 'gen_ai.usage.output_tokens': knownUsage.length ? knownUsage.reduce((sum, u) => sum + u.output, 0) : undefined, 'keel.cost_usd': accounting.costUsd, 'keel.cost_status': accounting.costStatus, 'keel.attempt_count': attempts.length, 'keel.unknown_attempt_count': attempts.filter(a => a.costStatus === 'unknown').length });
+        span.setAttributes({ 'gen_ai.usage.input_tokens': knownUsage.length ? knownUsage.reduce((sum, u) => sum + u.input, 0) : undefined, 'gen_ai.usage.output_tokens': knownUsage.length ? knownUsage.reduce((sum, u) => sum + u.output, 0) : undefined, 'holdfast.cost_usd': accounting.costUsd, 'holdfast.cost_status': accounting.costStatus, 'holdfast.attempt_count': attempts.length, 'holdfast.unknown_attempt_count': attempts.filter(a => a.costStatus === 'unknown').length });
         return { ...(options.observer ? { observerStatus: await observe(options.observer, accounting) } : {}), accounting };
       };
       for (let index = 0; index <= 4; index++) {

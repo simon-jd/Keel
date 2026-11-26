@@ -1,9 +1,24 @@
 import { expect, test } from 'vitest';
 import { createAgentApp } from '../src/routes/agent.js';
-import type { ModelClient } from 'models/types';
+import type { ChatRequest, ModelClient } from 'models/types';
 const token = 'a'.repeat(32);
 const body = {messages:[{role:'user',content:'hello'}], model:'local'};
 const request = (data: unknown, auth = token) => new Request('http://localhost/v1/agent/step', {method:'POST', headers:{'content-type':'application/json',authorization:`Bearer ${auth}`},body:JSON.stringify(data)});
+test('step forwards a tool description only when the client sent one', async () => {
+  const seen: ChatRequest['tools'][] = [];
+  const model: ModelClient = { async *stream(req) { seen.push(req.tools); yield {text:'ok'}; } };
+  const app = createAgentApp({model, token, maxRequests:3});
+  const omitted = {name:'lookup',parameters:{type:'object'}};
+  const described = {...omitted, description:'city weather'};
+  const empty = {...omitted, description:''};
+  expect((await app.fetch(request({...body,tools:[omitted]}))).status).toBe(200);
+  expect((await app.fetch(request({...body,tools:[described]}))).status).toBe(200);
+  expect((await app.fetch(request({...body,tools:[empty]}))).status).toBe(200);
+  expect(seen.map(tools => tools?.map(tool => Object.keys(tool).sort()))).toEqual([[['name','parameters']],[['description','name','parameters']],[['description','name','parameters']]]);
+  expect(seen[0]).toEqual([omitted]);
+  expect(seen[1]).toEqual([described]);
+  expect(seen[2]).toEqual([empty]);
+});
 test('preserves structured calls and bounds the model dispatch', async () => {
   let calls = 0;
   const model: ModelClient = { async *stream(req) { calls++; expect(req.maxTokens).toBe(2048); yield {toolCalls:[{id:'call-a',name:'lookup',args:{id:7}}],usage:{input:3,output:4}}; } };

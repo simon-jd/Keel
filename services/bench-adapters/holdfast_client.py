@@ -10,13 +10,13 @@ class AdmissionStop(RuntimeError):
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
-        raise RuntimeError('KEEL_REDIRECT_DENIED')
+        raise RuntimeError('HOLDFAST_REDIRECT_DENIED')
 
-class KeelClient:
+class HoldfastClient:
     def __init__(self, endpoint, token, *, model='local', temperature=0.0, max_tokens=2048, seed=0, max_calls=1000):
         url = urlsplit(endpoint)
         if url.scheme != 'http' or url.hostname not in ('127.0.0.1', 'localhost', '::1') or url.path not in ('', '/') or url.query or url.fragment or url.username or not token:
-            raise ValueError('KEEL_INVALID_CONFIGURATION')
+            raise ValueError('HOLDFAST_INVALID_CONFIGURATION')
         self.endpoint, self.token = endpoint.rstrip('/'), token
         self.model, self.temperature, self.max_tokens = model, temperature, max_tokens
         if type(max_calls)!=int or not 0<=max_calls<=1000:raise ValueError('INVALID_DISPATCH_LIMIT')
@@ -44,7 +44,7 @@ class KeelClient:
         try:
             with self.opener.open(request, timeout=180) as response:
                 raw = response.read(2_000_001)
-                if len(raw) > 2_000_000: raise RuntimeError('KEEL_RESPONSE_LIMIT')
+                if len(raw) > 2_000_000: raise RuntimeError('HOLDFAST_RESPONSE_LIMIT')
                 result = json.loads(raw)
         except HTTPError as error:
             admission=None
@@ -57,12 +57,12 @@ class KeelClient:
                     exchange['response']={key:result.get(key) for key in ('error','accounting','call_id','latency_ms','prompt_hash','usage','invalidToolCalls')}
             except Exception:pass
             if admission:raise AdmissionStop(admission) from None
-            raise RuntimeError('KEEL_REQUEST_FAILED') from None
+            raise RuntimeError('HOLDFAST_REQUEST_FAILED') from None
         except Exception:
             # Never include provider bodies, policies, arguments, or credentials in errors.
-            raise RuntimeError('KEEL_REQUEST_FAILED') from None
+            raise RuntimeError('HOLDFAST_REQUEST_FAILED') from None
         if not isinstance(result, dict) or not isinstance(result.get('action'), dict):
-            raise RuntimeError('KEEL_INVALID_RESPONSE')
+            raise RuntimeError('HOLDFAST_INVALID_RESPONSE')
         exchange['response']={key:result.get(key) for key in ('action','invalidToolCalls','usage','accounting','call_id','run_id','latency_ms','prompt_hash')}
         self.exchange_bytes+=len(raw)
         self.records.append({key: result.get(key) for key in ('accounting', 'call_id', 'latency_ms', 'prompt_hash')})

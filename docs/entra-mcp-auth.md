@@ -1,6 +1,6 @@
 # Microsoft Entra ID as the MCP authorization server
 
-Keel's MCP servers are OAuth 2.1 protected resources. The authorization server is configurable:
+Holdfast's MCP servers are OAuth 2.1 protected resources. The authorization server is configurable:
 
 | `auth.kind` | Use | Key source |
 |---|---|---|
@@ -16,7 +16,7 @@ valid tokens without the `mcp` capability get `403` + `error="insufficient_scope
 - header: `alg=RS256` only, `kid` required, no `crit`; key must be an RSA `sig` key (>= 2048 bit) from the JWKS
 - signature, `iss` (exact), `aud` (one of `audiences`, i.e. the API app's client id for v2 tokens)
 - `exp` strictly in the future (no tolerance); `nbf`/`iat` with `clockToleranceSeconds` (default 60)
-- subject (`oid` by default) must be in `subjects` (maps an Entra principal to a Keel tenant)
+- subject (`oid` by default) must be in `subjects` (maps an Entra principal to a Holdfast tenant)
 - optional `allowedClients` against `azp`/`appid`
 - capabilities: `scp` (delegated, space separated) and `roles` (application) are mapped through `scopeMap`;
   unmapped values grant nothing. Unknown kids trigger one rate-limited JWKS refetch.
@@ -34,7 +34,7 @@ valid tokens without the `mcp` capability get `403` + `error="insufficient_scope
 {
   "port": 9102,
   "resource": "https://mcp.example.com/mcp",
-  "databaseUrl": "postgresql://keel:...@db:5432/keel",
+  "databaseUrl": "postgresql://holdfast:...@db:5432/holdfast",
   "encryptionKeyFile": "/run/secrets/oauth.key",
   "approvalKeyFile": "/run/secrets/approval.key",
   "auth": {
@@ -72,9 +72,9 @@ Create it from a manifest (Settings -> Developer settings -> GitHub Apps -> New,
 
 ```json
 {
-  "name": "keel-mcp-dev",
+  "name": "holdfast-mcp-dev",
   "url": "https://github.com/<org>",
-  "hook_attributes": { "url": "https://example.invalid/keel-webhook", "active": false },
+  "hook_attributes": { "url": "https://example.invalid/holdfast-webhook", "active": false },
   "redirect_url": "http://localhost:19112/github-manifest",
   "public": false,
   "default_permissions": { "checks": "read", "issues": "write", "metadata": "read" },

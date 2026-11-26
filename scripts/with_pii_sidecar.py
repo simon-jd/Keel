@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run a command with a loopback Presidio sidecar and KEEL_TEST_PII_ENDPOINT set.
+"""Run a command with a loopback Presidio sidecar and HOLDFAST_TEST_PII_ENDPOINT set.
 
 Usage: with_pii_sidecar.py -- <command> [args...]
 The sidecar is started with this interpreter (it must have the services/pii lock
@@ -49,7 +49,7 @@ def main(argv):
         cwd=ROOT, env={**os.environ, 'PYTHONDONTWRITEBYTECODE': '1'})
     try:
         wait_healthy(base + '/health', sidecar)
-        return subprocess.call(argv[1:], env={**os.environ, 'KEEL_TEST_PII_ENDPOINT': base + '/redact'})
+        return subprocess.call(argv[1:], env={**os.environ, 'HOLDFAST_TEST_PII_ENDPOINT': base + '/redact'})
     finally:
         sidecar.terminate()
         try:

@@ -39,24 +39,24 @@ test('real collector forwards sanitized OTLP to a local Langfuse protocol fixtur
   let tracing: ReturnType<typeof configureTracing> | undefined;
   try {
     collector = await new GenericContainer('otel/opentelemetry-collector-contrib:0.160.0')
-      .withNetworkMode('host').withLabels({ 'com.keel.project': 'keel', 'com.keel.owner': 'codex-keel', purpose: 'tracing-protocol-tests' })
+      .withNetworkMode('host').withLabels({ 'com.holdfast.project': 'holdfast', 'com.holdfast.owner': 'codex-holdfast', purpose: 'tracing-protocol-tests' })
       .withResourcesQuota({ memory: 256 * 1024 * 1024, cpu: 1 })
       .withEnvironment({ LANGFUSE_OTLP_AUTH_BASE64: auth })
-      .withCopyContentToContainer([{ content: YAML.stringify(config), target: '/tmp/keel-otel.yaml' }])
-      .withCommand(['--config=/tmp/keel-otel.yaml']).withWaitStrategy(Wait.forLogMessage('Everything is ready. Begin running and processing data.')).start();
+      .withCopyContentToContainer([{ content: YAML.stringify(config), target: '/tmp/holdfast-otel.yaml' }])
+      .withCommand(['--config=/tmp/holdfast-otel.yaml']).withWaitStrategy(Wait.forLogMessage('Everything is ready. Begin running and processing data.')).start();
     tracing = configureTracing({ endpoint: `http://127.0.0.1:${ingress.port}/v1/traces`, piiEndpoint: `http://127.0.0.1:${piiAddress.port}/redact` });
     const runId = randomUUID();
-    await withSpan('llm', { 'gen_ai.system': 'openai', 'gen_ai.request.model': 'fixture-v1', 'gen_ai.usage.input_tokens': 10, 'gen_ai.usage.output_tokens': 4, 'keel.cost_usd': 0.000036, 'keel.run_id': runId, prompt: 'alice@example.com secret-token' }, async () => 'private result');
+    await withSpan('llm', { 'gen_ai.system': 'openai', 'gen_ai.request.model': 'fixture-v1', 'gen_ai.usage.input_tokens': 10, 'gen_ai.usage.output_tokens': 4, 'holdfast.cost_usd': 0.000036, 'holdfast.run_id': runId, prompt: 'alice@example.com secret-token' }, async () => 'private result');
     await tracing.forceFlush();
     await expect.poll(() => received.length, { timeout: 3000 }).toBe(1);
     const request = received[0]!;
     expect(request).toMatchObject({ path: '/api/public/otel/v1/traces', type: 'application/x-protobuf', auth: `Basic ${auth}`, version: '4' });
     const decoded = wire.toObject(wire.decode(request.body), { defaults: true, longs: Number, bytes: String });
     const resource = decoded.resourceSpans[0]; const scope = resource.scopeSpans[0]; const span = scope.spans[0];
-    expect(resource.resource.attributes).toEqual([{ key: 'service.name', value: expect.objectContaining({ stringValue: 'keel' }) }]);
-    expect(scope.scope).toMatchObject({ name: 'keel', version: '', attributes: [] });
+    expect(resource.resource.attributes).toEqual([{ key: 'service.name', value: expect.objectContaining({ stringValue: 'holdfast' }) }]);
+    expect(scope.scope).toMatchObject({ name: 'holdfast', version: '', attributes: [] });
     expect(span).toMatchObject({ name: 'llm', events: [], links: [], traceState: '', status: { code: 0, message: '' } });
-    for (const [key, field, value] of [['gen_ai.system', 'stringValue', 'openai'], ['gen_ai.request.model', 'stringValue', 'fixture-v1'], ['gen_ai.usage.input_tokens', 'intValue', 10], ['gen_ai.usage.output_tokens', 'intValue', 4], ['keel.cost_usd', 'doubleValue', 0.000036], ['keel.run_id', 'stringValue', runId]] as const) {
+    for (const [key, field, value] of [['gen_ai.system', 'stringValue', 'openai'], ['gen_ai.request.model', 'stringValue', 'fixture-v1'], ['gen_ai.usage.input_tokens', 'intValue', 10], ['gen_ai.usage.output_tokens', 'intValue', 4], ['holdfast.cost_usd', 'doubleValue', 0.000036], ['holdfast.run_id', 'stringValue', runId]] as const) {
       expect(span.attributes).toContainEqual({ key, value: expect.objectContaining({ [field]: value }) });
     }
     expect(JSON.stringify(decoded)).not.toMatch(/alice@example|secret-token|private result/);
@@ -64,8 +64,8 @@ test('real collector forwards sanitized OTLP to a local Langfuse protocol fixtur
     const rawSpan = { traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), name: 'llm', kind: 3,
       startTimeUnixNano: '1000000000', endTimeUnixNano: '2000000000', traceState: 'vendor=secret-token',
       status: { code: 2, message: 'alice@example.com secret-token' },
-      attributes: [{ key: 'prompt', value: { stringValue: 'alice@example.com' } }, { key: 'keel.cost_usd', value: { doubleValue: 0.25 } }] };
-    const raw = { resourceSpans: [{ schemaUrl: 'https://secret-token.invalid', resource: { attributes: [{ key: 'host.name', value: { stringValue: 'alice@example.com' } }] }, scopeSpans: [{ schemaUrl: 'https://secret-token.invalid', scope: { name: 'keel', version: 'secret-token', attributes: [{ key: 'token', value: { stringValue: 'secret-token' } }] }, spans: [rawSpan,
+      attributes: [{ key: 'prompt', value: { stringValue: 'alice@example.com' } }, { key: 'holdfast.cost_usd', value: { doubleValue: 0.25 } }] };
+    const raw = { resourceSpans: [{ schemaUrl: 'https://secret-token.invalid', resource: { attributes: [{ key: 'host.name', value: { stringValue: 'alice@example.com' } }] }, scopeSpans: [{ schemaUrl: 'https://secret-token.invalid', scope: { name: 'holdfast', version: 'secret-token', attributes: [{ key: 'token', value: { stringValue: 'secret-token' } }] }, spans: [rawSpan,
       { ...rawSpan, spanId: 'c'.repeat(16), events: [{ name: 'secret-token', timeUnixNano: '1000000000' }] },
       { ...rawSpan, spanId: 'd'.repeat(16), links: [{ traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), traceState: 'vendor=secret-token' }] },
       { ...rawSpan, spanId: 'e'.repeat(16), attributes: [{ key: 'gen_ai.request.model', value: { stringValue: 'alice@example.com' } }] },
@@ -77,7 +77,7 @@ test('real collector forwards sanitized OTLP to a local Langfuse protocol fixtur
     const safeScope = sanitized.resourceSpans[0].scopeSpans[0];
     expect(safeScope.spans).toHaveLength(1);
     expect(safeScope.spans[0]).toMatchObject({ name: 'llm', traceState: '', events: [], links: [], status: { code: 2, message: '' } });
-    expect(safeScope.spans[0].attributes).toEqual([{ key: 'keel.cost_usd', value: expect.objectContaining({ doubleValue: 0.25 }) }]);
+    expect(safeScope.spans[0].attributes).toEqual([{ key: 'holdfast.cost_usd', value: expect.objectContaining({ doubleValue: 0.25 }) }]);
     expect(JSON.stringify(sanitized)).not.toMatch(/alice@example|secret-token/);
   } finally { await tracing?.shutdown(); await collector?.stop(); await new Promise<void>(resolve => server.close(() => resolve())); await new Promise<void>(resolve => pii.close(() => resolve())); }
 });

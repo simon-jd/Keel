@@ -34,7 +34,7 @@ export function createEmbeddingClient(options: { profile: EmbeddingProfile; endp
   return { profile, async embed(texts, opts) {
     aborted(opts.signal);
     if (!Array.isArray(texts) || !texts.length || texts.length > 64 || texts.some(t => typeof t !== 'string' || !t.trim()) || Buffer.byteLength(JSON.stringify(texts)) > 262144) throw new ModelError('invalid_request');
-    return withSpan('llm', { 'gen_ai.provider.name': profile.provider, 'gen_ai.request.model': profile.model, 'keel.run_id': opts.run_id, 'keel.call_id': opts.call_id }, async span => {
+    return withSpan('llm', { 'gen_ai.provider.name': profile.provider, 'gen_ai.request.model': profile.model, 'holdfast.run_id': opts.run_id, 'holdfast.call_id': opts.call_id }, async span => {
       const state: AttemptState = { usageFinal: false };
       let vectors: number[][] | undefined;
       let failure: ModelError | undefined;
@@ -58,7 +58,7 @@ export function createEmbeddingClient(options: { profile: EmbeddingProfile; endp
       } catch (error) { failure = opts.signal.aborted ? new ModelError('aborted') : error instanceof ModelError ? error : new ModelError('protocol'); }
       const known = state.usageFinal;
       const accounting: CallAccounting = { ...(opts.run_id === undefined ? {} : { run_id: opts.run_id }), ...(opts.call_id === undefined ? {} : { call_id: opts.call_id }), model: profile.model, provider: profile.provider, status: failure ? failure.code === 'aborted' ? 'aborted' : 'failed' : 'success', costUsd: 0, costStatus: known ? 'known' : 'unknown', ...(state.usage ? { usage: state.usage } : {}), attempts: [{ attempt: 1, outcome: failure ? failure.code === 'aborted' ? 'aborted' : 'failed' : 'success', costStatus: known ? 'known' : 'unknown', ...(state.usage ? { usage: state.usage, costUsd: 0 } : {}) }] };
-      span.setAttributes({ 'keel.cost_usd': 0, 'keel.cost_status': accounting.costStatus, 'keel.attempt_count': 1, 'keel.unknown_attempt_count': known ? 0 : 1, 'gen_ai.usage.input_tokens': state.usage?.input });
+      span.setAttributes({ 'holdfast.cost_usd': 0, 'holdfast.cost_status': accounting.costStatus, 'holdfast.attempt_count': 1, 'holdfast.unknown_attempt_count': known ? 0 : 1, 'gen_ai.usage.input_tokens': state.usage?.input });
       let observerStatus: 'delivered' | 'failed' | undefined;
       if (options.observer) { try { await options.observer(structuredClone(accounting)); observerStatus = 'delivered'; } catch { observerStatus = 'failed'; } }
       const delivery = { accounting, ...(observerStatus ? { observerStatus } : {}) };

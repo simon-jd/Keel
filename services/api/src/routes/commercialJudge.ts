@@ -19,7 +19,7 @@ export function persistCommercialEvent(path:string,base:Record<string,unknown>,e
  check(!spanExportFailed,'COMMERCIAL_SPAN_EXPORT_FAILED');
 }
 /** Explicit local exporter only: no OTLP/Langfuse/network fallback, append or file reuse. */
-export function startCommercialTracing(path=process.env.KEEL_SPAN_FILE){
+export function startCommercialTracing(path=process.env.HOLDFAST_SPAN_FILE){
  check(typeof path==='string'&&path.length>0,'PRIVATE_COMMERCIAL_SPAN_FILE_REQUIRED');
  owned(dirname(resolve(path)),true);
  const spool=createSpanSpool(resolve(path),4_000_000,true);let failed=false;

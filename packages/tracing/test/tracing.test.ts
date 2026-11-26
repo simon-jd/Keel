@@ -36,7 +36,7 @@ function model(observer?: () => void) {
 }
 const spans = () => exporter.getFinishedSpans();
 const exportedData = () => JSON.stringify(spans().map(s => ({ name: s.name, attributes: s.attributes, events: s.events, links: s.links, status: s.status, resource: s.resource.attributes, scope: s.instrumentationScope })));
-const readTool = (traceKind: 'tool' | 'retrieval' = 'tool', fail = false) => defineTool({ name: 'weather', schema: z.object({ city: z.string() }), sideEffect: false, traceKind, async run() { if (fail) throw new Error(secret); return secret; } });
+const readTool = (traceKind: 'tool' | 'retrieval' = 'tool', fail = false) => defineTool({ description: 'fixture', name: 'weather', schema: z.object({ city: z.string() }), sideEffect: false, traceKind, async run() { if (fail) throw new Error(secret); return secret; } });
 
 // Break: removing models instrumentation loses required attributes on the actual runtime path.
 test('llmSpanHasGenAIAttributes', async () => {
@@ -49,7 +49,7 @@ test('llmSpanHasGenAIAttributes', async () => {
   expect(spans()[0]!.attributes).toMatchObject({
     'gen_ai.system': 'openaiCompatible', 'gen_ai.provider.name': 'openaiCompatible',
     'gen_ai.request.model': 'fixture-version-1', 'gen_ai.usage.input_tokens': 10,
-    'gen_ai.usage.output_tokens': 4, 'keel.cost_usd': 0.000036, 'keel.run_id': id,
+    'gen_ai.usage.output_tokens': 4, 'holdfast.cost_usd': 0.000036, 'holdfast.run_id': id,
   });
   expect(exportedData()).not.toContain(secret);
 });
@@ -83,7 +83,7 @@ test('logical retry keeps one span and known subtotal with unknown total', async
   const result = await runAgent(randomUUID(), task, { store: db.store, model: model(), tools: [] });
   expect(result).toMatchObject({ status: 'DONE', cost: { status: 'unknown', knownUsd: 0.000036, totalUsd: null } });
   expect(spans()).toHaveLength(1);
-  expect(spans()[0]!.attributes).toMatchObject({ 'keel.attempt_count': 2, 'keel.cost_status': 'unknown', 'keel.unknown_attempt_count': 1, 'keel.cost_usd': 0.000036 });
+  expect(spans()[0]!.attributes).toMatchObject({ 'holdfast.attempt_count': 2, 'holdfast.cost_status': 'unknown', 'holdfast.unknown_attempt_count': 1, 'holdfast.cost_usd': 0.000036 });
   expect(calls).toBe(2);
 });
 
@@ -95,7 +95,7 @@ test('missing usage persists unknown cost through terminal recovery', async () =
   expect(result).toMatchObject({ cost: { status: 'unknown', knownUsd: 0, totalUsd: null } });
   expect(await runAgent(id, task, deps)).toEqual(result);
   expect(spans()[0]!.attributes['gen_ai.usage.input_tokens']).toBeUndefined();
-  expect(spans()[0]!.attributes['keel.cost_status']).toBe('unknown');
+  expect(spans()[0]!.attributes['holdfast.cost_status']).toBe('unknown');
 });
 
 // Break: instrumenting just withSpan leaves real tool/retrieval executions unobserved.
@@ -109,7 +109,7 @@ test.each([{ traceKind: 'tool' as const, fail: true }, { traceKind: 'retrieval' 
   expect(await runAgent(id, task, { ...deps, approvals: [waiting.approval!] })).toMatchObject(fail ? { status: 'NEEDS_APPROVAL', errorCode: 'ACTION_UNKNOWN' } : { status: 'DONE' });
   const span = spans().find(s => s.name === traceKind)!;
   expect(span).toBeDefined();
-  expect(span.attributes).toMatchObject({ 'keel.run_id': id, ...(fail ? { 'error.type': 'operation_failed' } : {}) });
+  expect(span.attributes).toMatchObject({ 'holdfast.run_id': id, ...(fail ? { 'error.type': 'operation_failed' } : {}) });
   expect(span.status.code).toBe(fail ? SpanStatusCode.ERROR : SpanStatusCode.UNSET);
   expect(span.events).toEqual([]);
   expect(exportedData()).not.toContain(secret);
@@ -136,14 +136,14 @@ test.each(['http', 'cancel'] as const)('records safe model %s failure and closes
 // Break: forwarding unknown attributes, arbitrary status strings or raw span handles leaks secrets.
 test('withSpan enforces a value-aware attribute whitelist and safe nested context', async () => {
   const id = randomUUID();
-  await withSpan('tool', { 'keel.run_id': id, prompt: secret, 'gen_ai.request.model': secret, 'keel.cost_status': secret }, async span => {
-    span.setAttributes({ 'gen_ai.usage.input_tokens': -1, 'keel.cost_usd': Infinity, 'tool.args': secret });
-    await withSpan('retrieval', { 'keel.run_id': id, result: secret }, async () => 'ok');
+  await withSpan('tool', { 'holdfast.run_id': id, prompt: secret, 'gen_ai.request.model': secret, 'holdfast.cost_status': secret }, async span => {
+    span.setAttributes({ 'gen_ai.usage.input_tokens': -1, 'holdfast.cost_usd': Infinity, 'tool.args': secret });
+    await withSpan('retrieval', { 'holdfast.run_id': id, result: secret }, async () => 'ok');
   });
   const [child, parent] = spans();
   expect(child!.parentSpanContext?.spanId).toBe(parent!.spanContext().spanId);
   expect(child!.spanContext().traceId).toBe(parent!.spanContext().traceId);
-  expect(parent!.attributes).toEqual({ 'keel.run_id': id, 'gen_ai.operation.name': 'execute_tool' });
+  expect(parent!.attributes).toEqual({ 'holdfast.run_id': id, 'gen_ai.operation.name': 'execute_tool' });
   expect(exportedData()).not.toContain(secret);
 });
 
@@ -168,7 +168,7 @@ test('Anthropic cumulative usage produces one logical cost and span', async () =
     expect(chunk.accounting).toMatchObject({ costStatus: 'known', costUsd: 0.000036, usage: { input: 10, output: 4 } });
   }
   expect(spans()).toHaveLength(1);
-  expect(spans()[0]!.attributes).toMatchObject({ 'gen_ai.usage.output_tokens': 4, 'keel.cost_usd': 0.000036 });
+  expect(spans()[0]!.attributes).toMatchObject({ 'gen_ai.usage.output_tokens': 4, 'holdfast.cost_usd': 0.000036 });
 });
 
 // Break: lost accounting for an already reserved model must not make a recovered total look complete.
@@ -188,7 +188,7 @@ test('known billed retry sums attempt usage and cost once', async () => {
   const result = await runAgent(randomUUID(), task, { store: db.store, model: model(), tools: [] });
   expect(result).toMatchObject({ cost: { status: 'known', knownUsd: 0.000072, totalUsd: 0.000072 } });
   expect(spans()).toHaveLength(1);
-  expect(spans()[0]!.attributes).toMatchObject({ 'gen_ai.usage.input_tokens': 20, 'gen_ai.usage.output_tokens': 8, 'keel.cost_usd': 0.000072, 'keel.attempt_count': 2 });
+  expect(spans()[0]!.attributes).toMatchObject({ 'gen_ai.usage.input_tokens': 20, 'gen_ai.usage.output_tokens': 8, 'holdfast.cost_usd': 0.000072, 'holdfast.attempt_count': 2 });
 });
 
 // Break: a failing telemetry backend may lose telemetry but cannot replay the model or lose durable accounting.
@@ -208,7 +208,7 @@ test('export failure keeps model execution and checkpoint cost independent', asy
 test('non-JSON tool results mark the actual tool span as error', async () => {
   server.use(http.post(`${endpoint}/*`, () => response(sse(true))));
   const id = randomUUID();
-  const deps = { store: db.store, model: model(), tools: [defineTool({ name: 'weather', schema: z.object({ city: z.string() }), sideEffect: false, async run() { return 1n; } })] };
+  const deps = { store: db.store, model: model(), tools: [defineTool({ description: 'fixture', name: 'weather', schema: z.object({ city: z.string() }), sideEffect: false, async run() { return 1n; } })] };
   const waiting = await runAgent(id, task, deps);
   expect(await runAgent(id, task, { ...deps, approvals: [waiting.approval!] })).toMatchObject({ status: 'NEEDS_APPROVAL', errorCode: 'ACTION_UNKNOWN' });
   expect(spans().find(s => s.name === 'tool')!.status.code).toBe(SpanStatusCode.ERROR);

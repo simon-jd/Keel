@@ -12,11 +12,11 @@ export type Tool = {
   run(args: unknown, ctx: ToolContext): Promise<unknown>;
   lookup?: (actionKey: string) => Promise<'done' | 'absent'>;
 };
-export function defineTool<A>(t: { name: string; schema: z.ZodType<A>; sideEffect: boolean; traceKind?: 'tool' | 'retrieval'; run(args: A, ctx: ToolContext): Promise<unknown>; lookup?(actionKey: string): Promise<'done' | 'absent'> }): Tool {
-  if (!/^[a-zA-Z][\w.-]{0,127}$/.test(t.name) || typeof t.sideEffect !== 'boolean' || typeof t.run !== 'function') throw new Error('INVALID_TOOL');
+export function defineTool<A>(t: { name: string; description: string; schema: z.ZodType<A>; sideEffect: boolean; traceKind?: 'tool' | 'retrieval'; run(args: A, ctx: ToolContext): Promise<unknown>; lookup?(actionKey: string): Promise<'done' | 'absent'> }): Tool {
+  if (!/^[a-zA-Z][\w.-]{0,127}$/.test(t.name) || typeof t.description !== 'string' || typeof t.sideEffect !== 'boolean' || typeof t.run !== 'function') throw new Error('INVALID_TOOL');
   return {
     name: t.name, schema: t.schema, sideEffect: t.sideEffect, ...(t.traceKind ? { traceKind: t.traceKind } : {}),
-    definition: { name: t.name, parameters: z.toJSONSchema(t.schema, { io: 'input', unrepresentable: 'any' }) },
+    definition: { name: t.name, description: t.description, parameters: z.toJSONSchema(t.schema, { io: 'input', unrepresentable: 'any' }) },
     run: (args, ctx) => t.run(args as A, ctx), ...(t.lookup ? { lookup: t.lookup } : {}),
   };
 }

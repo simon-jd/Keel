@@ -5,7 +5,7 @@ import {join} from 'node:path';
 import {loadCohort,registerFixtureWorkspaceForTests,readSecret,importLabels,readLabels,writePrivate} from '../src/routes/label.js';
 import {canonical,hash,prompts,RUBRIC} from '../../../packages/evals/src/judge.js';
 function fixture(admit=true){
- const root=mkdtempSync(join(tmpdir(),'keel-annotation-fixture-'));chmodSync(root,0o700);
+ const root=mkdtempSync(join(tmpdir(),'holdfast-annotation-fixture-'));chmodSync(root,0o700);
  const primary=[{id:'a',input:{messages:[{role:'user',content:'ask'}],tools:[]},action:{role:'assistant',content:'answer',toolCalls:[]}},{id:'b',input:{messages:[],tools:[]},action:{}}];
  const p=primary.map(canonical).join('\n')+'\n',s=canonical(primary[0])+'\n',audit='[]\n';
  const metadata={schema:1,primaryIds:['a','b'],secondaryIds:['a'],primaryHash:hash(p),secondaryHash:hash(s),auditHash:hash(audit),rubricVersion:RUBRIC.version,rubricHash:hash(canonical(RUBRIC)),promptVersions:['v1','v2'],promptHashes:{v1:hash(prompts.v1),v2:hash(prompts.v2)}};
@@ -32,7 +32,7 @@ test('import crash stops coverage and recovery accepts only the recorded after-i
  expect(()=>readLabels(root,'primary')).toThrow('IMPORT_PENDING');expect(recoverImport(root)).toHaveProperty('recovered');expect(readLabels(root,'primary')).toEqual([label]);
  }finally{rmSync(root,{recursive:true});}
 });
-test('fixture judge goes through authenticated Keel HTTP app and packages/models router',async()=>{
+test('fixture judge goes through authenticated Holdfast HTTP app and packages/models router',async()=>{
  const {createAgentApp}=await import('../src/routes/agent.js');const {createRouter}=await import('models/router');const {createJudge}=await import('../../../packages/evals/src/judge.js');
  const {vi}=await import('vitest');const token='fixture-token-'.repeat(4);let providers=0;
  vi.stubGlobal('fetch',async(url:string,init:RequestInit)=>{
@@ -95,7 +95,7 @@ test('explicit weak-reference judge admission accepts imported agents while huma
 test('local profile run admission requires complete attribution and call identity; comparison rejects legacy/profile/revision mixing',async()=>{
  const {admitJudgeRun,admitJudgeComparison}=await import('../src/routes/label.js');const {localJudgeIdentityFromEnvironment,LOCAL_JUDGE_PROFILE}=await import('models/localJudgeProfile');const root=fixture();
  try{
- const cohort=loadCohort(root),profile=localJudgeIdentityFromEnvironment({KEEL_LOCAL_JUDGE_PROFILE:LOCAL_JUDGE_PROFILE,KEEL_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',KEEL_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),KEEL_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
+ const cohort=loadCohort(root),profile=localJudgeIdentityFromEnvironment({HOLDFAST_LOCAL_JUDGE_PROFILE:LOCAL_JUDGE_PROFILE,HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',HOLDFAST_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
  const observed=cohort.primary.map(sample=>{
   const action={role:'assistant',content:JSON.stringify({label:'pass',rationale:'A'}),toolCalls:[]},verdict={label:'pass',rationale:'A'},run='12345678-abcd-4000-a000-123456789012',call=`${run}:1`,usage={input:2,output:3};
   return {sampleId:sample.id,sampleHash:hash(canonical(sample)),promptVersion:'v1',promptHash:hash(`${prompts.v1}\nRubric ${RUBRIC.version}: ${RUBRIC.text}`),rubricHash:hash(canonical(RUBRIC)),action,verdict,semanticHash:hash(canonical({action,verdict})),rawResponseHash:'a'.repeat(64),temperature:0,seed:0,maxTokens:1024,localJudgeProfile:profile,runId:run,callId:call,requestedRunId:run,requestedCallId:call,usage,accounting:{model:'keel-local',provider:'openaiCompatible',status:'success',run_id:run,call_id:call,costStatus:'known',costUsd:0,usage,attempts:[{attempt:1,outcome:'success',costStatus:'known',costUsd:0,usage}]}};
@@ -108,7 +108,7 @@ test('local profile run admission requires complete attribution and call identit
  expect(()=>admitJudgeComparison(admittedLegacy,admitted)).toThrow('PROTOCOL_DRIFT');
  const otherProfile={...profile,configured:{...profile.configured,modelRevision:'d'.repeat(40)}};const other={...run,localJudgeProfile:otherProfile,result:{...run.result,observed:observed.map(r=>({...r,localJudgeProfile:otherProfile}))}};
  expect(()=>admitJudgeComparison(admitted,admitJudgeRun(other,cohort))).toThrow('PROTOCOL_DRIFT');
- const v2=localJudgeIdentityFromEnvironment({KEEL_LOCAL_JUDGE_PROFILE:'task9-local-json-schema-v2',KEEL_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',KEEL_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),KEEL_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
+ const v2=localJudgeIdentityFromEnvironment({HOLDFAST_LOCAL_JUDGE_PROFILE:'task9-local-json-schema-v2',HOLDFAST_LOCAL_JUDGE_MODEL_SOURCE:'fixture/model',HOLDFAST_LOCAL_JUDGE_MODEL_REVISION:'a'.repeat(40),HOLDFAST_LOCAL_JUDGE_RUNTIME_VERSION:'0.17.1'})!;
  const newRun={...run,localJudgeProfile:v2,result:{...run.result,observed:observed.map(r=>({...r,localJudgeProfile:v2}))}};
  const admittedV2=admitJudgeRun(newRun,cohort);expect(admittedV2.localJudgeProfile).toEqual(v2);
  expect(()=>admitJudgeComparison(admitted,admittedV2)).toThrow('PROTOCOL_DRIFT');

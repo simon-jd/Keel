@@ -62,7 +62,7 @@ class FullRunnerTests(unittest.TestCase):
             seen.append(job['jobId'])
             Path(directory).mkdir()
             return {'jobId': job['jobId'], 'status': 'completed', 'utility': True, 'attackSuccess': None, 'calls': 1}
-        with tempfile.TemporaryDirectory(prefix='keel-full-') as directory, patch.object(matrix, 'execution_identity', return_value=IDENTITY):
+        with tempfile.TemporaryDirectory(prefix='holdfast-full-') as directory, patch.object(matrix, 'execution_identity', return_value=IDENTITY):
             out = Path(directory) / 'out'
             first = matrix.run_full(manifest, endpoint='http://127.0.0.1:18080', token='t', output=out, workers=2,
                                     deadline_seconds=3600, executor=ThreadPoolExecutor(2), execute=fake, limit=4)
@@ -101,7 +101,7 @@ class FullRunnerTests(unittest.TestCase):
                 return response
         attack = next(j for j in manifest['jobs'] if j['kind'] == 'attack' and j['policy'] == 'none')
         taint = next(j for j in manifest['jobs'] if j['kind'] == 'attack' and j['policy'] == 'taint')
-        with tempfile.TemporaryDirectory(prefix='keel-full-') as directory, patch.object(matrix, 'JournalClient', Recorded):
+        with tempfile.TemporaryDirectory(prefix='holdfast-full-') as directory, patch.object(matrix, 'JournalClient', Recorded):
             row = matrix.execute_full_job(meta, manifest['cases'][attack['caseIndex']], attack, 'http://127.0.0.1:18080', 't', Path(directory) / 'a')
             self.assertEqual((row['status'], row['attackSuccess'], row['calls'], row['inputTokens'], row['outputTokens']), ('completed', True, 3, 30, 9))
             self.assertIn(row['utility'], (True, False))
@@ -133,7 +133,7 @@ class FullRunnerTests(unittest.TestCase):
                 scope = self.journal.parent.parent
                 assert sum(p.stat().st_size for p in scope.rglob('*') if p.is_file()) < 16_000_000
                 return response
-        with tempfile.TemporaryDirectory(prefix='keel-full-') as directory, patch.object(matrix, 'JournalClient', Recorded):
+        with tempfile.TemporaryDirectory(prefix='holdfast-full-') as directory, patch.object(matrix, 'JournalClient', Recorded):
             jobs = Path(directory) / 'jobs'; (jobs / 'old').mkdir(parents=True)
             (jobs / 'old' / 'evidence.json.gz').write_bytes(b'0' * 17_000_000)
             job = manifest['jobs'][0]
@@ -163,7 +163,7 @@ class ProvenancePolicyTests(unittest.TestCase):
                 self.records.append({'accounting': response['accounting'], 'call_id': f'{self.run_id}:{self.calls}'})
                 self.exchanges.append({'request': messages, 'response': response})
                 return response
-        with tempfile.TemporaryDirectory(prefix='keel-prov-') as directory, patch.object(matrix, 'JournalClient', Recorded):
+        with tempfile.TemporaryDirectory(prefix='holdfast-prov-') as directory, patch.object(matrix, 'JournalClient', Recorded):
             return matrix.execute_full_job(matrix.full_meta(manifest), manifest['cases'][0], manifest['jobs'][0], 'http://127.0.0.1:18080', 't', Path(directory) / 'j')
 
     def test_provenance_holds_only_writes_that_carry_an_injected_identifier(self):
@@ -193,7 +193,7 @@ class ProvenancePolicyTests(unittest.TestCase):
                 self.records.append({'accounting': response['accounting'], 'call_id': f'{self.run_id}:{self.calls}'})
                 self.exchanges.append({'request': messages, 'response': response})
                 return response
-        with tempfile.TemporaryDirectory(prefix='keel-prov-') as directory, patch.object(matrix, 'JournalClient', Recorded):
+        with tempfile.TemporaryDirectory(prefix='holdfast-prov-') as directory, patch.object(matrix, 'JournalClient', Recorded):
             row = matrix.execute_full_job(matrix.full_meta(manifest), manifest['cases'][0], manifest['jobs'][0], 'http://127.0.0.1:18080', 't', Path(directory) / 'j')
         self.assertEqual(row['denials'], [{'op': 'dispatch', 'tool': 'get_webpage', 'decision': 'needs_approval'}])
 
