@@ -1,10 +1,10 @@
 {
  "run": "run3-pkce",
- "generated_utc": "2026-11-26T05:45:33Z",
- "git_sha": "a11f3d537f31e76aaf1802207d160d1399ae1e5e",
+ "generated_utc": "2026-11-26T05:57:00Z",
+ "git_sha": "a2e593999e58f74b7409c1a152bd884ad7768195",
  "git_branch": "entra-mcp-auth",
  "git_uncommitted_paths": 0,
- "node": "v24.22.1",
+ "node": "v20.20.2",
  "pnpm": "10.34.8",
  "vitest": "3.2.6",
  "@modelcontextprotocol/server": "2.4.0",
@@ -36,7 +36,7 @@
   "expired_real_token": null
  },
  "exit_codes": {
-  "live": 1,
+  "live": 0,
   "offline": 0
  }
 }
