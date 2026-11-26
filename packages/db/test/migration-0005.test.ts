@@ -14,7 +14,8 @@ const parentId = '10000000-0000-4000-8000-000000000010';
 const childId = '10000000-0000-4000-8000-000000000011';
 const otherId = '10000000-0000-4000-8000-000000000012';
 
-// Plan B owns 0006_workspaces. Plan A must not take that number.
+// Plan B owns 0006_workspaces (spec-b). Plan A must not take that number; later plan A migrations start at 0007.
+const planBMigrationFiles = ['0006_workspaces.down.sql', '0006_workspaces.up.sql'];
 const migrationFiles = [
   '0001_initial.down.sql',
   '0001_initial.up.sql',
@@ -164,10 +165,14 @@ async function insertRun(id: string, spawnKey: string | null = null, parent: str
 }
 
 // Catches edits to migrations that already shipped, and plan A taking plan B's 0006 number.
-test('migrations 0001-0004 stay byte-identical and 0006 stays unused', async () => {
+// Later migrations (plan B's 0006_workspaces, plan A's 0007+) may be added without editing this test.
+test('migrations 0001-0004 stay byte-identical and 0006 is reserved for plan B', async () => {
   const names = (await readdir(migrationDirectory)).sort();
-  expect(names).toEqual(migrationFiles);
-  expect(names.some((name) => name.startsWith('0006'))).toBe(false);
+  for (const name of names) expect(name).toMatch(/^\d{4}_[a-z0-9_]+\.(up|down)\.sql$/);
+  for (const name of names.filter((item) => item.endsWith('.up.sql'))) expect(names, name).toContain(name.replace(/\.up\.sql$/, '.down.sql'));
+  for (const name of names.filter((item) => item.endsWith('.down.sql'))) expect(names, name).toContain(name.replace(/\.down\.sql$/, '.up.sql'));
+  expect(names.filter((name) => name < '0006')).toEqual(migrationFiles);
+  for (const name of names.filter((item) => item.startsWith('0006'))) expect(planBMigrationFiles, name).toContain(name);
   for (const [name, hash] of Object.entries(priorMigrationSha256)) {
     const bytes = await readFile(new URL(name, migrationDirectory));
     expect(createHash('sha256').update(bytes).digest('hex'), name).toBe(hash);
