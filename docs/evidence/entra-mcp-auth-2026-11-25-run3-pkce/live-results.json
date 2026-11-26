@@ -1,0 +1,173 @@
+{
+ "generated_utc": "2026-11-26T05:45:29.396Z",
+ "summary": {
+  "positive": 5,
+  "positive_ok": 5,
+  "negative": 3,
+  "negative_ok": 2
+ },
+ "results": [
+  {
+   "id": "P1",
+   "kind": "positive",
+   "case": "OIDC discovery issuer echo + JWKS reachable",
+   "ok": true,
+   "jwks_uri": "https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys",
+   "jwks_rsa_keys": 5
+  },
+  {
+   "id": "P2",
+   "kind": "positive",
+   "case": "RFC 9728 protected resource metadata points at Entra",
+   "ok": true,
+   "metadata": {
+    "resource": "http://127.0.0.1:38547/mcp",
+    "authorization_servers": [
+     "https://login.microsoftonline.com/<tenant-id>/v2.0"
+    ],
+    "scopes_supported": [
+     "api://<api-app-id>/mcp"
+    ],
+    "bearer_methods_supported": [
+     "header"
+    ]
+   }
+  },
+  {
+   "id": "P3",
+   "kind": "positive",
+   "case": "verifier accepts client-credentials token with role Mcp.Invoke",
+   "ok": true,
+   "token": {
+    "sha256_12": "7895fe6bf11b",
+    "ver": "2.0",
+    "aud": "keel-mcp-api",
+    "iss_is_configured_issuer": true,
+    "scp": null,
+    "roles": [
+     "Mcp.Invoke"
+    ],
+    "idtyp": null,
+    "lifetime_s": 3900,
+    "seconds_until_exp_at_test": 3596
+   },
+   "result": {
+    "scopes": [
+     "mcp"
+    ],
+    "client_is_keel_mcp_client": true,
+    "tenant": "live-app-tenant"
+   }
+  },
+  {
+   "id": "P4",
+   "kind": "positive",
+   "case": "official MCP SDK client: initialize, tools/list, tools/call with real Entra token",
+   "ok": true,
+   "tools": [
+    "read_fixture"
+   ],
+   "call": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"id\":\"fixture-id\",\"tenant\":\"live-app-tenant\"}"
+     }
+    ]
+   }
+  },
+  {
+   "id": "P5",
+   "kind": "positive",
+   "case": "delegated user token from auth code + PKCE (scp mcp): SDK tools/call",
+   "ok": true,
+   "token": {
+    "sha256_12": "d9bd19ebe4dd",
+    "ver": "2.0",
+    "aud": "keel-mcp-api",
+    "iss_is_configured_issuer": true,
+    "scp": "mcp",
+    "roles": null,
+    "idtyp": null,
+    "lifetime_s": 4755,
+    "seconds_until_exp_at_test": 4425
+   },
+   "call": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"id\":\"fixture-id\",\"tenant\":\"live-user-tenant\"}"
+     }
+    ]
+   }
+  },
+  {
+   "id": "N1",
+   "kind": "negative",
+   "case": "wrong audience: correctly signed token for keel-mcp-client itself",
+   "token": {
+    "sha256_12": "83931b224190",
+    "ver": "2.0",
+    "aud": "keel-mcp-client",
+    "iss_is_configured_issuer": true,
+    "scp": null,
+    "roles": null,
+    "idtyp": null,
+    "lifetime_s": 3900,
+    "seconds_until_exp_at_test": 3597
+   },
+   "expected_status": 401,
+   "status": 401,
+   "www_authenticate": "Bearer error=\"invalid_token\", error_description=\"Invalid token\", scope=\"api://<api-app-id>/mcp\", resource_metadata=\"http://127.0.0.1:38547/.well-known/oauth-protected-resource/mcp\"",
+   "verifier_reason": "audience",
+   "ok": true
+  },
+  {
+   "id": "N2",
+   "kind": "negative",
+   "case": "wrong audience: Microsoft Graph token",
+   "token": {
+    "sha256_12": "b53023bef2ff",
+    "ver": "1.0",
+    "aud": "microsoft-graph",
+    "iss_is_configured_issuer": false,
+    "scp": null,
+    "roles": null,
+    "idtyp": "app",
+    "lifetime_s": 3900,
+    "seconds_until_exp_at_test": 3597
+   },
+   "expected_status": 401,
+   "status": 401,
+   "www_authenticate": "Bearer error=\"invalid_token\", error_description=\"Invalid token\", scope=\"api://<api-app-id>/mcp\", resource_metadata=\"http://127.0.0.1:38547/.well-known/oauth-protected-resource/mcp\"",
+   "verifier_reason": "signature",
+   "ok": true
+  },
+  {
+   "id": "N3",
+   "kind": "skipped",
+   "case": "missing app role: pre-grant token not available or already expired in this run"
+  },
+  {
+   "id": "N4",
+   "kind": "negative",
+   "case": "missing scope: delegated token with scp=mcp.probe only (subject mapped)",
+   "token": {
+    "sha256_12": "34a71036e0ca",
+    "ver": "2.0",
+    "aud": "keel-mcp-api",
+    "iss_is_configured_issuer": true,
+    "scp": "mcp.probe",
+    "roles": null,
+    "idtyp": null,
+    "lifetime_s": 5406,
+    "seconds_until_exp_at_test": -24610
+   },
+   "expected_status": 403,
+   "status": 401,
+   "www_authenticate": "Bearer error=\"invalid_token\", error_description=\"Invalid token\", scope=\"api://<api-app-id>/mcp\", resource_metadata=\"http://127.0.0.1:38547/.well-known/oauth-protected-resource/mcp\"",
+   "verifier_reason": "expired",
+   "ok": false
+  }
+ ]
+}

@@ -1,0 +1,29 @@
+
+ RUN  v3.2.6 ~/Desktop/Keel/packages/mcp-servers/common
+
+ ↓ test/entra-live.test.ts > live Entra ID authorization server > real Entra tokens: positive and negative cases over the MCP HTTP surface
+ ✓ test/auth-jwks.test.ts > Entra-shaped app-only and delegated tokens map roles/scp onto the MCP scope; every other claim mismatch is rejected 69ms
+ ✓ test/auth-jwks.test.ts > expiry is strict against the (overridable) clock while nbf/iat get bounded tolerance 4ms
+ ✓ test/auth-jwks.test.ts > JWKS rotation: unknown kid refetches once per interval and retired keys are dropped 15ms
+ ✓ test/auth-jwks.test.ts > OIDC discovery must echo the configured issuer; unsafe JWKS configuration is refused 2ms
+ ✓ test/auth-jwks.test.ts > server in JWKS mode publishes RFC 9728 metadata for the external AS and returns 401/403 challenges 158ms
+ ✓ test/server.test.ts > real SDK initializes lists and calls over authenticated Streamable HTTP 58ms
+ ✓ test/server.test.ts > challenges missing invalid expired and wrong-resource tokens before dispatch 5ms
+ ✓ test/server.test.ts > rejects hostile Host Origin and oversized requests 5ms
+ ✓ test/server.test.ts > serves SDK initialize handshake and tools on the 2025 HTTP revision 9ms
+ ✓ test/http.test.ts > retries transient reads once but never repeats writes 121ms
+ ✓ test/http.test.ts > bounds slow and oversized bodies and does not follow credential redirects 57ms
+ ✓ test/http.test.ts > accepts documented empty 204 write response without retry 3ms
+ ✓ test/http.test.ts > Retry-After wait is bounded and cancellable 51ms
+ ✓ test/actions.test.ts > approval proof requires trusted exact approval plus guard and cannot be transplanted 3ms
+ ✓ test/actions.test.ts > durable journal claims once across connections and preserves ambiguous writes across instances 14ms
+ ✓ test/actions.test.ts > journal refuses changed run and tool bindings and enforces pool deadlines 3ms
+ ✓ test/auth.test.ts > verifies signed MCP audience and resolves tenant only from trusted subject mapping 50ms
+ ✓ test/auth.test.ts > rejects unsafe authorization server configuration 0ms
+ ✓ test/config.test.ts > secret loader accepts only bounded owner files with exact 0600 permissions 4ms
+
+ Test Files  6 passed | 1 skipped (7)
+      Tests  19 passed | 1 skipped (20)
+   Start at  21:45:29
+   Duration  3.33s (transform 293ms, setup 0ms, collect 1.68s, tests 837ms, environment 1ms, prepare 205ms)
+

@@ -1,0 +1,42 @@
+{
+ "run": "run3-pkce",
+ "generated_utc": "2026-11-26T05:45:33Z",
+ "git_sha": "a11f3d537f31e76aaf1802207d160d1399ae1e5e",
+ "git_branch": "entra-mcp-auth",
+ "git_uncommitted_paths": 0,
+ "node": "v24.22.1",
+ "pnpm": "10.34.8",
+ "vitest": "3.2.6",
+ "@modelcontextprotocol/server": "2.4.0",
+ "@modelcontextprotocol/client": "2.4.0",
+ "azure_cli": "2.93.0",
+ "os": "Linux-7.0.0-42-generic-x86_64-with-glibc2.43",
+ "authorization_server": {
+  "type": "Microsoft Entra ID (personal tenant, free)",
+  "issuer": "https://login.microsoftonline.com/<tenant-id>/v2.0",
+  "jwks_uri": "https://login.microsoftonline.com/<tenant-id>/discovery/v2.0/keys",
+  "token_endpoint": "https://login.microsoftonline.com/<tenant-id>/oauth2/v2.0/token",
+  "app_registrations": {
+   "keel-mcp-api": "accessTokenAcceptedVersion=2, identifierUri api://<api-app-id>, delegated scopes mcp + mcp.probe, app role Mcp.Invoke (Application)",
+   "keel-mcp-client": "confidential client, 1 client secret (end 2026-12-24, <=30 days), public-client redirects http://localhost and http://localhost:19111/callback, granted Mcp.Invoke + admin-consented delegated mcp"
+  }
+ },
+ "parameters": {
+  "scopeMap": {
+   "mcp": [
+    "mcp"
+   ],
+   "Mcp.Invoke": [
+    "mcp"
+   ]
+  },
+  "subjectClaim": "oid",
+  "clockToleranceSeconds": 60,
+  "jwks_from": "OIDC discovery at startup",
+  "expired_real_token": null
+ },
+ "exit_codes": {
+  "live": 1,
+  "offline": 0
+ }
+}
