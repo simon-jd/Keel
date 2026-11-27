@@ -6,14 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"google.golang.org/protobuf/types/known/timestamppb"
 	"holdfast/runner/internal/artifact"
 	"holdfast/runner/internal/domain"
 	"holdfast/runner/internal/runner"
 	pb "holdfast/runner/proto/runner/v1"
-	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-var kindToProto = map[string]pb.ToolKind{"list_files": pb.ToolKind_TOOL_KIND_LIST_FILES, "read_file": pb.ToolKind_TOOL_KIND_READ_FILE, "search_code": pb.ToolKind_TOOL_KIND_SEARCH_CODE, "apply_patch": pb.ToolKind_TOOL_KIND_APPLY_PATCH, "run_command": pb.ToolKind_TOOL_KIND_RUN_COMMAND, "get_diff": pb.ToolKind_TOOL_KIND_GET_DIFF, "verify": pb.ToolKind_TOOL_KIND_VERIFY}
+var kindToProto = map[string]pb.ToolKind{"list_files": pb.ToolKind_TOOL_KIND_LIST_FILES, "read_file": pb.ToolKind_TOOL_KIND_READ_FILE, "search_code": pb.ToolKind_TOOL_KIND_SEARCH_CODE, "apply_patch": pb.ToolKind_TOOL_KIND_APPLY_PATCH, "run_command": pb.ToolKind_TOOL_KIND_RUN_COMMAND, "get_diff": pb.ToolKind_TOOL_KIND_GET_DIFF, "hash_files": pb.ToolKind_TOOL_KIND_HASH_FILES, "verify": pb.ToolKind_TOOL_KIND_VERIFY}
 var statusToProto = map[runner.Status]pb.OperationStatus{runner.Prepared: pb.OperationStatus_OPERATION_STATUS_PREPARED, runner.Running: pb.OperationStatus_OPERATION_STATUS_RUNNING, runner.Succeeded: pb.OperationStatus_OPERATION_STATUS_SUCCEEDED, runner.Failed: pb.OperationStatus_OPERATION_STATUS_FAILED, runner.Cancelled: pb.OperationStatus_OPERATION_STATUS_CANCELLED, runner.Unknown: pb.OperationStatus_OPERATION_STATUS_UNKNOWN}
 
 func id(v domain.ID) *pb.ResourceID {

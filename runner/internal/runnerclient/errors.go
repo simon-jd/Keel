@@ -5,11 +5,11 @@ import (
 	"errors"
 	"fmt"
 
-	"holdfast/runner/internal/domain"
-	"holdfast/runner/internal/sandbox"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"holdfast/runner/internal/domain"
+	"holdfast/runner/internal/sandbox"
 )
 
 var ErrUnavailable = errors.New("runner_unavailable")
@@ -18,6 +18,9 @@ var ErrUncertainStart = errors.New("runner_start_uncertain")
 func rpcError(err error) error {
 	if err == nil {
 		return nil
+	}
+	if _, ok := status.FromError(err); ok {
+		return err
 	}
 	code, reason, message := codes.Internal, "internal", "runner internal error"
 	for _, row := range []struct {

@@ -33,6 +33,7 @@ const (
 	ToolKind_TOOL_KIND_RUN_COMMAND ToolKind = 5
 	ToolKind_TOOL_KIND_GET_DIFF    ToolKind = 6
 	ToolKind_TOOL_KIND_VERIFY      ToolKind = 7
+	ToolKind_TOOL_KIND_HASH_FILES  ToolKind = 8
 )
 
 // Enum value maps for ToolKind.
@@ -46,6 +47,7 @@ var (
 		5: "TOOL_KIND_RUN_COMMAND",
 		6: "TOOL_KIND_GET_DIFF",
 		7: "TOOL_KIND_VERIFY",
+		8: "TOOL_KIND_HASH_FILES",
 	}
 	ToolKind_value = map[string]int32{
 		"TOOL_KIND_UNSPECIFIED": 0,
@@ -56,6 +58,7 @@ var (
 		"TOOL_KIND_RUN_COMMAND": 5,
 		"TOOL_KIND_GET_DIFF":    6,
 		"TOOL_KIND_VERIFY":      7,
+		"TOOL_KIND_HASH_FILES":  8,
 	}
 )
 
@@ -1045,6 +1048,106 @@ func (x *ReleaseResult) GetReleased() bool {
 	return false
 }
 
+// GetArtifactRequest carries the same workspace grant as the other RPCs.
+// ref is a published operation receipt or operation log.
+type GetArtifactRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Binding       *WorkspaceBinding      `protobuf:"bytes,1,opt,name=binding,proto3" json:"binding,omitempty"`
+	Ref           *ArtifactRef           `protobuf:"bytes,2,opt,name=ref,proto3" json:"ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetArtifactRequest) Reset() {
+	*x = GetArtifactRequest{}
+	mi := &file_proto_runner_v1_runner_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetArtifactRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetArtifactRequest) ProtoMessage() {}
+
+func (x *GetArtifactRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_runner_v1_runner_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetArtifactRequest.ProtoReflect.Descriptor instead.
+func (*GetArtifactRequest) Descriptor() ([]byte, []int) {
+	return file_proto_runner_v1_runner_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *GetArtifactRequest) GetBinding() *WorkspaceBinding {
+	if x != nil {
+		return x.Binding
+	}
+	return nil
+}
+
+func (x *GetArtifactRequest) GetRef() *ArtifactRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+// Chunk is one slice of the object named by ArtifactRef. Concatenating data
+// yields the object bytes.
+type Chunk struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Chunk) Reset() {
+	*x = Chunk{}
+	mi := &file_proto_runner_v1_runner_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Chunk) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Chunk) ProtoMessage() {}
+
+func (x *Chunk) ProtoReflect() protoreflect.Message {
+	mi := &file_proto_runner_v1_runner_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Chunk.ProtoReflect.Descriptor instead.
+func (*Chunk) Descriptor() ([]byte, []int) {
+	return file_proto_runner_v1_runner_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *Chunk) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
 var File_proto_runner_v1_runner_proto protoreflect.FileDescriptor
 
 const file_proto_runner_v1_runner_proto_rawDesc = "" +
@@ -1127,7 +1230,12 @@ const file_proto_runner_v1_runner_proto_rawDesc = "" +
 	"\bartifact\x18\x03 \x01(\v2\x1f.holdfast.runner.v1.ArtifactRefR\bartifact\"n\n" +
 	"\rReleaseResult\x12A\n" +
 	"\fworkspace_id\x18\x01 \x01(\v2\x1e.holdfast.runner.v1.ResourceIDR\vworkspaceId\x12\x1a\n" +
-	"\breleased\x18\x02 \x01(\bR\breleased*\xd7\x01\n" +
+	"\breleased\x18\x02 \x01(\bR\breleased\"\x87\x01\n" +
+	"\x12GetArtifactRequest\x12>\n" +
+	"\abinding\x18\x01 \x01(\v2$.holdfast.runner.v1.WorkspaceBindingR\abinding\x121\n" +
+	"\x03ref\x18\x02 \x01(\v2\x1f.holdfast.runner.v1.ArtifactRefR\x03ref\"\x1b\n" +
+	"\x05Chunk\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data*\xf1\x01\n" +
 	"\bToolKind\x12\x19\n" +
 	"\x15TOOL_KIND_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14TOOL_KIND_LIST_FILES\x10\x01\x12\x17\n" +
@@ -1136,7 +1244,8 @@ const file_proto_runner_v1_runner_proto_rawDesc = "" +
 	"\x15TOOL_KIND_APPLY_PATCH\x10\x04\x12\x19\n" +
 	"\x15TOOL_KIND_RUN_COMMAND\x10\x05\x12\x16\n" +
 	"\x12TOOL_KIND_GET_DIFF\x10\x06\x12\x14\n" +
-	"\x10TOOL_KIND_VERIFY\x10\a*\xeb\x01\n" +
+	"\x10TOOL_KIND_VERIFY\x10\a\x12\x18\n" +
+	"\x14TOOL_KIND_HASH_FILES\x10\b*\xeb\x01\n" +
 	"\x0fOperationStatus\x12 \n" +
 	"\x1cOPERATION_STATUS_UNSPECIFIED\x10\x00\x12\x1d\n" +
 	"\x19OPERATION_STATUS_PREPARED\x10\x01\x12\x1c\n" +
@@ -1144,7 +1253,7 @@ const file_proto_runner_v1_runner_proto_rawDesc = "" +
 	"\x1aOPERATION_STATUS_SUCCEEDED\x10\x03\x12\x1b\n" +
 	"\x17OPERATION_STATUS_FAILED\x10\x04\x12\x1e\n" +
 	"\x1aOPERATION_STATUS_CANCELLED\x10\x05\x12\x1c\n" +
-	"\x18OPERATION_STATUS_UNKNOWN\x10\x062\xec\x05\n" +
+	"\x18OPERATION_STATUS_UNKNOWN\x10\x062\xc0\x06\n" +
 	"\rRunnerService\x12^\n" +
 	"\x10PrepareWorkspace\x12+.holdfast.runner.v1.PrepareWorkspaceRequest\x1a\x1d.holdfast.runner.v1.Workspace\x12W\n" +
 	"\x0eAdoptWorkspace\x12$.holdfast.runner.v1.WorkspaceRequest\x1a\x1f.holdfast.runner.v1.StopReceipt\x12Z\n" +
@@ -1153,7 +1262,8 @@ const file_proto_runner_v1_runner_proto_rawDesc = "" +
 	"\x0fCancelOperation\x12+.holdfast.runner.v1.InspectOperationRequest\x1a\x1d.holdfast.runner.v1.Operation\x12V\n" +
 	"\rStopWorkspace\x12$.holdfast.runner.v1.WorkspaceRequest\x1a\x1f.holdfast.runner.v1.StopReceipt\x12R\n" +
 	"\fSealSnapshot\x12$.holdfast.runner.v1.WorkspaceRequest\x1a\x1c.holdfast.runner.v1.Snapshot\x12[\n" +
-	"\x10ReleaseWorkspace\x12$.holdfast.runner.v1.WorkspaceRequest\x1a!.holdfast.runner.v1.ReleaseResultB*Z(holdfast/runner/proto/runner/v1;runnerv1b\x06proto3"
+	"\x10ReleaseWorkspace\x12$.holdfast.runner.v1.WorkspaceRequest\x1a!.holdfast.runner.v1.ReleaseResult\x12R\n" +
+	"\vGetArtifact\x12&.holdfast.runner.v1.GetArtifactRequest\x1a\x19.holdfast.runner.v1.Chunk0\x01B*Z(holdfast/runner/proto/runner/v1;runnerv1b\x06proto3"
 
 var (
 	file_proto_runner_v1_runner_proto_rawDescOnce sync.Once
@@ -1168,7 +1278,7 @@ func file_proto_runner_v1_runner_proto_rawDescGZIP() []byte {
 }
 
 var file_proto_runner_v1_runner_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_proto_runner_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 12)
+var file_proto_runner_v1_runner_proto_msgTypes = make([]protoimpl.MessageInfo, 14)
 var file_proto_runner_v1_runner_proto_goTypes = []any{
 	(ToolKind)(0),                   // 0: holdfast.runner.v1.ToolKind
 	(OperationStatus)(0),            // 1: holdfast.runner.v1.OperationStatus
@@ -1184,7 +1294,9 @@ var file_proto_runner_v1_runner_proto_goTypes = []any{
 	(*StopReceipt)(nil),             // 11: holdfast.runner.v1.StopReceipt
 	(*Snapshot)(nil),                // 12: holdfast.runner.v1.Snapshot
 	(*ReleaseResult)(nil),           // 13: holdfast.runner.v1.ReleaseResult
-	(*timestamppb.Timestamp)(nil),   // 14: google.protobuf.Timestamp
+	(*GetArtifactRequest)(nil),      // 14: holdfast.runner.v1.GetArtifactRequest
+	(*Chunk)(nil),                   // 15: holdfast.runner.v1.Chunk
+	(*timestamppb.Timestamp)(nil),   // 16: google.protobuf.Timestamp
 }
 var file_proto_runner_v1_runner_proto_depIdxs = []int32{
 	2,  // 0: holdfast.runner.v1.WorkspaceBinding.tenant_id:type_name -> holdfast.runner.v1.ResourceID
@@ -1197,7 +1309,7 @@ var file_proto_runner_v1_runner_proto_depIdxs = []int32{
 	3,  // 7: holdfast.runner.v1.StartOperationRequest.binding:type_name -> holdfast.runner.v1.WorkspaceBinding
 	2,  // 8: holdfast.runner.v1.StartOperationRequest.operation_id:type_name -> holdfast.runner.v1.ResourceID
 	0,  // 9: holdfast.runner.v1.StartOperationRequest.tool_kind:type_name -> holdfast.runner.v1.ToolKind
-	14, // 10: holdfast.runner.v1.StartOperationRequest.deadline:type_name -> google.protobuf.Timestamp
+	16, // 10: holdfast.runner.v1.StartOperationRequest.deadline:type_name -> google.protobuf.Timestamp
 	2,  // 11: holdfast.runner.v1.Workspace.tenant_id:type_name -> holdfast.runner.v1.ResourceID
 	2,  // 12: holdfast.runner.v1.Workspace.run_id:type_name -> holdfast.runner.v1.ResourceID
 	2,  // 13: holdfast.runner.v1.Workspace.id:type_name -> holdfast.runner.v1.ResourceID
@@ -1212,27 +1324,31 @@ var file_proto_runner_v1_runner_proto_depIdxs = []int32{
 	8,  // 22: holdfast.runner.v1.Snapshot.workspace:type_name -> holdfast.runner.v1.Workspace
 	9,  // 23: holdfast.runner.v1.Snapshot.artifact:type_name -> holdfast.runner.v1.ArtifactRef
 	2,  // 24: holdfast.runner.v1.ReleaseResult.workspace_id:type_name -> holdfast.runner.v1.ResourceID
-	4,  // 25: holdfast.runner.v1.RunnerService.PrepareWorkspace:input_type -> holdfast.runner.v1.PrepareWorkspaceRequest
-	5,  // 26: holdfast.runner.v1.RunnerService.AdoptWorkspace:input_type -> holdfast.runner.v1.WorkspaceRequest
-	7,  // 27: holdfast.runner.v1.RunnerService.StartOperation:input_type -> holdfast.runner.v1.StartOperationRequest
-	6,  // 28: holdfast.runner.v1.RunnerService.InspectOperation:input_type -> holdfast.runner.v1.InspectOperationRequest
-	6,  // 29: holdfast.runner.v1.RunnerService.CancelOperation:input_type -> holdfast.runner.v1.InspectOperationRequest
-	5,  // 30: holdfast.runner.v1.RunnerService.StopWorkspace:input_type -> holdfast.runner.v1.WorkspaceRequest
-	5,  // 31: holdfast.runner.v1.RunnerService.SealSnapshot:input_type -> holdfast.runner.v1.WorkspaceRequest
-	5,  // 32: holdfast.runner.v1.RunnerService.ReleaseWorkspace:input_type -> holdfast.runner.v1.WorkspaceRequest
-	8,  // 33: holdfast.runner.v1.RunnerService.PrepareWorkspace:output_type -> holdfast.runner.v1.Workspace
-	11, // 34: holdfast.runner.v1.RunnerService.AdoptWorkspace:output_type -> holdfast.runner.v1.StopReceipt
-	10, // 35: holdfast.runner.v1.RunnerService.StartOperation:output_type -> holdfast.runner.v1.Operation
-	10, // 36: holdfast.runner.v1.RunnerService.InspectOperation:output_type -> holdfast.runner.v1.Operation
-	10, // 37: holdfast.runner.v1.RunnerService.CancelOperation:output_type -> holdfast.runner.v1.Operation
-	11, // 38: holdfast.runner.v1.RunnerService.StopWorkspace:output_type -> holdfast.runner.v1.StopReceipt
-	12, // 39: holdfast.runner.v1.RunnerService.SealSnapshot:output_type -> holdfast.runner.v1.Snapshot
-	13, // 40: holdfast.runner.v1.RunnerService.ReleaseWorkspace:output_type -> holdfast.runner.v1.ReleaseResult
-	33, // [33:41] is the sub-list for method output_type
-	25, // [25:33] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	3,  // 25: holdfast.runner.v1.GetArtifactRequest.binding:type_name -> holdfast.runner.v1.WorkspaceBinding
+	9,  // 26: holdfast.runner.v1.GetArtifactRequest.ref:type_name -> holdfast.runner.v1.ArtifactRef
+	4,  // 27: holdfast.runner.v1.RunnerService.PrepareWorkspace:input_type -> holdfast.runner.v1.PrepareWorkspaceRequest
+	5,  // 28: holdfast.runner.v1.RunnerService.AdoptWorkspace:input_type -> holdfast.runner.v1.WorkspaceRequest
+	7,  // 29: holdfast.runner.v1.RunnerService.StartOperation:input_type -> holdfast.runner.v1.StartOperationRequest
+	6,  // 30: holdfast.runner.v1.RunnerService.InspectOperation:input_type -> holdfast.runner.v1.InspectOperationRequest
+	6,  // 31: holdfast.runner.v1.RunnerService.CancelOperation:input_type -> holdfast.runner.v1.InspectOperationRequest
+	5,  // 32: holdfast.runner.v1.RunnerService.StopWorkspace:input_type -> holdfast.runner.v1.WorkspaceRequest
+	5,  // 33: holdfast.runner.v1.RunnerService.SealSnapshot:input_type -> holdfast.runner.v1.WorkspaceRequest
+	5,  // 34: holdfast.runner.v1.RunnerService.ReleaseWorkspace:input_type -> holdfast.runner.v1.WorkspaceRequest
+	14, // 35: holdfast.runner.v1.RunnerService.GetArtifact:input_type -> holdfast.runner.v1.GetArtifactRequest
+	8,  // 36: holdfast.runner.v1.RunnerService.PrepareWorkspace:output_type -> holdfast.runner.v1.Workspace
+	11, // 37: holdfast.runner.v1.RunnerService.AdoptWorkspace:output_type -> holdfast.runner.v1.StopReceipt
+	10, // 38: holdfast.runner.v1.RunnerService.StartOperation:output_type -> holdfast.runner.v1.Operation
+	10, // 39: holdfast.runner.v1.RunnerService.InspectOperation:output_type -> holdfast.runner.v1.Operation
+	10, // 40: holdfast.runner.v1.RunnerService.CancelOperation:output_type -> holdfast.runner.v1.Operation
+	11, // 41: holdfast.runner.v1.RunnerService.StopWorkspace:output_type -> holdfast.runner.v1.StopReceipt
+	12, // 42: holdfast.runner.v1.RunnerService.SealSnapshot:output_type -> holdfast.runner.v1.Snapshot
+	13, // 43: holdfast.runner.v1.RunnerService.ReleaseWorkspace:output_type -> holdfast.runner.v1.ReleaseResult
+	15, // 44: holdfast.runner.v1.RunnerService.GetArtifact:output_type -> holdfast.runner.v1.Chunk
+	36, // [36:45] is the sub-list for method output_type
+	27, // [27:36] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_proto_runner_v1_runner_proto_init() }
@@ -1246,7 +1362,7 @@ func file_proto_runner_v1_runner_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_proto_runner_v1_runner_proto_rawDesc), len(file_proto_runner_v1_runner_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   12,
+			NumMessages:   14,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

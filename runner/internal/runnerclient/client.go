@@ -2,20 +2,24 @@ package runnerclient
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"hash"
+	"io"
 	"net"
 	"path/filepath"
 	"time"
 
-	"holdfast/runner/internal/domain"
-	"holdfast/runner/internal/runner"
-	"holdfast/runner/internal/telemetry"
-	pb "holdfast/runner/proto/runner/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"holdfast/runner/internal/domain"
+	"holdfast/runner/internal/runner"
+	"holdfast/runner/internal/telemetry"
+	pb "holdfast/runner/proto/runner/v1"
 )
 
 type ClientConfig struct {
@@ -168,6 +172,70 @@ func (c *Client) SealSnapshot(ctx context.Context, r runner.WorkspaceRequest) (r
 	w, err := fromWorkspace(v.Workspace)
 	return runner.Snapshot{Workspace: w, Hash: v.Sha256, Artifact: fromArtifact(v.Artifact)}, err
 }
+func (c *Client) GetArtifact(ctx context.Context, r runner.ArtifactRequest) (io.ReadCloser, error) {
+	if r.Ref.Size < 0 || r.Ref.Size > 64<<20 {
+		return nil, domain.ErrInvalid
+	}
+	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	stream, err := c.rpc.GetArtifact(ctx, &pb.GetArtifactRequest{Binding: binding(r.WorkspaceRequest), Ref: artifactRef(r.Ref)})
+	if err != nil {
+		cancel()
+		return nil, fromRPC(err)
+	}
+	return &artifactReader{stream: stream, cancel: cancel, hash: sha256.New(), limit: r.Ref.Size, expect: r.Ref.SHA256}, nil
+}
+
+type artifactReader struct {
+	stream grpc.ServerStreamingClient[pb.Chunk]
+	cancel context.CancelFunc
+	buf    []byte
+	hash   hash.Hash
+	got    int64
+	limit  int64
+	expect string
+	err    error
+}
+
+func (r *artifactReader) Read(p []byte) (int, error) {
+	if r.err != nil {
+		return 0, r.err
+	}
+	for len(r.buf) == 0 {
+		chunk, err := r.stream.Recv()
+		if err == io.EOF {
+			if r.got != r.limit || hex.EncodeToString(r.hash.Sum(nil)) != r.expect {
+				r.err = fmt.Errorf("%w: artifact stream does not match the granted ref", domain.ErrConflict)
+				return 0, r.err
+			}
+			r.err = io.EOF
+			return 0, io.EOF
+		}
+		if err != nil {
+			r.err = fromRPC(err)
+			return 0, r.err
+		}
+		data := chunk.GetData()
+		if len(data) == 0 {
+			continue
+		}
+		if r.got+int64(len(data)) > r.limit {
+			r.err = fmt.Errorf("%w: artifact stream exceeds the granted ref", domain.ErrConflict)
+			return 0, r.err
+		}
+		_, _ = r.hash.Write(data)
+		r.got += int64(len(data))
+		r.buf = append([]byte(nil), data...)
+	}
+	n := copy(p, r.buf)
+	r.buf = r.buf[n:]
+	return n, nil
+}
+
+func (r *artifactReader) Close() error {
+	r.cancel()
+	return nil
+}
+
 func (c *Client) ReleaseWorkspace(ctx context.Context, r runner.WorkspaceRequest) (runner.ReleaseResult, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()

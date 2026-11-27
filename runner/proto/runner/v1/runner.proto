@@ -36,6 +36,7 @@ enum ToolKind {
   TOOL_KIND_RUN_COMMAND = 5;
   TOOL_KIND_GET_DIFF = 6;
   TOOL_KIND_VERIFY = 7;
+  TOOL_KIND_HASH_FILES = 8;
 }
 
 message StartOperationRequest {
@@ -115,6 +116,19 @@ message ReleaseResult {
   bool released = 2;
 }
 
+// GetArtifactRequest carries the same workspace grant as the other RPCs.
+// ref is a published operation receipt or operation log.
+message GetArtifactRequest {
+  WorkspaceBinding binding = 1;
+  ArtifactRef ref = 2;
+}
+
+// Chunk is one slice of the object named by ArtifactRef. Concatenating data
+// yields the object bytes.
+message Chunk {
+  bytes data = 1;
+}
+
 service RunnerService {
   rpc PrepareWorkspace(PrepareWorkspaceRequest) returns (Workspace);
   rpc AdoptWorkspace(WorkspaceRequest) returns (StopReceipt);
@@ -124,4 +138,6 @@ service RunnerService {
   rpc StopWorkspace(WorkspaceRequest) returns (StopReceipt);
   rpc SealSnapshot(WorkspaceRequest) returns (Snapshot);
   rpc ReleaseWorkspace(WorkspaceRequest) returns (ReleaseResult);
+  // GetArtifact streams a published receipt or log. The grant must include inspect.
+  rpc GetArtifact(GetArtifactRequest) returns (stream Chunk);
 }

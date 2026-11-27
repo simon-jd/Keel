@@ -11,12 +11,12 @@ import (
 	"path/filepath"
 	"time"
 
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials"
 	"holdfast/runner/internal/domain"
 	"holdfast/runner/internal/runner"
 	"holdfast/runner/internal/telemetry"
 	pb "holdfast/runner/proto/runner/v1"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 )
 
 type TLSFiles struct {
@@ -42,6 +42,13 @@ type Server struct {
 	listener net.Listener
 	done     chan error
 }
+
+type boundStream struct {
+	grpc.ServerStream
+	ctx context.Context
+}
+
+func (s boundStream) Context() context.Context { return s.ctx }
 
 func (s *Server) Address() string { return s.listener.Addr().String() }
 func (s *Server) Wait() error     { return <-s.done }
@@ -79,6 +86,13 @@ func Serve(config ServerConfig, service runner.Service) (*Server, error) {
 	if config.MaxOperationTime < time.Second || config.MaxOperationTime > time.Hour {
 		return nil, domain.ErrInvalid
 	}
+	chunkBytes := 64 << 10
+	if config.MaxMessageBytes <= chunkBytes+32 {
+		chunkBytes = config.MaxMessageBytes - 32
+	}
+	if chunkBytes < 1 {
+		return nil, domain.ErrInvalid
+	}
 	options := []grpc.ServerOption{grpc.MaxRecvMsgSize(config.MaxMessageBytes), grpc.MaxSendMsgSize(config.MaxMessageBytes), grpc.MaxConcurrentStreams(64), grpc.UnaryInterceptor(func(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
 		ctx, cancel := context.WithTimeout(ctx, config.MaxRPCTime)
 		defer cancel()
@@ -90,6 +104,18 @@ func Serve(config ServerConfig, service runner.Service) (*Server, error) {
 			outcome = telemetry.Success
 		}
 		return result, rpcError(err)
+	}), grpc.StreamInterceptor(func(srv any, ss grpc.ServerStream, info *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+		ctx, cancel := context.WithTimeout(ss.Context(), config.MaxRPCTime)
+		defer cancel()
+		ctx, end := traceServerContext(ctx, config.Telemetry, info.FullMethod)
+		outcome := telemetry.Unknown
+		defer func() { end(outcome) }()
+		err := handler(srv, boundStream{ServerStream: ss, ctx: ctx})
+		if err == nil {
+			outcome = telemetry.Success
+			return nil
+		}
+		return rpcError(err)
 	})}
 	var listener net.Listener
 	var err error
@@ -135,7 +161,7 @@ func Serve(config ServerConfig, service runner.Service) (*Server, error) {
 		}
 	}
 	server := grpc.NewServer(options...)
-	pb.RegisterRunnerServiceServer(server, &rpcServer{service: service, fault: config.OperatorFault, maxOperationTime: config.MaxOperationTime})
+	pb.RegisterRunnerServiceServer(server, &rpcServer{service: service, fault: config.OperatorFault, maxOperationTime: config.MaxOperationTime, chunkBytes: chunkBytes})
 	s := &Server{server: server, listener: listener, done: make(chan error, 1)}
 	go func() { s.done <- server.Serve(listener); close(s.done) }()
 	return s, nil
