@@ -373,9 +373,13 @@ func (e *Engine) applyPatch(ctx context.Context, o Operation, before tree) (json
 	return json.Marshal(map[string]any{"changed_files": len(args.Files)})
 }
 
+// hashFile is one hash_files result entry. A safe path with no regular file
+// in the workspace snapshot is reported as missing (empty sha256) instead of
+// failing the batch, so an evidence refresh can mark exactly that anchor stale.
 type hashFile struct {
-	Path   string `json:"path"`
-	SHA256 string `json:"sha256"`
+	Path    string `json:"path"`
+	SHA256  string `json:"sha256"`
+	Missing bool   `json:"missing,omitempty"`
 }
 
 func (e *Engine) hashFiles(before tree, raw []byte) (json.RawMessage, error) {
@@ -396,7 +400,8 @@ func (e *Engine) hashFiles(before tree, raw []byte) (json.RawMessage, error) {
 		}
 		record, ok := before[name]
 		if !ok {
-			return nil, fmt.Errorf("%w: no such file", domain.ErrNotFound)
+			files = append(files, hashFile{Path: name, Missing: true})
+			continue
 		}
 		files = append(files, hashFile{Path: name, SHA256: record.SHA256})
 	}

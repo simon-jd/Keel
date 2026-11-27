@@ -109,3 +109,37 @@ func TestHashFilesRejectsPathsOutsideWorkspace(t *testing.T) {
 		t.Fatalf("rejected hash_files changed the workspace: %q %v", after, err)
 	}
 }
+
+func TestHashFilesReportsMissingFilesWithoutFailingTheBatch(t *testing.T) {
+	e, _, r := fixture(t, nil, nil)
+	if _, err := e.StartOperation(context.Background(), request(r, "hash-missing", "hash_files", map[string]any{"paths": []string{"main.py", "deleted.py", "pkg/gone.py"}}, 1)); err != nil {
+		t.Fatalf("hash_files start: %v", err)
+	}
+	op := waitOperation(t, e, r, "hash-missing", true)
+	if op.Status != Succeeded || op.AfterRevision != 1 {
+		t.Fatalf("a missing file failed the batch: %+v", op)
+	}
+	var hashed struct {
+		Files []struct {
+			Path    string `json:"path"`
+			SHA256  string `json:"sha256"`
+			Missing bool   `json:"missing"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(op.Result, &hashed); err != nil {
+		t.Fatal(err)
+	}
+	disk, err := os.ReadFile(filepath.Join(e.workspacePath(r.WorkspaceID), "main.py"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hashed.Files) != 3 || hashed.Files[0].Path != "main.py" || hashed.Files[0].Missing || hashed.Files[0].SHA256 != hashBytes(disk) {
+		t.Fatalf("present file was not hashed: %s", op.Result)
+	}
+	for i, name := range []string{"deleted.py", "pkg/gone.py"} {
+		got := hashed.Files[i+1]
+		if got.Path != name || !got.Missing || got.SHA256 != "" {
+			t.Fatalf("missing file %q was not reported as missing: %s", name, op.Result)
+		}
+	}
+}
