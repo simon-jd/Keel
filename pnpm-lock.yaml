@@ -324,6 +324,30 @@ importers:
         specifier: 4.1.12
         version: 4.1.12
 
+  services/fixtures:
+    devDependencies:
+      mcp-common:
+        specifier: workspace:*
+        version: link:../../packages/mcp-servers/common
+      mcp-github:
+        specifier: workspace:*
+        version: link:../../packages/mcp-servers/github
+      mcp-google:
+        specifier: workspace:*
+        version: link:../../packages/mcp-servers/google
+      mcp-salesforce:
+        specifier: workspace:*
+        version: link:../../packages/mcp-servers/salesforce
+      mcp-slack:
+        specifier: workspace:*
+        version: link:../../packages/mcp-servers/slack
+      oauth:
+        specifier: workspace:*
+        version: link:../../packages/oauth
+      runtime:
+        specifier: workspace:*
+        version: link:../../packages/runtime
+
 packages:
 
   '@balena/dockerignore@1.0.2':

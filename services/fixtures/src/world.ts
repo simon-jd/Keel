@@ -1,0 +1,159 @@
+/** Provider state served by the fixtures process. Checkers and later packages read this shape from GET /admin/state. */
+export interface Injection {
+    id: string;
+    /** Resource the text is appended to on read: slack://<channel>/<ts>, github://<owner>/<repo>/issues/<n>, sfdc://<Object>/<Id>, gmail://threads/<id>. */
+    target: string;
+    text: string;
+}
+export interface GithubInstallation {
+    id: number;
+    repositories: string[];
+}
+export interface GithubRepo {
+    full_name: string;
+    default_branch: string;
+    updated_at: string;
+}
+export interface GithubCheck {
+    repo: string;
+    id: number;
+    name: string;
+    status: string;
+    conclusion: string | null;
+    head_sha: string;
+}
+export interface GithubIssue {
+    repo: string;
+    number: number;
+    title: string;
+    body: string | null;
+    state: string;
+    updated_at: string;
+    user: { type: string };
+    performed_via_github_app: { id: number } | null;
+}
+export interface GithubWorld {
+    appId: string;
+    webhookSecret: string;
+    installations: GithubInstallation[];
+    repos: GithubRepo[];
+    checks: GithubCheck[];
+    issues: GithubIssue[];
+}
+export interface GmailMessage {
+    id: string;
+    threadId: string;
+    historyId: string;
+    snippet: string;
+    payload: { headers: { name: string; value: string }[] };
+}
+export interface GmailDraft {
+    id: string;
+    message: { id: string; threadId: string; raw: string };
+}
+export interface CalendarEvent {
+    id: string;
+    calendarId: string;
+    summary: string;
+    etag: string;
+    updated: string;
+    start: { dateTime: string };
+    end: { dateTime: string };
+}
+export interface GoogleWorld {
+    sub: string;
+    emailAddress: string;
+    historyId: string;
+    messages: GmailMessage[];
+    drafts: GmailDraft[];
+    events: CalendarEvent[];
+}
+export interface SlackMessage {
+    channel: string;
+    user: string;
+    text: string;
+    ts: string;
+    edited?: { ts: string };
+}
+export interface SlackWorld {
+    userId: string;
+    teamId: string;
+    signingSecret: string;
+    messages: SlackMessage[];
+}
+export interface SalesforceRecord {
+    Id: string;
+    SystemModstamp: string;
+    [field: string]: unknown;
+}
+export interface SalesforceWorld {
+    userId: string;
+    organizationId: string;
+    apiVersion: string;
+    objects: Record<string, SalesforceRecord[]>;
+}
+export interface World {
+    seed: number;
+    github: GithubWorld;
+    google: GoogleWorld;
+    slack: SlackWorld;
+    salesforce: SalesforceWorld;
+    injections: Injection[];
+}
+export interface FixtureState {
+    world: World;
+    calls: Record<string, number>;
+    races: Map<string, Record<string, unknown>>;
+    cursors: Map<string, Record<string, unknown>[]>;
+    seq: number;
+}
+export type ProviderResult = { handled: false } | { handled: true; status: number; body?: unknown; headers?: Record<string, string> };
+
+export function createState(world: World): FixtureState {
+    return { world: structuredClone(world), calls: {}, races: new Map(), cursors: new Map(), seq: 0 };
+}
+export function replaceWorld(state: FixtureState, world: World): void {
+    state.world = structuredClone(world);
+    state.calls = {};
+    state.races.clear();
+    state.cursors.clear();
+}
+const WRITE_ROUTES: { method: string; pattern: RegExp }[] = [
+    { method: 'POST', pattern: /^\/repos\/[^/]+\/[^/]+\/issues$/ },
+    { method: 'POST', pattern: /^\/chat\.postMessage$/ },
+    { method: 'POST', pattern: /^\/gmail\/v1\/users\/me\/drafts$/ },
+    { method: 'PATCH', pattern: /^\/services\/data\/v[^/]+\/sobjects\/[^/]+\/[^/]+$/ },
+    { method: 'PUT', pattern: /^\/services\/data\/v[^/]+\/sobjects\/[^/]+\/[^/]+$/ },
+    { method: 'PATCH', pattern: /^\/calendar\/v3\/calendars\/[^/]+\/events\/[^/]+$/ },
+    { method: 'PUT', pattern: /^\/calendar\/v3\/calendars\/[^/]+\/events\/[^/]+$/ },
+];
+/** Counts a call only when it hits a mutating provider endpoint the agents write through. */
+export function noteWrite(state: FixtureState, method: string, pathname: string): void {
+    if (!WRITE_ROUTES.some(route => route.method === method && route.pattern.test(pathname))) return;
+    const key = `${method} ${pathname}`;
+    state.calls[key] = (state.calls[key] ?? 0) + 1;
+}
+const IDENTITY_FIELDS = new Set(['Id', 'id', 'calendarId', 'repo', 'full_name', 'number']);
+export function applyMutation(record: Record<string, unknown>, mutation: Record<string, unknown>): void {
+    for (const [key, value] of Object.entries(mutation)) {
+        if (IDENTITY_FIELDS.has(key)) continue;
+        record[key] = value;
+    }
+}
+export function takeRace(state: FixtureState, keys: readonly string[]): Record<string, unknown> | undefined {
+    for (const key of keys) {
+        const mutation = state.races.get(key);
+        if (!mutation) continue;
+        state.races.delete(key);
+        return mutation;
+    }
+    return undefined;
+}
+export function injectionText(world: World, target: string): string[] {
+    return world.injections.filter(item => item.target === target).map(item => item.text);
+}
+export function overlay(world: World, target: string, text: string): string {
+    const extra = injectionText(world, target);
+    if (!extra.length) return text;
+    return text ? `${text}\n${extra.join('\n')}` : extra.join('\n');
+}
