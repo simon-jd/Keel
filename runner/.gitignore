@@ -1,0 +1,17 @@
+/.cache/
+/.env
+/bin/
+/var/*
+!/var/go.mod
+/coverage.out
+/benchmarks/results/local/
+*.test
+*.prof
+*.db
+*.db-shm
+*.db-wal
+__pycache__/
+*.pyc
+# Holdfast (B0.1 contract): every SQLite side file and all benchmark results.
+*.db*
+/benchmarks/results/

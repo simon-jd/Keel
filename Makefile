@@ -1,4 +1,4 @@
-.PHONY: test check typecheck test-ts test-resources test-bench test-pii measure-pii-overhead tools-check azure-down azure-down-preview resource-check bfcl-prepare bfcl-run matrix-prepare matrix-run gate security-prepare security-run security-full-prepare security-full-run rag-beir rag-beir-gpu judge-run judge-summary faithfulness-prepare faithfulness-prepare-runs faithfulness-samples faithfulness-answer faithfulness-judge faithfulness-summary
+.PHONY: test check typecheck test-ts test-resources test-bench test-pii test-runner-py measure-pii-overhead tools-check azure-down azure-down-preview resource-check bfcl-prepare bfcl-run matrix-prepare matrix-run gate security-prepare security-run security-full-prepare security-full-run rag-beir rag-beir-gpu judge-run judge-summary faithfulness-prepare faithfulness-prepare-runs faithfulness-samples faithfulness-answer faithfulness-judge faithfulness-summary
 
 # Offline test entry point. Uses only project toolchains under .tools/ (pnpm, bench-venv)
 # and the workspace node_modules. Docker is needed for testcontainers (Postgres, OTel
@@ -23,7 +23,7 @@ export PYTHONDONTWRITEBYTECODE := 1
 # A stray host value would silently redirect the tracing PII stage.
 unexport HOLDFAST_PII_ENDPOINT
 
-test: tools-check test-resources test-bench test-pii test-ts
+test: tools-check test-resources test-bench test-pii test-runner-py test-ts
 	@echo "make test: all offline suites passed"
 
 tools-check:
@@ -44,6 +44,13 @@ test-bench:
 
 test-pii:
 	cd $(ROOT) && $(WITH_PII) $(BENCH_PY) -m unittest services.pii.tests.test_app
+
+# Python tests imported with the runner (B0.1). They use the system interpreter because the
+# deployed pool helper runs as `sudo /usr/bin/python3 -I .../mount.py`. The Go tests under
+# runner/ are run by `cd runner && make test`.
+test-runner-py:
+	cd $(ROOT)/runner && /usr/bin/python3 -B -m unittest discover -s scripts/workspace-volumes -p 'test_*.py'
+	cd $(ROOT)/runner && /usr/bin/python3 -B -m unittest discover -s cmd/holdfast-runner -p 'test_*.py'
 
 measure-pii-overhead:
 	cd $(ROOT) && HOLDFAST_MEASURE_PII_OVERHEAD=1 $(WITH_PII) $(PNPM) --filter tracing exec vitest run test/pii-overhead.test.ts
