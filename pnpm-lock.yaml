@@ -36,6 +36,8 @@ importers:
 
   packages/evals: {}
 
+  packages/executor: {}
+
   packages/guard: {}
 
   packages/mcp-servers/common:
