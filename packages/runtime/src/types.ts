@@ -17,7 +17,7 @@ export type SecurityPolicy = {
   evaluate(request: GuardRequest, state: SecurityState): 'allow' | 'deny' | 'needs_approval';
 };
 export type Deps = { store: PostgresStore; model: ModelClient; tools: Tool[]; budget?: Partial<Budget>; signal?: AbortSignal; approvals?: readonly Approval[]; guard?: (request: GuardRequest) => Promise<'allow' | 'deny' | 'needs_approval'>; policyVersion?: string; security?: SecurityPolicy };
-export type PendingCall = { id: string; name: string; args: unknown; seq: number };
+export type PendingCall = { id: string; name: string; args: unknown; seq: number; hooked?: 'reserved' | 'ask' };
 export type Checkpoint = {
   security?: SecurityState;
   version: 1; fingerprint: string; limits: Budget; used: Budget; messages: Message[];

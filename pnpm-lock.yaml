@@ -237,6 +237,9 @@ importers:
 
   packages/runtime:
     dependencies:
+      '@opentelemetry/api':
+        specifier: 1.9.0
+        version: 1.9.0
       db:
         specifier: workspace:*
         version: link:../db

@@ -1,0 +1,628 @@
+import { trace } from '@opentelemetry/api';
+import { withSpan } from 'tracing/span';
+import { z } from 'zod';
+import type { ChatChunk, Message, ToolCall, ToolDef } from 'models/types';
+import type { ProvenanceState } from '../../guard/src/provenance.js';
+import { actionKey, canonical, hash } from './actions.js';
+import { available, limits } from './budget.js';
+import type { Executor } from './executorTypes.js';
+import { HOOK_EVENTS, runHooks, type Hook, type HookDecision, type HookEvent, type HookTrailEntry } from './hooks.js';
+import { internalToolsFor, runInternalTool } from './internalTools.js';
+import { DEFAULT_SAMPLING, loadProfile, profileIdentity, samplingSchema, type Profile, type Sampling } from './profiles.js';
+import { buildModelRequest } from './systemPrompt.js';
+import type { BudgetRow, EventInput, HarnessRunInfo, PostgresStore, RunSession } from './store.js';
+import { authorizeCall, requiresApproval, type Tool } from './tools.js';
+import type { Approval, Checkpoint, Deps, ErrorCode, RunResult, Task } from './types.js';
+import { runCost } from './cost.js';
+
+export type { Profile } from './profiles.js';
+export { loadProfile };
+export type ProvenanceIndex = ProvenanceState;
+export interface SessionState {
+  checkpoint: Checkpoint;
+  plan: string[];
+  progress: string;
+  activeTools: string[];
+  provenanceIndex: ProvenanceIndex;
+  compactionId?: string;
+}
+export interface HarnessExtension {
+  name: string;
+  internalTools?(s: SessionState): Tool[];
+  hooks?: Hook[];
+  systemPromptSection?(s: SessionState): string;
+  prepareContext?(s: SessionState): Promise<SessionState>;
+}
+export interface HarnessConfig {
+  profile: Profile;
+  store: PostgresStore;
+  model: import('models/types').ModelClient;
+  tools: Tool[];
+  extensions?: HarnessExtension[];
+  executor?: Executor;
+  sampling?: Sampling;
+}
+export type StepRequest = {
+  model?: 'local'; messages: Message[]; tools?: ToolDef[]; seed?: number; temperature?: number; maxTokens?: number;
+  run_id?: string; call_id?: string; sessionId?: string; profile?: string;
+};
+export type StepResponse = {
+  action: { role: 'assistant'; content: string; toolCalls: ToolCall[] };
+  invalidToolCalls: NonNullable<ChatChunk['invalidToolCalls']>;
+  accounting: ChatChunk['accounting'] | null; usage: ChatChunk['usage'] | null;
+  run_id: string; call_id: string; latency_ms: number; prompt_hash: string; sessionId?: string; decisions?: HookTrailEntry[];
+};
+export interface Harness {
+  run(runId: string, task: Task): Promise<RunResult>;
+  step(sessionId: string, req: StepRequest): Promise<StepResponse>;
+  resume(runId: string): Promise<RunResult>;
+}
+export type HarnessCheckpoint = Checkpoint & {
+  task: Task;
+  stableSystem?: string;
+  session: { plan: string[]; progress: string; activeTools: string[]; provenanceIndex: ProvenanceIndex; compactionId?: string };
+};
+const executors = new WeakMap<Harness, Executor | undefined>();
+
+const taskSchema = z.object({ tenantId: z.string().min(1).max(256), input: z.string().min(1).max(1_000_000), model: z.string().min(1).max(256), capabilities: z.array(z.string().min(1)).max(256) }).strict();
+const callSchema = z.object({ id: z.string().min(1), name: z.string().min(1), args: z.unknown() });
+const chunkSchema = z.object({ text: z.string().optional(), toolCalls: z.array(callSchema).optional(), invalidToolCalls: z.array(z.object({ id: z.string().min(1), name: z.string().min(1), error: z.enum(['malformed_json', 'unknown_tool']) })).optional() }).passthrough();
+const nonnegative = z.number().finite().nonnegative();
+const usageSchema = z.object({ input: nonnegative.int(), output: nonnegative.int() });
+const accountingSchema = z.object({
+  run_id: z.string().optional(), call_id: z.string().optional(), model: z.string(), provider: z.enum(['openai', 'anthropic', 'openaiCompatible']),
+  status: z.enum(['success', 'failed', 'aborted']), usage: usageSchema.optional(), costUsd: nonnegative, costStatus: z.enum(['known', 'unknown']),
+  attempts: z.array(z.object({ attempt: nonnegative.int(), outcome: z.enum(['success', 'failed', 'aborted']), costStatus: z.enum(['known', 'unknown']), usage: usageSchema.optional(), costUsd: nonnegative.optional() })),
+});
+function delivery(raw: unknown): Pick<ChatChunk, 'accounting' | 'observerStatus'> {
+  if (typeof raw !== 'object' || raw === null) return {};
+  const value = raw as Record<string, unknown>;
+  const parsed = accountingSchema.safeParse(value.accounting);
+  return { ...(parsed.success ? { accounting: parsed.data as NonNullable<ChatChunk['accounting']> } : {}),
+    ...(value.observerStatus === 'failed' || value.observerStatus === 'delivered' ? { observerStatus: value.observerStatus } : {}) };
+}
+const failure = (errorCode: ErrorCode): RunResult => ({ status: 'FAILED', errorCode, budget: { modelCalls: 0, toolCalls: 0 } });
+const LEGACY_PROFILE: Profile = {
+  name: 'legacy', hooks: [], context: 'none', offload: false, subagents: false, skills: false,
+  toolLoading: 'eager', systemPrompt: false, promptLayout: 'stable_prefix', budget: { modelCalls: 8, toolCalls: 16 },
+};
+const EMPTY_PROVENANCE = (): ProvenanceIndex => ({ freeText: [], freeIds: [], structured: [], structuredIds: [] });
+type Step = { seq: number; kind: string; payload: unknown; status: string };
+type ActionSnap = { status: string; resultJson: unknown };
+type Gate = { stop: true } | { stop: false; decision: HookDecision };
+type Outcome = { decision: HookDecision; trail: HookTrailEntry[] };
+
+class EventWriter {
+  private buffer: EventInput[] = [];
+  constructor(private readonly session: RunSession, private readonly enabled: boolean, private readonly budget: () => BudgetRow) {}
+  record(events: readonly EventInput[]): void { if (this.enabled) this.buffer.push(...events); }
+  private packed(): { events: EventInput[]; budget: BudgetRow } | undefined {
+    if (!this.enabled) return undefined;
+    return { events: this.buffer, budget: this.budget() };
+  }
+  private commitBuffer(): void { if (this.enabled) this.buffer = []; }
+  async save(checkpoint: Checkpoint, status = 'RUNNING', step?: Step): Promise<void> {
+    const extras = this.packed();
+    await this.session.save(checkpoint, status, step, extras);
+    this.commitBuffer();
+  }
+  async reserve(checkpoint: Checkpoint, key: string, tool: string, argsHash: string, step: Step): Promise<void> {
+    const extras = this.packed();
+    await this.session.reserveAction(checkpoint, key, tool, argsHash, step, extras);
+    this.commitBuffer();
+  }
+  async create(tenantId: string, checkpoint: Checkpoint, info: HarnessRunInfo, status: string): Promise<void> {
+    const extras = this.packed();
+    await this.session.createHarnessRun(tenantId, checkpoint, info, status, { events: extras?.events ?? [], budget: extras?.budget ?? this.budget() });
+    this.commitBuffer();
+  }
+  async markAction(key: string, status: 'UNKNOWN' | 'SUCCEEDED' | 'FAILED', result?: unknown): Promise<void> {
+    if (this.enabled && this.buffer.length) throw new Error('UNFLUSHED_EVENTS');
+    if (result === undefined) await this.session.markAction(key, status);
+    else await this.session.markAction(key, status, result);
+  }
+}
+
+function hookEvents(event: HookEvent, seq: number, outcome: Outcome): EventInput[] {
+  return outcome.trail.map(entry => {
+    const reason = entry.decision.kind === 'deny' || entry.decision.kind === 'ask' ? entry.decision.reason.slice(0, 200) : undefined;
+    return { type: 'hook', payload: { hook: entry.hook, event, decision: entry.decision.kind, ...(reason !== undefined ? { reason } : {}), ms: entry.ms, seq, ...(entry.error ? { error: entry.error } : {}) } };
+  });
+}
+function denyPatch(outcome: Outcome): Outcome {
+  const trail = outcome.trail.map((entry, index) => index === outcome.trail.length - 1 ? { ...entry, decision: { kind: 'deny' as const, reason: 'bad_patch' } } : entry);
+  return { decision: { kind: 'deny', reason: 'bad_patch' }, trail };
+}
+function strings(value: unknown): value is string[] { return Array.isArray(value) && value.every(item => typeof item === 'string'); }
+function takeContext(value: SessionState): HarnessCheckpoint['session'] | undefined {
+  if (!strings(value.plan) || typeof value.progress !== 'string' || !strings(value.activeTools) || !value.provenanceIndex) return;
+  const source = value.provenanceIndex;
+  if (!strings(source.freeText) || !strings(source.freeIds) || !strings(source.structured) || !strings(source.structuredIds)) return;
+  if (value.compactionId !== undefined && typeof value.compactionId !== 'string') return;
+  const provenanceIndex = { freeText: [...source.freeText], freeIds: [...source.freeIds], structured: [...source.structured], structuredIds: [...source.structuredIds] };
+  const base = { plan: [...value.plan], progress: value.progress, activeTools: [...value.activeTools], provenanceIndex };
+  return value.compactionId === undefined ? base : { ...base, compactionId: value.compactionId };
+}
+function validateHooks(extensions: readonly HarnessExtension[], profile: Profile): boolean {
+  if (new Set(extensions.map(extension => extension.name)).size !== extensions.length) return false;
+  const known = new Set(HOOK_EVENTS);
+  const hooks: Hook[] = [];
+  for (const extension of extensions) {
+    for (const hook of extension.hooks ?? []) {
+      if (typeof hook?.name !== 'string' || hook.name === '' || typeof hook.run !== 'function') return false;
+      if (!Array.isArray(hook.events) || hook.events.length === 0 || new Set(hook.events).size !== hook.events.length || hook.events.some(event => !known.has(event))) return false;
+      if (hook.timeoutMs !== undefined && !(Number.isSafeInteger(hook.timeoutMs) && hook.timeoutMs >= 1 && hook.timeoutMs <= 600_000)) return false;
+      if (hooks.some(existing => existing.name === hook.name)) return false;
+      hooks.push(hook);
+    }
+  }
+  if (new Set(profile.hooks).size !== profile.hooks.length) return false;
+  return profile.hooks.every(name => hooks.filter(hook => hook.name === name).length === 1);
+}
+
+export function createHarness(cfg: HarnessConfig): Harness {
+  const harness: Harness = {
+    run: (runId, task) => runHarness(cfg, runId, task),
+    resume: runId => runHarness(cfg, runId, undefined),
+    async step() { throw Object.assign(new Error('STEP_NOT_IMPLEMENTED'), { code: 'STEP_NOT_IMPLEMENTED' }); },
+  };
+  executors.set(harness, cfg.executor);
+  return harness;
+}
+
+function harnessFingerprint(task: Task, profile: Profile, tools: Tool[], sampling: Sampling, identity: { profileSha256: string; profileFieldsSha256: string }, cap: { modelCalls: number; toolCalls: number }): string {
+  return hash({
+    harness: 1, task, limits: cap,
+    tools: tools.map(tool => ({ definition: tool.definition, sideEffect: tool.sideEffect })).sort((a, b) => a.definition.name.localeCompare(b.definition.name)),
+    profile: profile.name, profileSha256: identity.profileSha256, profileFieldsSha256: identity.profileFieldsSha256, sampling,
+  });
+}
+
+async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | undefined): Promise<RunResult> {
+  const extensions = cfg.extensions ?? [];
+  const resume = rawTask === undefined;
+  let runId = rawRunId;
+  let task = rawTask;
+  let sampling: Sampling;
+  let identity: { profileSha256: string; profileFieldsSha256: string };
+  let cap: { modelCalls: number; toolCalls: number };
+  let fingerprint = '';
+  try {
+    runId = z.uuid().parse(runId).toLowerCase();
+    if (task) task = taskSchema.parse(task);
+    identity = profileIdentity(cfg.profile);
+    sampling = samplingSchema.parse(cfg.sampling ?? DEFAULT_SAMPLING);
+    if (new Set(cfg.tools.map(tool => tool.name)).size !== cfg.tools.length) return failure('INVALID_INPUT');
+    if (!validateHooks(extensions, cfg.profile)) return failure('INVALID_INPUT');
+    const probe: SessionState = { checkpoint: { version: 1, fingerprint: '', limits: { modelCalls: 0, toolCalls: 0 }, used: { modelCalls: 0, toolCalls: 0 }, messages: [], nextSeq: 0, corrections: 0, pending: [], deliveries: [] }, plan: [], progress: '', activeTools: [], provenanceIndex: EMPTY_PROVENANCE() };
+    const internal = internalToolsFor(extensions, probe);
+    if (internal.some(tool => cfg.tools.some(external => external.name === tool.name))) return failure('INVALID_INPUT');
+    cap = limits(cfg.profile.budget);
+    if (task) fingerprint = harnessFingerprint(task, cfg.profile, cfg.tools, sampling, identity, cap);
+  } catch { return failure('INVALID_INPUT'); }
+  try {
+    return await cfg.store.withRun(runId, async session => {
+      const loaded = await session.load();
+      if (!loaded && resume) return failure('RUN_INPUT_MISMATCH');
+      let checkpoint: HarnessCheckpoint;
+      let persisted = false;
+      if (loaded) {
+        checkpoint = loaded.budgetJson as HarnessCheckpoint;
+        const stored = taskSchema.safeParse(checkpoint.task);
+        if (!stored.success) return failure('RUN_INPUT_MISMATCH');
+        task = stored.data;
+        fingerprint = harnessFingerprint(task, cfg.profile, cfg.tools, sampling, identity, cap);
+        if (loaded.tenantId !== task.tenantId || checkpoint.version !== 1 || checkpoint.fingerprint !== fingerprint) return failure('RUN_INPUT_MISMATCH');
+        if (checkpoint.result && checkpoint.result.status !== 'NEEDS_APPROVAL') return { ...checkpoint.result, cost: runCost(checkpoint) };
+        delete checkpoint.result;
+        persisted = true;
+      } else {
+        checkpoint = {
+          version: 1, fingerprint, limits: cap, used: { modelCalls: 0, toolCalls: 0 },
+          messages: [{ role: 'user', content: task!.input }], nextSeq: 0, corrections: 0, pending: [], deliveries: [],
+          task: task!, stableSystem: '', session: { plan: [], progress: '', activeTools: [], provenanceIndex: EMPTY_PROVENANCE() },
+        };
+      }
+      const activeTask = task!;
+      const writer = new EventWriter(session, true, () => ({ limit: checkpoint.limits, used: { ...checkpoint.used }, reserved: { modelCalls: 0, toolCalls: 0 } }));
+      const signal = session.signal;
+      const info: HarnessRunInfo = { mode: 'loop', profile: cfg.profile.name, profileSha256: identity.profileSha256 };
+      const deps: Deps = { store: cfg.store, model: cfg.model, tools: cfg.tools, budget: cfg.profile.budget };
+      let ending = false;
+      const view = (): SessionState => ({ checkpoint, ...checkpoint.session });
+      const hooksFor = (event: HookEvent): Hook[] => {
+        const byName = new Map<string, Hook>();
+        for (const extension of extensions) for (const hook of extension.hooks ?? []) byName.set(hook.name, hook);
+        return cfg.profile.hooks.flatMap(name => {
+          const hook = byName.get(name);
+          return hook && hook.events.includes(event) ? [hook] : [];
+        });
+      };
+      const note = (event: HookEvent, seq: number, outcome: Outcome): void => {
+        writer.record(hookEvents(event, seq, outcome));
+        const span = trace.getActiveSpan();
+        for (const entry of outcome.trail) span?.addEvent('holdfast.hook', { 'holdfast.hook': entry.hook, 'holdfast.event': event, 'holdfast.decision': entry.decision.kind, 'holdfast.ms': entry.ms });
+      };
+      async function finish(status: RunResult['status'], errorCode?: ErrorCode, extra: Pick<RunResult, 'output' | 'approval'> = {}, step?: Step): Promise<RunResult> {
+        const result: RunResult = { status, budget: { ...checkpoint.used }, cost: runCost(checkpoint), ...extra, ...(errorCode ? { errorCode } : {}) };
+        checkpoint.result = result;
+        if (!ending && (status === 'DONE' || status === 'FAILED' || status === 'BUDGET_EXCEEDED')) {
+          ending = true;
+          const seq = checkpoint.nextSeq;
+          const outcome = await runHooks(hooksFor('SessionEnd'), { runId, tenantId: activeTask.tenantId, seq, event: 'SessionEnd', state: view() }, { result });
+          note('SessionEnd', seq, outcome);
+          writer.record([{ type: 'session_end', payload: { profile: cfg.profile.name, profileSha256: identity.profileSha256, seq } }]);
+        }
+        if (!persisted) { await writer.create(activeTask.tenantId, checkpoint, info, status); persisted = true; }
+        else await writer.save(checkpoint, status, step);
+        return result;
+      }
+      async function settle(event: HookEvent, seq: number, payload: unknown, rewrite?: (outcome: Outcome) => Outcome, extra: EventInput[] = []): Promise<Gate> {
+        let outcome = await runHooks(hooksFor(event), { runId, tenantId: activeTask.tenantId, seq, event, state: view() }, payload);
+        if (rewrite) outcome = rewrite(outcome);
+        note(event, seq, outcome);
+        if (extra.length) writer.record(extra);
+        if (signal.aborted) { await finish('FAILED', 'CANCELLED'); return { stop: true }; }
+        return { stop: false, decision: outcome.decision };
+      }
+      if (!persisted) {
+        if (cfg.profile.systemPrompt) {
+          try {
+            const parts: string[] = [];
+            for (const extension of extensions) {
+              if (!extension.systemPromptSection) continue;
+              const text = extension.systemPromptSection(structuredClone(view()));
+              if (typeof text !== 'string') throw new Error('INVALID_INPUT');
+              if (text !== '') parts.push(text);
+            }
+            checkpoint.stableSystem = parts.join('\n\n');
+          } catch { return failure('INVALID_INPUT'); }
+        }
+        const started = await settle('SessionStart', 0, { task: activeTask }, undefined, [{ type: 'session_start', payload: { profile: cfg.profile.name, profileSha256: identity.profileSha256, seq: 0 } }]);
+        if (started.stop) return checkpoint.result!;
+        if (started.decision.kind !== 'allow') return finish('FAILED', 'MODEL_ERROR');
+        await writer.create(activeTask.tenantId, checkpoint, info, 'RUNNING');
+        persisted = true;
+      }
+      while (true) {
+        if (signal.aborted) return finish('FAILED', 'CANCELLED');
+        while (checkpoint.pending.length) {
+          const pending = checkpoint.pending[0]!;
+          if (pending.hooked === 'ask') return finish('NEEDS_APPROVAL', 'APPROVAL_REQUIRED');
+          let listed: Tool[];
+          try { listed = internalToolsFor(extensions, view()); }
+          catch { return finish('FAILED', 'INVALID_INPUT'); }
+          const external = cfg.tools.find(tool => tool.name === pending.name);
+          const tool = external ?? listed.find(item => item.name === pending.name);
+          const internal = !external && !!tool;
+          const key = actionKey(runId, pending.seq, pending.name, pending.args);
+          let action: ActionSnap | undefined = await session.action(key);
+          if (action?.status === 'PENDING') {
+            await writer.markAction(key, 'UNKNOWN');
+            action = { ...action, status: 'UNKNOWN' };
+          }
+          if (!tool) {
+            if (!action) return finish('FAILED', 'UNKNOWN_TOOL');
+            if (action.status === 'FAILED') return finish('FAILED', 'TOOL_ERROR');
+            if (action.status !== 'SUCCEEDED') return finish('NEEDS_APPROVAL', 'ACTION_UNKNOWN');
+          }
+          let execArgs = pending.args;
+          if (tool && pending.hooked === undefined && !action) {
+            const pre = await settle('PreTool', pending.seq, { id: pending.id, name: pending.name, args: pending.args, internal }, outcome => {
+              if (outcome.decision.kind !== 'modify') return outcome;
+              try {
+                const patch = tool.schema.parse(outcome.decision.patch);
+                canonical(patch);
+                const trail = outcome.trail.map((entry, index) => index === outcome.trail.length - 1 ? { ...entry, decision: { kind: 'modify' as const, patch } } : entry);
+                return { decision: { kind: 'modify' as const, patch }, trail };
+              } catch { return denyPatch(outcome); }
+            });
+            if (pre.stop) return checkpoint.result!;
+            if (pre.decision.kind === 'deny') return finish('FAILED', 'TOOL_DENIED');
+            if (pre.decision.kind === 'ask') { pending.hooked = 'ask'; return finish('NEEDS_APPROVAL', 'APPROVAL_REQUIRED'); }
+            if (pre.decision.kind === 'modify') execArgs = pre.decision.patch;
+          }
+          const runKey = action ? key : actionKey(runId, pending.seq, pending.name, execArgs);
+          const binding: Approval = { tenantId: activeTask.tenantId, runId, tool: pending.name, actionKey: runKey, argsHash: hash(execArgs) };
+          let policyAuthorization: Awaited<ReturnType<typeof authorizeCall>>['policyAuthorization'];
+          if (tool && !internal) {
+            let authorization: Awaited<ReturnType<typeof authorizeCall>>;
+            try { authorization = await authorizeCall(tool, binding, activeTask, deps, execArgs, checkpoint.security); }
+            catch { return finish('FAILED', 'TOOL_DENIED'); }
+            if (authorization.decision === 'deny') return finish('FAILED', 'TOOL_DENIED');
+            if (authorization.decision === 'needs_approval') return finish('NEEDS_APPROVAL', 'APPROVAL_REQUIRED', { approval: binding });
+            if (signal.aborted) return finish('FAILED', 'CANCELLED');
+            policyAuthorization = authorization.policyAuthorization;
+          }
+          if (tool && action?.status === 'UNKNOWN') {
+            let lookup: 'done' | 'absent' | undefined;
+            try { lookup = await tool.lookup?.(key); } catch { /* Ambiguous external state stays UNKNOWN. */ }
+            if (lookup === 'done') {
+              await writer.markAction(key, 'SUCCEEDED', { reconciled: true });
+              action = { ...action, status: 'SUCCEEDED', resultJson: { reconciled: true } };
+            } else if (lookup !== 'absent') return finish('NEEDS_APPROVAL', 'ACTION_UNKNOWN', internal ? {} : { approval: binding });
+            else action = undefined;
+          }
+          if (action?.status === 'FAILED') return finish('FAILED', 'TOOL_ERROR');
+          let result: unknown = action?.resultJson;
+          if (!action) {
+            if (!tool) return finish('FAILED', 'UNKNOWN_TOOL');
+            const reserving = !internal || tool.sideEffect;
+            if (reserving) {
+              if (!internal) {
+                if (!available(checkpoint.used, checkpoint.limits, 'toolCalls')) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
+                checkpoint.used.toolCalls++;
+              }
+              pending.args = execArgs;
+              pending.hooked = 'reserved';
+              await writer.reserve(checkpoint, runKey, pending.name, binding.argsHash, { seq: pending.seq, kind: 'tool', payload: { id: pending.id, name: pending.name, args: execArgs }, status: 'PENDING' });
+              try {
+                signal.throwIfAborted();
+                result = internal
+                  ? await runInternalTool(tool, execArgs, { ...binding, signal })
+                  : await withSpan(tool.traceKind ?? 'tool', { 'holdfast.run_id': runId }, async () => {
+                    const value = await tool.run(structuredClone(execArgs), { ...binding, signal, ...(policyAuthorization ? { policyAuthorization } : {}) }) ?? null;
+                    canonical(value);
+                    return value;
+                  });
+              } catch {
+                const ambiguous = requiresApproval(tool);
+                await writer.markAction(runKey, ambiguous ? 'UNKNOWN' : 'FAILED');
+                return finish(ambiguous ? 'NEEDS_APPROVAL' : 'FAILED', ambiguous ? 'ACTION_UNKNOWN' : 'TOOL_ERROR', ambiguous && !internal ? { approval: binding } : {});
+              }
+              await writer.markAction(runKey, 'SUCCEEDED', result);
+            } else {
+              try {
+                signal.throwIfAborted();
+                result = await runInternalTool(tool, execArgs, { ...binding, signal });
+              } catch { return finish('FAILED', 'TOOL_ERROR'); }
+            }
+          }
+          const post = await settle('PostTool', pending.seq, { id: pending.id, name: pending.name, args: execArgs, internal: internal && !!tool, result }, outcome => {
+            if (outcome.decision.kind !== 'modify') return outcome;
+            try { canonical(outcome.decision.patch); return outcome; }
+            catch { return denyPatch(outcome); }
+          });
+          if (post.stop) return checkpoint.result!;
+          if (post.decision.kind === 'deny') return finish('FAILED', 'TOOL_DENIED');
+          if (post.decision.kind === 'ask') { pending.hooked = 'ask'; return finish('NEEDS_APPROVAL', 'APPROVAL_REQUIRED'); }
+          const content = post.decision.kind === 'modify' ? canonical(post.decision.patch) : canonical(result);
+          checkpoint.messages.push({ role: 'tool', content, toolCallId: pending.id });
+          checkpoint.pending.shift();
+          await writer.save(checkpoint, 'RUNNING', { seq: pending.seq, kind: 'tool', payload: { id: pending.id, name: pending.name, args: execArgs, result }, status: 'SUCCEEDED' });
+          if (signal.aborted) return finish('FAILED', 'CANCELLED');
+        }
+        if (!available(checkpoint.used, checkpoint.limits, 'modelCalls')) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
+        try {
+          for (const extension of extensions) {
+            if (!extension.prepareContext) continue;
+            const next = await extension.prepareContext(structuredClone(view()));
+            const taken = takeContext(next);
+            if (!taken) return finish('FAILED', 'MODEL_ERROR');
+            checkpoint.session.plan = taken.plan;
+            checkpoint.session.progress = taken.progress;
+            checkpoint.session.activeTools = taken.activeTools;
+            checkpoint.session.provenanceIndex = taken.provenanceIndex;
+            if (taken.compactionId === undefined) delete checkpoint.session.compactionId;
+            else checkpoint.session.compactionId = taken.compactionId;
+          }
+        } catch { return finish('FAILED', 'MODEL_ERROR'); }
+        let offeredInternal: Tool[];
+        try { offeredInternal = internalToolsFor(extensions, view()); }
+        catch { return finish('FAILED', 'INVALID_INPUT'); }
+        const offeredExternal = cfg.profile.toolLoading === 'on_demand' ? cfg.tools.filter(tool => checkpoint.session.activeTools.includes(tool.name)) : cfg.tools;
+        const offered = [...offeredExternal, ...offeredInternal];
+        if (new Set(offered.map(tool => tool.name)).size !== offered.length) return finish('FAILED', 'INVALID_INPUT');
+        const seq = checkpoint.nextSeq;
+        const request = buildModelRequest({
+          task: activeTask, profile: cfg.profile, stableSystem: checkpoint.stableSystem ?? '', history: checkpoint.messages,
+          plan: checkpoint.session.plan, progress: checkpoint.session.progress, evidenceIndex: '',
+          externalTools: offeredExternal, internalTools: offeredInternal, sampling,
+        });
+        const pre = await settle('PreModel', seq, { request });
+        if (pre.stop) return checkpoint.result!;
+        if (pre.decision.kind !== 'allow') return finish('FAILED', 'MODEL_ERROR');
+        checkpoint.nextSeq++;
+        checkpoint.used.modelCalls++;
+        const callId = `${runId}:${seq}`;
+        await writer.save(checkpoint, 'RUNNING', { seq, kind: 'model', payload: { callId }, status: 'PENDING' });
+        const response: ChatChunk = { text: '', toolCalls: [], invalidToolCalls: [] };
+        let hasContent = false;
+        try {
+          for await (const raw of cfg.model.stream(request, { signal, run_id: runId, call_id: callId })) {
+            const chunk = chunkSchema.parse(raw);
+            if (chunk.text !== undefined || chunk.toolCalls?.length || chunk.invalidToolCalls?.length) hasContent = true;
+            response.text += chunk.text ?? '';
+            response.toolCalls!.push(...(chunk.toolCalls as ToolCall[] ?? []));
+            response.invalidToolCalls!.push(...(chunk.invalidToolCalls ?? []));
+            Object.assign(response, delivery(raw));
+          }
+        } catch (error) {
+          checkpoint.deliveries.push({ callId, ...delivery(error) });
+          return finish('FAILED', signal.aborted ? 'CANCELLED' : error instanceof z.ZodError ? 'INVALID_MODEL_RESPONSE' : 'MODEL_ERROR');
+        }
+        checkpoint.deliveries.push({ callId, ...(response.accounting ? { accounting: response.accounting } : {}), ...(response.observerStatus ? { observerStatus: response.observerStatus } : {}) });
+        if (signal.aborted) return finish('FAILED', 'CANCELLED');
+        if (!hasContent) return finish('FAILED', 'INVALID_MODEL_RESPONSE');
+        const post = await settle('PostModel', seq, { response: { text: response.text ?? '', toolCalls: response.toolCalls ?? [], invalidToolCalls: response.invalidToolCalls ?? [] } });
+        if (post.stop) return checkpoint.result!;
+        if (post.decision.kind !== 'allow') return finish('FAILED', 'MODEL_ERROR', {}, { seq, kind: 'model', payload: { callId, errorCode: 'MODEL_ERROR' }, status: 'FAILED' });
+        const calls = response.toolCalls!;
+        const invalid = response.invalidToolCalls!;
+        if (new Set([...calls, ...invalid].map(call => call.id)).size !== calls.length + invalid.length) return finish('FAILED', 'INVALID_MODEL_RESPONSE');
+        const parsed: ToolCall[] = [];
+        let invalidCode: ErrorCode | undefined = invalid.some(call => call.error === 'unknown_tool') ? 'UNKNOWN_TOOL' : invalid.length ? 'INVALID_TOOL_ARGS' : undefined;
+        for (const call of calls) {
+          const known = offered.find(tool => tool.name === call.name);
+          if (!known) { invalidCode = 'UNKNOWN_TOOL'; continue; }
+          try {
+            const args: unknown = known.schema.parse(call.args);
+            canonical(args); parsed.push({ ...call, args });
+          } catch { invalidCode ??= 'INVALID_TOOL_ARGS'; }
+        }
+        if (invalidCode) {
+          checkpoint.messages.push({ role: 'assistant', content: response.text ?? '', toolCalls: [...calls.map(call => ({ ...call, args: {} })), ...invalid.map(call => ({ id: call.id, name: call.name, args: {} }))] });
+          for (const call of [...calls, ...invalid]) checkpoint.messages.push({ role: 'tool', content: JSON.stringify({ error: invalidCode }), toolCallId: call.id });
+          checkpoint.corrections++;
+          const failedStep = { seq, kind: 'model', payload: { callId, errorCode: invalidCode }, status: 'FAILED' };
+          if (checkpoint.corrections > 2) return finish('FAILED', invalidCode, {}, failedStep);
+          await writer.save(checkpoint, 'RUNNING', failedStep);
+          continue;
+        }
+        checkpoint.corrections = 0;
+        checkpoint.messages.push({ role: 'assistant', content: response.text ?? '', ...(parsed.length ? { toolCalls: parsed } : {}) });
+        checkpoint.pending = parsed.map(call => ({ ...call, seq: checkpoint.nextSeq++ }));
+        const completedStep = { seq, kind: 'model', payload: { callId, response }, status: 'SUCCEEDED' };
+        if (!parsed.length) return finish('DONE', undefined, { output: response.text ?? '' }, completedStep);
+        await writer.save(checkpoint, 'RUNNING', completedStep);
+      }
+    }) ?? failure('RUN_BUSY');
+  } catch { return failure('STORE_ERROR'); }
+}
+
+export async function runLegacy(rawRunId: string, rawTask: Task, deps: Deps): Promise<RunResult> {
+  let runId = rawRunId;
+  let task = rawTask;
+  let fingerprint: string;
+  let cap;
+  try {
+    runId = z.uuid().parse(runId).toLowerCase();
+    task = taskSchema.parse(task);
+    cap = limits(deps.budget);
+    if (new Set(deps.tools.map(tool => tool.name)).size !== deps.tools.length) return failure('INVALID_INPUT');
+    fingerprint = hash({ task, limits: cap, policyVersion: deps.policyVersion ?? 'baseline-v1', ...(deps.security ? { securityPolicy: deps.security.policyHash } : {}), tools: deps.tools.map(tool => ({ definition: tool.definition, sideEffect: tool.sideEffect })).sort((a, b) => a.definition.name.localeCompare(b.definition.name)) });
+  } catch { return failure('INVALID_INPUT'); }
+  try {
+    return await deps.store.withRun(runId, async session => {
+      const row = await session.load();
+      let state: Checkpoint;
+      if (row) {
+        state = row.budgetJson as Checkpoint;
+        if (row.tenantId !== task.tenantId || state.version !== 1 || state.fingerprint !== fingerprint) return failure('RUN_INPUT_MISMATCH');
+        if (deps.security && (!state.security || !deps.security.validate(state.security))) return failure('RUN_INPUT_MISMATCH');
+        if (state.result && state.result.status !== 'NEEDS_APPROVAL') return { ...state.result, cost: runCost(state) };
+        delete state.result;
+      } else {
+        state = { ...(deps.security ? { security: deps.security.initialize() } : {}), version: 1, fingerprint, limits: cap, used: { modelCalls: 0, toolCalls: 0 }, messages: [{ role: 'user', content: task.input }], nextSeq: 0, corrections: 0, pending: [], deliveries: [] };
+        await session.create(task.tenantId, state);
+      }
+      const writer = new EventWriter(session, false, () => ({ limit: state.limits, used: state.used, reserved: { modelCalls: 0, toolCalls: 0 } }));
+      const signal = deps.signal ? AbortSignal.any([deps.signal, session.signal]) : session.signal;
+      const finish = async (status: RunResult['status'], errorCode?: ErrorCode, extra: Pick<RunResult, 'output' | 'approval'> = {}, step?: Step): Promise<RunResult> => {
+        const result: RunResult = { status, budget: { ...state.used }, cost: runCost(state), ...extra, ...(errorCode ? { errorCode } : {}) };
+        state.result = result;
+        await writer.save(state, status, step);
+        return result;
+      };
+      while (true) {
+        if (signal.aborted) return finish('FAILED', 'CANCELLED');
+        while (state.pending.length) {
+          const pending = state.pending[0]!;
+          const tool = deps.tools.find(item => item.name === pending.name)!;
+          const key = actionKey(runId, pending.seq, tool.name, pending.args);
+          const binding: Approval = { tenantId: task.tenantId, runId, tool: tool.name, actionKey: key, argsHash: hash(pending.args) };
+          let action = await session.action(key);
+          if (action?.status === 'PENDING') {
+            await writer.markAction(key, 'UNKNOWN');
+            action = { ...action, status: 'UNKNOWN' };
+          }
+          let authorization;
+          try { authorization = await authorizeCall(tool, binding, task, deps, pending.args, state.security); }
+          catch { return finish('FAILED', 'TOOL_DENIED'); }
+          if (authorization.decision === 'deny') return finish('FAILED', 'TOOL_DENIED');
+          if (authorization.decision === 'needs_approval') return finish('NEEDS_APPROVAL', 'APPROVAL_REQUIRED', { approval: binding });
+          if (signal.aborted) return finish('FAILED', 'CANCELLED');
+          if (action?.status === 'UNKNOWN') {
+            let lookup: 'done' | 'absent' | undefined;
+            try { lookup = await tool.lookup?.(key); } catch { /* Ambiguous external state stays UNKNOWN. */ }
+            if (lookup === 'done') {
+              await writer.markAction(key, 'SUCCEEDED', { reconciled: true });
+              action = { ...action, status: 'SUCCEEDED', resultJson: { reconciled: true } };
+            } else if (lookup !== 'absent') return finish('NEEDS_APPROVAL', 'ACTION_UNKNOWN', { approval: binding });
+            else action = undefined;
+          }
+          if (action?.status === 'FAILED') return finish('FAILED', 'TOOL_ERROR');
+          let result: unknown = action?.resultJson;
+          if (!action) {
+            if (!available(state.used, state.limits, 'toolCalls')) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
+            state.used.toolCalls++;
+            await writer.reserve(state, key, tool.name, binding.argsHash, { seq: pending.seq, kind: 'tool', payload: { id: pending.id, name: pending.name, args: pending.args }, status: 'PENDING' });
+            try {
+              signal.throwIfAborted();
+              result = await withSpan(tool.traceKind ?? 'tool', { 'holdfast.run_id': runId }, async () => {
+                const value = await tool.run(structuredClone(pending.args), { ...binding, signal, ...(authorization.policyAuthorization ? { policyAuthorization: authorization.policyAuthorization } : {}) }) ?? null;
+                canonical(value);
+                return value;
+              });
+            } catch {
+              const ambiguous = requiresApproval(tool);
+              await writer.markAction(key, ambiguous ? 'UNKNOWN' : 'FAILED');
+              return finish(ambiguous ? 'NEEDS_APPROVAL' : 'FAILED', ambiguous ? 'ACTION_UNKNOWN' : 'TOOL_ERROR', ambiguous ? { approval: binding } : {});
+            }
+            await writer.markAction(key, 'SUCCEEDED', result);
+          }
+          if (deps.security && state.security) state.security = deps.security.observe(state.security);
+          state.messages.push({ role: 'tool', content: canonical(result), toolCallId: pending.id });
+          state.pending.shift();
+          await writer.save(state, 'RUNNING', { seq: pending.seq, kind: 'tool', payload: { id: pending.id, name: pending.name, args: pending.args, result }, status: 'SUCCEEDED' });
+          if (signal.aborted) return finish('FAILED', 'CANCELLED');
+        }
+        if (!available(state.used, state.limits, 'modelCalls')) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
+        const seq = state.nextSeq++;
+        const callId = `${runId}:${seq}`;
+        state.used.modelCalls++;
+        await writer.save(state, 'RUNNING', { seq, kind: 'model', payload: { callId }, status: 'PENDING' });
+        const response: ChatChunk = { text: '', toolCalls: [], invalidToolCalls: [] };
+        let hasContent = false;
+        const request = buildModelRequest({
+          task, profile: LEGACY_PROFILE, stableSystem: '', history: state.messages, plan: [], progress: '', evidenceIndex: '',
+          externalTools: deps.tools, internalTools: [], sampling: DEFAULT_SAMPLING,
+        });
+        try {
+          for await (const raw of deps.model.stream(request, { signal, run_id: runId, call_id: callId })) {
+            const chunk = chunkSchema.parse(raw);
+            if (chunk.text !== undefined || chunk.toolCalls?.length || chunk.invalidToolCalls?.length) hasContent = true;
+            response.text += chunk.text ?? '';
+            response.toolCalls!.push(...(chunk.toolCalls as ToolCall[] ?? []));
+            response.invalidToolCalls!.push(...(chunk.invalidToolCalls ?? []));
+            Object.assign(response, delivery(raw));
+          }
+        } catch (error) {
+          state.deliveries.push({ callId, ...delivery(error) });
+          return finish('FAILED', signal.aborted ? 'CANCELLED' : error instanceof z.ZodError ? 'INVALID_MODEL_RESPONSE' : 'MODEL_ERROR');
+        }
+        state.deliveries.push({ callId, ...(response.accounting ? { accounting: response.accounting } : {}), ...(response.observerStatus ? { observerStatus: response.observerStatus } : {}) });
+        if (signal.aborted) return finish('FAILED', 'CANCELLED');
+        if (!hasContent) return finish('FAILED', 'INVALID_MODEL_RESPONSE');
+        const calls = response.toolCalls!;
+        const invalid = response.invalidToolCalls!;
+        if (new Set([...calls, ...invalid].map(call => call.id)).size !== calls.length + invalid.length) return finish('FAILED', 'INVALID_MODEL_RESPONSE');
+        const parsed: ToolCall[] = [];
+        let invalidCode: ErrorCode | undefined = invalid.some(call => call.error === 'unknown_tool') ? 'UNKNOWN_TOOL' : invalid.length ? 'INVALID_TOOL_ARGS' : undefined;
+        for (const call of calls) {
+          const known = deps.tools.find(tool => tool.name === call.name);
+          if (!known) { invalidCode = 'UNKNOWN_TOOL'; continue; }
+          try {
+            const args: unknown = known.schema.parse(call.args);
+            canonical(args); parsed.push({ ...call, args });
+          } catch { invalidCode ??= 'INVALID_TOOL_ARGS'; }
+        }
+        if (invalidCode) {
+          state.messages.push({ role: 'assistant', content: response.text ?? '', toolCalls: [...calls.map(call => ({ ...call, args: {} })), ...invalid.map(call => ({ id: call.id, name: call.name, args: {} }))] });
+          for (const call of [...calls, ...invalid]) state.messages.push({ role: 'tool', content: JSON.stringify({ error: invalidCode }), toolCallId: call.id });
+          state.corrections++;
+          const failedStep = { seq, kind: 'model', payload: { callId, errorCode: invalidCode }, status: 'FAILED' };
+          if (state.corrections > 2) return finish('FAILED', invalidCode, {}, failedStep);
+          await writer.save(state, 'RUNNING', failedStep);
+          continue;
+        }
+        state.corrections = 0;
+        state.messages.push({ role: 'assistant', content: response.text ?? '', ...(parsed.length ? { toolCalls: parsed } : {}) });
+        state.pending = parsed.map(call => ({ ...call, seq: state.nextSeq++ }));
+        const completedStep = { seq, kind: 'model', payload: { callId, response }, status: 'SUCCEEDED' };
+        if (!parsed.length) return finish('DONE', undefined, { output: response.text ?? '' }, completedStep);
+        await writer.save(state, 'RUNNING', completedStep);
+      }
+    }) ?? failure('RUN_BUSY');
+  } catch { return failure('STORE_ERROR'); }
+}
