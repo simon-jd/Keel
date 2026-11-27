@@ -40,6 +40,8 @@ importers:
 
   packages/guard: {}
 
+  packages/hooks: {}
+
   packages/mcp-servers/common:
     dependencies:
       '@modelcontextprotocol/client':

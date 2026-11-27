@@ -11,7 +11,7 @@ import { internalToolsFor, runInternalTool } from './internalTools.js';
 import { DEFAULT_SAMPLING, loadProfile, profileIdentity, samplingSchema, type Profile, type Sampling } from './profiles.js';
 import { buildModelRequest } from './systemPrompt.js';
 import type { BudgetRow, EventInput, HarnessRunInfo, PostgresStore, RunSession } from './store.js';
-import { authorizeCall, requiresApproval, type Tool } from './tools.js';
+import { authorizeCall, observeSecurity, requiresApproval, type Tool } from './tools.js';
 import type { Approval, Checkpoint, Deps, ErrorCode, RunResult, Task } from './types.js';
 import { runCost } from './cost.js';
 
@@ -561,7 +561,7 @@ export async function runLegacy(rawRunId: string, rawTask: Task, deps: Deps): Pr
             }
             await writer.markAction(key, 'SUCCEEDED', result);
           }
-          if (deps.security && state.security) state.security = deps.security.observe(state.security);
+          if (deps.security && state.security) state.security = await observeSecurity(deps.security, state.security, { runId, tenantId: task.tenantId });
           state.messages.push({ role: 'tool', content: canonical(result), toolCallId: pending.id });
           state.pending.shift();
           await writer.save(state, 'RUNNING', { seq: pending.seq, kind: 'tool', payload: { id: pending.id, name: pending.name, args: pending.args, result }, status: 'SUCCEEDED' });

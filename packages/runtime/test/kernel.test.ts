@@ -62,7 +62,9 @@ test('every run_event gets a strictly increasing seq', async () => {
   const harness = createHarness({ profile, store: db.store, model, tools: [tool], extensions: [extension] });
   const running = harness.run(id, task);
   const started = Date.now();
-  while ((await db.events(id)).every(row => row.type !== 'session_start')) {
+  // Count only once the first run is parked inside the model call: its PreModel row is committed before the stream
+  // starts, so any change to the count after this point can only come from the busy run.
+  while (modelCalls === 0 || (await db.events(id)).every(row => row.type !== 'session_start')) {
     if (Date.now() - started > 10_000) throw new Error('session_start missing');
     await new Promise(resolve => setTimeout(resolve, 20));
   }

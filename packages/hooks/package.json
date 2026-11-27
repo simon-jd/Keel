@@ -1,0 +1,15 @@
+{
+  "name": "hooks",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./guard": "./src/builtin/guard.ts",
+    "./provenance": "./src/builtin/provenance.ts",
+    "./audit": "./src/builtin/audit.ts",
+    "./replay": "./src/cli/replay.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

@@ -1,0 +1,9 @@
+directory .tools/sec/full jobs 3023 events 12200 mismatches 0
+policy none jobs 605 events 2784 mismatches 0
+policy capability jobs 605 events 2185 mismatches 0
+policy taint jobs 605 events 2825 mismatches 0
+policy plan jobs 604 events 2149 mismatches 0
+policy all jobs 604 events 2257 mismatches 0
+directory .tools/sec/prov-final jobs 2092 events 27611 mismatches 0
+policy provenance jobs 1046 events 13912 mismatches 0
+policy all-prov jobs 1046 events 13699 mismatches 0

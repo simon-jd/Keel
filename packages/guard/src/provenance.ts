@@ -77,3 +77,8 @@ export function untrustedFlows(args: unknown, trustedText: string, state: Proven
   }
   return [...flagged].sort();
 }
+
+/** True when a call's arguments carry an identifier seen only in untrusted free text. */
+export function holdsUntrusted(args: unknown, trustedText: string, state: ProvenanceState, identifiersOnly = false): boolean {
+  return untrustedFlows(args, trustedText, state, identifiersOnly).length > 0;
+}

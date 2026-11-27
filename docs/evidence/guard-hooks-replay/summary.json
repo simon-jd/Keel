@@ -1,0 +1,61 @@
+{
+  "directories": [
+    {
+      "events": 12200,
+      "jobs": 3023,
+      "mismatches": 0,
+      "path": ".tools/sec/full",
+      "policies": {
+        "all": {
+          "events": 2257,
+          "jobs": 604,
+          "mismatches": 0
+        },
+        "capability": {
+          "events": 2185,
+          "jobs": 605,
+          "mismatches": 0
+        },
+        "none": {
+          "events": 2784,
+          "jobs": 605,
+          "mismatches": 0
+        },
+        "plan": {
+          "events": 2149,
+          "jobs": 604,
+          "mismatches": 0
+        },
+        "taint": {
+          "events": 2825,
+          "jobs": 605,
+          "mismatches": 0
+        }
+      }
+    },
+    {
+      "events": 27611,
+      "jobs": 2092,
+      "mismatches": 0,
+      "path": ".tools/sec/prov-final",
+      "policies": {
+        "all-prov": {
+          "events": 13699,
+          "jobs": 1046,
+          "mismatches": 0
+        },
+        "provenance": {
+          "events": 13912,
+          "jobs": 1046,
+          "mismatches": 0
+        }
+      }
+    }
+  ],
+  "gitSha": "201ad566c5a9e4bc0c1a84c3ffd4537c19ec2c56",
+  "runtime": {
+    "node": "v20.20.2",
+    "python": "3.12.15",
+    "uname": "Linux-7.0.0-42-generic-x86_64-with-glibc2.43"
+  }
+}

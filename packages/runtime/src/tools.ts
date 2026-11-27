@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { ToolDef } from 'models/types';
-import type { Approval, Deps, Task, SecurityState } from './types.js';
+import { runHooks, type Hook, type HookContext } from './hooks.js';
+import type { Approval, Deps, GuardRequest, Task, SecurityState, SecurityPolicy } from './types.js';
 export type PolicyAuthorization = { readonly source: 'policy'; readonly policyHash: string };
 const permits = new WeakMap<PolicyAuthorization, { binding: Approval; capabilities: readonly string[] }>();
 /** Only in-process trusted host permits are accepted, never deserialized model fields. */
@@ -20,6 +21,49 @@ export function defineTool<A>(t: { name: string; description: string; schema: z.
     run: (args, ctx) => t.run(args as A, ctx), ...(t.lookup ? { lookup: t.lookup } : {}),
   };
 }
+function securityContext(event: 'PreTool' | 'PostTool', ids: { runId: string; tenantId: string }): HookContext {
+  return {
+    runId: ids.runId, tenantId: ids.tenantId, seq: 0, event,
+    state: {
+      checkpoint: { version: 1, fingerprint: 'security', limits: { modelCalls: 0, toolCalls: 0 }, used: { modelCalls: 0, toolCalls: 0 }, messages: [], nextSeq: 0, corrections: 0, pending: [], deliveries: [] },
+      plan: [], progress: '', activeTools: [], provenanceIndex: { freeText: [], freeIds: [], structured: [], structuredIds: [] },
+    },
+  };
+}
+
+/** Run policy.evaluate inside a PreTool hook. The closed-over request is the one the caller built. */
+export async function evaluateSecurity(policy: SecurityPolicy, request: GuardRequest, state: SecurityState): Promise<'allow' | 'deny' | 'needs_approval'> {
+  const hook: Hook = {
+    name: 'security', events: ['PreTool'],
+    async run() {
+      const raw = policy.evaluate(request, state);
+      if (raw === 'allow') return { kind: 'allow' };
+      if (raw === 'needs_approval') return { kind: 'ask', reason: 'needs_approval' };
+      return { kind: 'deny', reason: 'deny' };
+    },
+  };
+  const { decision } = await runHooks([hook], securityContext('PreTool', request), { id: 'security', name: request.tool, args: request.args, internal: false });
+  if (decision.kind === 'allow') return 'allow';
+  if (decision.kind === 'ask') return 'needs_approval';
+  return 'deny';
+}
+
+/** Run policy.observe inside a PostTool hook and return the next security state.
+ * runHooks lets a failed PostTool hook through; a lost observation would leave the session untainted, so it throws as policy.observe did before. */
+export async function observeSecurity(policy: SecurityPolicy, state: SecurityState, ids: { runId: string; tenantId: string }): Promise<SecurityState> {
+  let next: SecurityState | undefined;
+  const hook: Hook = {
+    name: 'security-observe', events: ['PostTool'],
+    async run() {
+      next = policy.observe(state);
+      return { kind: 'allow' };
+    },
+  };
+  const { decision, trail } = await runHooks([hook], securityContext('PostTool', ids), { id: 'observe', name: 'observe', args: null, result: null, internal: false });
+  if (decision.kind !== 'allow' || trail.some(entry => entry.error) || next === undefined) throw new Error('SECURITY_OBSERVE_FAILED');
+  return next;
+}
+
 /** Fail closed for unknown verbs; default external writes require exact human approval. */
 export function requiresApproval(tool: Tool): boolean {
   const words = tool.name.replace(/([a-z])([A-Z])/g, '$1.$2').toLowerCase().split(/[._-]/);
@@ -29,7 +73,7 @@ export function requiresApproval(tool: Tool): boolean {
 export async function authorizeCall(tool: Tool, binding: Approval, task: Task, deps: Deps, args: unknown, state?: SecurityState): Promise<{ decision: 'allow' | 'deny' | 'needs_approval'; policyAuthorization?: PolicyAuthorization }> {
   const request = { ...binding, args: structuredClone(args), capabilities: [...task.capabilities], sideEffect: requiresApproval(tool) };
   const decision = deps.guard ? await deps.guard(structuredClone(request)) : 'allow';
-  const host = deps.security && state ? deps.security.evaluate(structuredClone(request), structuredClone(state)) : undefined;
+  const host = deps.security && state ? await evaluateSecurity(deps.security, structuredClone(request), structuredClone(state)) : undefined;
   if (!['allow', 'deny', 'needs_approval'].includes(decision) || host !== undefined && !['allow', 'deny', 'needs_approval'].includes(host) || decision === 'deny' || host === 'deny' || deps.security && !state) return { decision: 'deny' };
   const approved = deps.approvals?.some(a => a.tenantId === binding.tenantId && a.runId === binding.runId && a.tool === binding.tool && a.actionKey === binding.actionKey && a.argsHash === binding.argsHash);
   if ((requiresApproval(tool) || decision === 'needs_approval' || host === 'needs_approval') && !approved) {
