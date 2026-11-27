@@ -1,0 +1,3 @@
+protoc 36.1 already installed at /home/postedism/Desktop/holdfast-data/tools/protoc-36.1
+libprotoc 36.1
+go generate ./proto/runner/v1

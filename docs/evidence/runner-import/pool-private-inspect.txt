@@ -1,0 +1,43 @@
+captured 2026-11-27T00:14:19-08:00 by the Claude supervisor (B0.1 escalation 2)
+owner decision 2026-11-27T07:48:51Z: runner-deploy is on the owner's grokbot read_acl exclude list
+reset 2026-11-26T23:51:13-08:00: setfacl -b -R /home/postedism/Desktop/holdfast-data/runner-deploy; chmod 0700 var, workspace-storage, images, mounts, mounts/slot-001..004; chmod 0600 slot-001..004.ext4, provision.lock, manifest.json
+grokbot-read-acl.timer runs observed after the reset (control canaries outside runner-deploy received user:grokbot):
+  canary A granted at 2026-11-26T23:55:24-08:00
+  canary B created at 2026-11-26T23:56:54-08:00 acl=0
+  canary B granted at 2026-11-27T00:13:40-08:00 (A->B 1096s, reset->B 1347s)
+runner-deploy named-ACL paths after both runs: 0
+--- check-mounted.sh
+mount-state.json is missing
+check-mounted-exit:1
+--- volumes.py inspect
+volumes-inspect-exit:0
+slot-001 verified mount=None
+slot-002 verified mount=None
+slot-003 verified mount=None
+slot-004 verified mount=None
+--- stat (mode, ctime, path)
+700 2026-11-26 23:51:13.2679162680 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var
+700 2026-11-26 23:51:13.2679162680 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage
+700 2026-11-26 23:51:13.2679162680 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/images
+600 2026-11-26 23:51:13.2709162490 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/images/slot-001.ext4
+600 2026-11-26 23:51:13.2709162490 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/images/slot-002.ext4
+600 2026-11-26 23:51:13.2709162490 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/images/slot-003.ext4
+600 2026-11-26 23:51:13.2709162490 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/images/slot-004.ext4
+600 2026-11-26 23:51:13.2709162490 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/manifest.json
+700 2026-11-26 23:51:13.2679162680 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/mounts
+700 2026-11-26 23:51:13.2679162680 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/mounts/slot-001
+700 2026-11-26 23:51:13.2679162680 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/mounts/slot-002
+700 2026-11-26 23:51:13.2679162680 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/mounts/slot-003
+700 2026-11-26 23:51:13.2679162680 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/mounts/slot-004
+600 2026-11-26 23:51:13.2709162490 postedism /home/postedism/Desktop/holdfast-data/runner-deploy/var/workspace-storage/provision.lock
+--- getfacl var (base entries only expected)
+# file: /home/postedism/Desktop/holdfast-data/runner-deploy/var
+# owner: postedism
+# group: postedism
+user::rwx
+group::---
+other::---
+
+--- sha256 deployed helper
+7b031d71fa71fbcebaad63c85b42a34c23b40491ad8e136694ec1b33482c8401  mount.py
+bf50b9bfaef24a1d6b2980495a6d84baa68ab10b6184ba21b56a0b5e89229bc2  common.py

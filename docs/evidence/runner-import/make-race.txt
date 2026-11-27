@@ -1,0 +1,11 @@
+go test -race ./...
+ok  	holdfast/runner/cmd/holdfast-runner	(cached)
+ok  	holdfast/runner/internal/artifact	(cached)
+ok  	holdfast/runner/internal/dependency	(cached)
+ok  	holdfast/runner/internal/domain	(cached)
+ok  	holdfast/runner/internal/holdfastimport	(cached)
+ok  	holdfast/runner/internal/runner	(cached)
+ok  	holdfast/runner/internal/runnerclient	(cached)
+ok  	holdfast/runner/internal/sandbox	(cached)
+ok  	holdfast/runner/internal/telemetry	(cached)
+?   	holdfast/runner/proto/runner/v1	[no test files]
