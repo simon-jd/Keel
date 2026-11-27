@@ -1,0 +1,23 @@
+{
+  "name": "fixtures",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/server.ts",
+    "./world": "./src/world.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "mcp-common": "workspace:*",
+    "mcp-github": "workspace:*",
+    "mcp-google": "workspace:*",
+    "mcp-salesforce": "workspace:*",
+    "mcp-slack": "workspace:*",
+    "oauth": "workspace:*",
+    "runtime": "workspace:*"
+  }
+}
