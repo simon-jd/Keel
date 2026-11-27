@@ -5,7 +5,7 @@ import { handleGithub } from './providers/github.js';
 import { handleGoogle } from './providers/google.js';
 import { handleSalesforce } from './providers/salesforce.js';
 import { handleSlack } from './providers/slack.js';
-import { createState, replaceWorld, type FixtureState, type ProviderResult, type World } from './world.js';
+import { createState, raceKey, replaceWorld, type FixtureState, type ProviderResult, type World } from './world.js';
 
 export type { World, GithubWorld, GoogleWorld, SlackWorld, SalesforceWorld, Injection } from './world.js';
 
@@ -15,6 +15,8 @@ export type { World, GithubWorld, GoogleWorld, SlackWorld, SalesforceWorld, Inje
 //   OAuth token exchange: <origin>/oauth/<provider>/token
 // Race resources: sfdc://<Object>/<Id> and calendar://<calendarId>/events/<eventId>.
 // A race applies on the next write to that resource, after the request is received and before the write runs.
+// It must name an existing record or event (404 otherwise). Like a real concurrent edit it advances the version
+// (SystemModstamp by at least one second, a new ETag) unless the mutation sets that field itself.
 
 function readBody(req: IncomingMessage): Promise<Buffer> {
     return new Promise((resolve, reject) => {
@@ -80,7 +82,9 @@ function admin(state: FixtureState, method: string, url: URL, raw: Buffer): Prov
         if (!body || typeof body['resource'] !== 'string' || !body['resource'] || !mutation || typeof mutation !== 'object' || Array.isArray(mutation)) {
             return { handled: true, status: 400, body: { error: 'RACE_INVALID' } };
         }
-        state.races.set(body['resource'], mutation as Record<string, unknown>);
+        const resource = raceKey(state, body['resource']);
+        if (!resource) return { handled: true, status: 404, body: { error: 'RACE_RESOURCE_UNKNOWN' } };
+        state.races.set(resource, mutation as Record<string, unknown>);
         return { handled: true, status: 200, body: { armed: true } };
     }
     if (url.pathname === '/admin/webhook' && method === 'POST') {

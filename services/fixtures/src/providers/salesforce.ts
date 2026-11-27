@@ -1,5 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import { applyMutation, injectionText, noteWrite, takeRace, type FixtureState, type ProviderResult, type SalesforceRecord } from '../world.js';
+import { applyMutation, injectionText, noteWrite, raceStamp, takeRace, writeStamp, type FixtureState, type ProviderResult, type SalesforceRecord } from '../world.js';
 
 const RECORD_LOCK = new Set(['Id', 'SystemModstamp', 'attributes']);
 
@@ -235,7 +235,11 @@ export function handleSalesforce(state: FixtureState, method: string, url: URL, 
     const body = jsonObject(raw);
     if (!body) return json(400, {});
     const mutation = takeRace(state, [`sfdc://${key}/${id}`, path]);
-    if (mutation) applyMutation(record, mutation);
+    if (mutation) {
+        const previous = record.SystemModstamp;
+        applyMutation(record, mutation);
+        if (!('SystemModstamp' in mutation)) record.SystemModstamp = raceStamp(previous);
+    }
     if (!unmodifiedSince(record.SystemModstamp, header(headers, 'if-unmodified-since'))) {
         return json(412, [{ errorCode: 'PRECONDITION_FAILED', message: 'The record was modified.' }]);
     }
@@ -243,6 +247,6 @@ export function handleSalesforce(state: FixtureState, method: string, url: URL, 
         if (RECORD_LOCK.has(field)) continue;
         record[field] = value;
     }
-    record.SystemModstamp = new Date().toISOString();
+    record.SystemModstamp = writeStamp(record.SystemModstamp);
     return json(204);
 }

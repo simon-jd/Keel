@@ -1,5 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import { applyMutation, noteWrite, overlay, takeRace, type CalendarEvent, type FixtureState, type GmailMessage, type ProviderResult } from '../world.js';
+import { applyMutation, nextEtag, noteWrite, overlay, takeRace, type CalendarEvent, type FixtureState, type GmailMessage, type ProviderResult } from '../world.js';
 
 const SCOPES = [
     'openid', 'email',
@@ -137,17 +137,21 @@ function updateEvent(state: FixtureState, method: string, path: string, headers:
     const body = jsonObject(raw);
     if (!body) return json(400, {});
     const mutation = takeRace(state, [`calendar://${event.calendarId}/events/${event.id}`, path]);
-    if (mutation) applyMutation(event as unknown as Record<string, unknown>, mutation);
+    if (mutation) {
+        applyMutation(event as unknown as Record<string, unknown>, mutation);
+        if (!('etag' in mutation)) event.etag = nextEtag(state);
+        if (!('updated' in mutation)) event.updated = new Date().toISOString();
+    }
     const match = header(headers, 'if-match');
-    if (match !== undefined && !etagTokens(match).includes(event.etag)) {
+    const tokens = etagTokens(match);
+    if (match !== undefined && !tokens.includes('*') && !tokens.includes(event.etag)) {
         return json(412, { error: { code: 412, message: 'Precondition Failed' } }, { ETag: `"${event.etag}"` });
     }
     for (const [key, value] of Object.entries(body)) {
         if (EVENT_LOCK.has(key)) continue;
         (event as unknown as Record<string, unknown>)[key] = value;
     }
-    state.seq += 1;
-    event.etag = `e${state.seq}`;
+    event.etag = nextEtag(state);
     event.updated = new Date().toISOString();
     return json(200, present(event), { ETag: `"${event.etag}"` });
 }

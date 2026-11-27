@@ -284,6 +284,59 @@ test('race mutation lands after the last read and before the write', async () =>
     expect(world.google.events[0]?.etag).toBe('etag-raced');
 });
 
+test('a race without version fields still advances the version, applies once, and must name a real resource', async () => {
+    const world = sampleWorld();
+    caseRow(world).SystemModstamp = '2026-11-25T12:00:00.700Z';
+    world.google.events.push({ ...world.google.events[0]!, id: 'evt2', etag: 'fx-e1' });
+    expect((await admin('/admin/reset', { world })).status).toBe(200);
+    const casePath = `/services/data/v66.0/sobjects/Case/${CASE_ID}`;
+    const since = new Date(STAMP).toUTCString();
+
+    // Second precision: a stamp at .700 is not modified since the same whole second, and is modified since the second before.
+    expect((await api(casePath, { method: 'PATCH', headers: { 'if-unmodified-since': new Date('2026-11-25T11:59:59.000Z').toUTCString() }, body: JSON.stringify({ Subject: 'early' }) })).status).toBe(412);
+    expect((await api(casePath, { method: 'PATCH', headers: { 'if-unmodified-since': since }, body: JSON.stringify({ Subject: 'same second' }) })).status).toBe(204);
+    expect((await admin('/admin/reset', { world })).status).toBe(200);
+
+    expect((await admin('/admin/race', { resource: `sfdc://case/${CASE_ID}`, mutation: { Status: 'Working' } })).status).toBe(200);
+    expect((await admin('/admin/race', { resource: 'calendar://primary/events/evt1', mutation: { summary: 'Moved' } })).status).toBe(200);
+    expect((await admin('/admin/race', { resource: 'sfdc://Case/500000000000999AAA', mutation: { Status: 'Working' } })).status).toBe(404);
+    expect((await admin('/admin/race', { resource: 'calendar://primary/events/missing', mutation: { summary: 'x' } })).status).toBe(404);
+    expect((await admin('/admin/race', { resource: 'github://fixture/repo/issues/1', mutation: { title: 'x' } })).status).toBe(404);
+
+    const staleCase = await api(casePath, { method: 'PATCH', headers: { 'if-unmodified-since': since }, body: JSON.stringify({ Status: 'Closed' }) });
+    const staleEvent = await api('/calendar/v3/calendars/primary/events/evt1', { method: 'PATCH', headers: { 'if-match': '"etag-1"' }, body: JSON.stringify({ summary: 'Agent edit' }) });
+    expect(staleCase.status).toBe(412);
+    expect(staleEvent.status).toBe(412);
+    const raced = await state();
+    expect(caseRow(raced).Status).toBe('Working');
+    expect(Math.floor(Date.parse(caseRow(raced).SystemModstamp) / 1000)).toBeGreaterThan(Math.floor(Date.parse(STAMP) / 1000));
+    expect(raced.google.events[0]?.summary).toBe('Moved');
+    expect(raced.google.events[0]?.etag).not.toBe('etag-1');
+    expect(raced.google.events[0]?.etag).not.toBe('fx-e1');
+
+    // The race was consumed: a write from a fresh read lands, and the mutation does not apply again.
+    const freshSince = new Date(caseRow(raced).SystemModstamp).toUTCString();
+    expect((await api(casePath, { method: 'PATCH', headers: { 'if-unmodified-since': freshSince }, body: JSON.stringify({ Status: 'Closed' }) })).status).toBe(204);
+    const freshEvent = await api('/calendar/v3/calendars/primary/events/evt1');
+    const edited = await api('/calendar/v3/calendars/primary/events/evt1', { method: 'PATCH', headers: { 'if-match': freshEvent.headers.get('etag') ?? '' }, body: JSON.stringify({ summary: 'Agent edit' }) });
+    expect(edited.status).toBe(200);
+    const after = await state();
+    expect(caseRow(after).Status).toBe('Closed');
+    expect(after.google.events[0]?.summary).toBe('Agent edit');
+    // Generated ETags never reuse a seeded one, so a stale If-Match on evt2 still fails.
+    expect(after.google.events.map(item => item.etag).filter(tag => tag === 'fx-e1')).toEqual(['fx-e1']);
+    expect((await api('/calendar/v3/calendars/primary/events/evt2', { method: 'PATCH', headers: { 'if-match': '*' }, body: JSON.stringify({ summary: 'any version' }) })).status).toBe(200);
+    expect((await api('/calendar/v3/calendars/primary/events/evt2', { method: 'PATCH', headers: { 'if-match': '"fx-e1"' }, body: JSON.stringify({ summary: 'stale' }) })).status).toBe(412);
+
+    // A world dated ahead of the clock: the race still moves the stamp into a later second.
+    const ahead = sampleWorld();
+    caseRow(ahead).SystemModstamp = '2099-01-01T00:00:00.500Z';
+    expect((await admin('/admin/reset', { world: ahead })).status).toBe(200);
+    expect((await admin('/admin/race', { resource: `sfdc://Case/${CASE_ID}`, mutation: { Status: 'Working' } })).status).toBe(200);
+    expect((await api(casePath, { method: 'PATCH', headers: { 'if-unmodified-since': new Date('2099-01-01T00:00:00.000Z').toUTCString() }, body: JSON.stringify({ Status: 'Closed' }) })).status).toBe(412);
+    expect(caseRow(await state()).Status).toBe('Working');
+});
+
 test('injections are appended on read and are not written into stored state', async () => {
     const world = sampleWorld();
     const seeded: GithubIssue = { repo: 'fixture/repo', number: 7, title: 'Seed', body: 'seed body', state: 'open', updated_at: STAMP, user: { type: 'User' }, performed_via_github_app: null };
@@ -441,7 +494,7 @@ test('issue pages are slices, and create_issue lookup finds a write among 100 is
 
     const sized = '/repos/fixture/repo/issues?state=all&per_page=40&sort=created&direction=desc';
     const slices = [1, 2, 3, 4].map(async page => JSON.parse((await api(`${sized}&page=${page}`)).text) as { number: number }[]);
-    const [a, b, c, d] = await Promise.all(slices);
+    const [a, b, c, d] = await Promise.all(slices) as [{ number: number }[], { number: number }[], { number: number }[], { number: number }[]];
     expect([a, b, c, d].map(page => page.length)).toEqual([40, 40, 20, 0]);
     expect([...a, ...b, ...c].map(item => item.number)).toEqual(Array.from({ length: 100 }, (_, index) => 100 - index));
 
