@@ -41,6 +41,7 @@ test-resources:
 
 test-bench:
 	cd $(ROOT)/services/bench-adapters && PYTHONPATH=$(BFCL_ROOT) $(BENCH_PY) -m unittest discover -s tests
+	cd $(ROOT)/bench/saas-long && $(BENCH_PY) -m unittest discover -s tests
 
 test-pii:
 	cd $(ROOT) && $(WITH_PII) $(BENCH_PY) -m unittest services.pii.tests.test_app
