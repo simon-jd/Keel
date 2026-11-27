@@ -294,6 +294,43 @@ test('hook context seq is the step seq', async () => {
   expect((await db.checkpointOf(id))?.nextSeq).toBe(3);
 });
 
+test('a timed-out hook does not overwrite provenance recorded after the timeout', async () => {
+  const finished: SessionState = {
+    checkpoint: { version: 1, fingerprint: '', limits: { modelCalls: 1, toolCalls: 1 }, used: { modelCalls: 0, toolCalls: 0 }, messages: [], nextSeq: 0, corrections: 0, pending: [], deliveries: [] },
+    plan: [], progress: '', activeTools: [], provenanceIndex: { freeText: [], freeIds: [], structured: [], structuredIds: [] },
+  };
+  const wrote = await runHooks([{
+    name: 'write', events: ['PostTool'],
+    async run(ctx) {
+      ctx.state.provenanceIndex.freeIds = ['fresh'];
+      return { kind: 'allow' };
+    },
+  }], { runId: randomUUID(), tenantId: 'tenant-a', seq: 1, event: 'PostTool', state: finished }, { id: '1' });
+  expect(wrote.decision).toEqual({ kind: 'allow' });
+  expect(wrote.trail[0]?.error).toBeUndefined();
+  expect(finished.provenanceIndex.freeIds).toEqual(['fresh']);
+
+  const provenanceIndex = { freeText: [] as string[], freeIds: ['before'], structured: [] as string[], structuredIds: [] as string[] };
+  const live: SessionState = {
+    checkpoint: { version: 1, fingerprint: '', limits: { modelCalls: 1, toolCalls: 1 }, used: { modelCalls: 0, toolCalls: 0 }, messages: [], nextSeq: 0, corrections: 0, pending: [], deliveries: [] },
+    plan: [], progress: '', activeTools: [], provenanceIndex,
+  };
+  let release: () => void = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const pending = runHooks([{
+    name: 'slow', events: ['PostTool'], timeoutMs: 20,
+    async run() { await gate; return { kind: 'allow' }; },
+  }], { runId: randomUUID(), tenantId: 'tenant-a', seq: 1, event: 'PostTool', state: live }, { id: '1' });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  live.provenanceIndex.freeIds = ['kept'];
+  release();
+  const outcome = await pending;
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(outcome.trail[0]?.error).toBe('timeout');
+  expect(outcome.decision).toEqual({ kind: 'allow' });
+  expect(live.provenanceIndex.freeIds).toEqual(['kept']);
+});
+
 test('runHooks fail-closed table', async () => {
   const failures = ['timeout', 'async', 'sync', 'bad'] as const;
   for (const event of HOOK_EVENTS) {

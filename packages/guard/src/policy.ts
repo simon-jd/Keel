@@ -39,6 +39,11 @@ export function createGuard(options: GuardOptions = {}): SecurityPolicy {
   };
 }
 
+/** Host preflight: a tool is admitted only when its spec is well-formed and the capability and plan gates pass. */
+export function preflightAllows(tool: string, spec: { sideEffect: boolean } | undefined, gate: { enabled: boolean; names: readonly string[]; plan: readonly string[] | null }): boolean {
+  return !!spec && typeof spec.sideEffect === 'boolean' && (!gate.enabled || gate.names.includes(tool)) && (gate.plan === null || gate.plan.includes(tool));
+}
+
 /** CPU controlled harness adapter. The caller supplies only trusted initial policy;
  * observed tool output monotonically taints every later sensitive model argument. */
 export function createControlledGuard(options: GuardOptions = {}) {

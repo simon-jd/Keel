@@ -31,17 +31,31 @@ export type SessionEndPayload = { result: RunResult };
 
 type Race = { tag: 'timeout' } | { tag: 'reject' } | { tag: 'value'; value: unknown };
 
+/** The hook sees a clone. Copy the provenance index back onto the live session object so a later save keeps it. */
+function restoreProvenance(live: SessionState, edited: SessionState): void {
+  const next = edited.provenanceIndex;
+  const current = live.provenanceIndex;
+  if (!next || !current) return;
+  current.freeText = [...next.freeText];
+  current.freeIds = [...next.freeIds];
+  current.structured = [...next.structured];
+  current.structuredIds = [...next.structuredIds];
+}
+
 export async function runHooks(hooks: Hook[], ctx: HookContext, payload: unknown): Promise<{ decision: HookDecision; trail: HookTrailEntry[] }> {
   const trail: HookTrailEntry[] = [];
   for (const hook of hooks) {
     const started = performance.now();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<Race>(resolve => { timer = setTimeout(() => resolve({ tag: 'timeout' }), hook.timeoutMs ?? DEFAULT_HOOK_TIMEOUT_MS); });
+    const state = structuredClone(ctx.state) as SessionState;
     const call = Promise.resolve()
-      .then(() => hook.run({ ...ctx, state: structuredClone(ctx.state) }, structuredClone(payload)))
-      .then(value => ({ tag: 'value', value }) satisfies Race, () => ({ tag: 'reject' }) satisfies Race);
+      .then(() => hook.run({ ...ctx, state }, structuredClone(payload)))
+      .then(value => ({ tag: 'value' as const, value }), () => ({ tag: 'reject' as const }));
     const winner = await Promise.race([call, timeout]);
     clearTimeout(timer);
+    // A late settlement lost the race. Copying its snapshot would replace identifiers recorded after the timeout.
+    if (winner.tag !== 'timeout') restoreProvenance(ctx.state as SessionState, state);
     const ms = Math.round(performance.now() - started);
     let error: 'timeout' | 'hook_error' | undefined;
     let decision: HookDecision;
