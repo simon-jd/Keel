@@ -4,7 +4,14 @@
   "type": "module",
   "exports": {
     "./types": "./src/types.ts",
-    "./fake": "./src/fake.ts"
+    "./fake": "./src/fake.ts",
+    "./canonicalJson": "./src/canonicalJson.ts",
+    "./grant": "./src/grant.ts",
+    "./runnerClient": "./src/runnerClient.ts"
+  },
+  "dependencies": {
+    "@grpc/grpc-js": "1.14.6",
+    "@grpc/proto-loader": "0.8.1"
   },
   "scripts": {
     "test": "vitest run",

@@ -1,0 +1,29 @@
+{
+  "seed": 2956724753,
+  "cases": [
+    {
+      "name": "fence",
+      "code": 9,
+      "message": "lease_fenced",
+      "reason": "lease_fenced",
+      "domain": "holdfast.runner",
+      "detailsHex": "0809120c6c656173655f66656e6365641a4b0a28747970652e676f6f676c65617069732e636f6d2f676f6f676c652e7270632e4572726f72496e666f121f0a0c6c656173655f66656e636564120f686f6c64666173742e72756e6e6572"
+    },
+    {
+      "name": "other",
+      "code": 9,
+      "message": "lease_fenced",
+      "reason": "lease_fenced",
+      "domain": "other.example",
+      "detailsHex": "0809120c6c656173655f66656e6365641a490a28747970652e676f6f676c65617069732e636f6d2f676f6f676c652e7270632e4572726f72496e666f121d0a0c6c656173655f66656e636564120d6f746865722e6578616d706c65"
+    },
+    {
+      "name": "metadata",
+      "code": 10,
+      "message": "conflict",
+      "reason": "conflict",
+      "domain": "holdfast.runner",
+      "detailsHex": "080a1208636f6e666c6963741a500a28747970652e676f6f676c65617069732e636f6d2f676f6f676c652e7270632e4572726f72496e666f12240a08636f6e666c696374120f686f6c64666173742e72756e6e65721a070a026f70120131"
+    }
+  ]
+}

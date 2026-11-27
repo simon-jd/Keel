@@ -36,7 +36,14 @@ importers:
 
   packages/evals: {}
 
-  packages/executor: {}
+  packages/executor:
+    dependencies:
+      '@grpc/grpc-js':
+        specifier: 1.14.6
+        version: 1.14.6
+      '@grpc/proto-loader':
+        specifier: 0.8.1
+        version: 0.8.1
 
   packages/guard: {}
 
