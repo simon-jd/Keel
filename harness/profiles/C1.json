@@ -1,0 +1,15 @@
+{
+  "name": "C1",
+  "hooks": ["all-prov"],
+  "context": "none",
+  "offload": false,
+  "subagents": false,
+  "skills": false,
+  "toolLoading": "eager",
+  "systemPrompt": false,
+  "promptLayout": "stable_prefix",
+  "budget": {
+    "modelCalls": 8,
+    "toolCalls": 16
+  }
+}
