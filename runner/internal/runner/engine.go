@@ -13,11 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
 	"holdfast/runner/internal/artifact"
 	"holdfast/runner/internal/domain"
 	"holdfast/runner/internal/sandbox"
 	"holdfast/runner/internal/telemetry"
-	"go.opentelemetry.io/otel/trace"
 )
 
 type Engine struct {
@@ -236,7 +236,7 @@ func (e *Engine) StartOperation(ctx context.Context, r OperationRequest) (Operat
 		return Operation{}, err
 	}
 	switch r.Kind {
-	case "list_files", "read_file", "search_code", "apply_patch", "run_command", "get_diff", "verify":
+	case "list_files", "read_file", "search_code", "apply_patch", "run_command", "get_diff", "hash_files", "verify":
 	default:
 		return Operation{}, domain.ErrInvalid
 	}
@@ -585,6 +585,32 @@ func (e *Engine) complete(o Operation, status Status, result json.RawMessage, ex
 	if err != nil {
 		e.unknown(o, err)
 	}
+}
+
+func (e *Engine) GetArtifact(ctx context.Context, r ArtifactRequest) (io.ReadCloser, error) {
+	if err := e.authorize(r.WorkspaceRequest, "inspect"); err != nil {
+		return nil, err
+	}
+	if r.Ref.Kind != "operation_receipt" && r.Ref.Kind != "operation_log" {
+		return nil, fmt.Errorf("%w: artifact kind is not a receipt or log", domain.ErrInvalid)
+	}
+	if r.Ref.TenantID != r.TenantID || r.Ref.RunID != r.RunID {
+		return nil, domain.ErrForbidden
+	}
+	w, err := e.journal.workspace(ctx, r.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	if err = workspaceBinding(w, r.WorkspaceRequest); err != nil {
+		return nil, err
+	}
+	if r.Epoch < w.Epoch {
+		return nil, domain.ErrFenced
+	}
+	if err = e.journal.artifactVisible(ctx, r.WorkspaceID, r.Ref); err != nil {
+		return nil, err
+	}
+	return e.config.Artifacts.Open(ctx, r.TenantID, r.RunID, r.Ref)
 }
 
 func (e *Engine) InspectOperation(ctx context.Context, r InspectRequest) (Operation, error) {

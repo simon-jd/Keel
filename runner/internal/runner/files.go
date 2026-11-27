@@ -67,6 +67,9 @@ type CommandArgs struct {
 type VerifyArgs struct {
 	Target bool `json:"target,omitempty"`
 }
+type HashArgs struct {
+	Paths []string `json:"paths"`
+}
 type DiffEntry struct {
 	Path             string `json:"path"`
 	BeforeSHA256     string `json:"before_sha256,omitempty"`
@@ -370,6 +373,38 @@ func (e *Engine) applyPatch(ctx context.Context, o Operation, before tree) (json
 	return json.Marshal(map[string]any{"changed_files": len(args.Files)})
 }
 
+type hashFile struct {
+	Path   string `json:"path"`
+	SHA256 string `json:"sha256"`
+}
+
+func (e *Engine) hashFiles(before tree, raw []byte) (json.RawMessage, error) {
+	var args HashArgs
+	if err := decodeArgs(raw, &args); err != nil {
+		return nil, err
+	}
+	if args.Paths == nil {
+		return nil, fmt.Errorf("%w: hash_files requires paths", domain.ErrInvalid)
+	}
+	if len(args.Paths) > 10000 {
+		return nil, domain.ErrCapacity
+	}
+	files := make([]hashFile, 0, len(args.Paths))
+	for _, name := range args.Paths {
+		if err := safePath(name); err != nil {
+			return nil, fmt.Errorf("%w: path is outside the workspace", domain.ErrInvalid)
+		}
+		record, ok := before[name]
+		if !ok {
+			return nil, fmt.Errorf("%w: no such file", domain.ErrNotFound)
+		}
+		files = append(files, hashFile{Path: name, SHA256: record.SHA256})
+	}
+	return json.Marshal(struct {
+		Files []hashFile `json:"files"`
+	}{Files: files})
+}
+
 func (e *Engine) fileTool(ctx context.Context, o Operation, before tree) (json.RawMessage, error) {
 	switch o.Request.Kind {
 	case "list_files":
@@ -459,6 +494,8 @@ func (e *Engine) fileTool(ctx context.Context, o Operation, before tree) (json.R
 			diff = append(diff, DiffEntry{Path: name, BeforeSHA256: old.SHA256, AfterSHA256: current.SHA256, Before: string(old.Content), After: string(current.Content), Deleted: !newOK, BeforeExecutable: old.Executable, AfterExecutable: current.Executable})
 		}
 		return json.Marshal(map[string]any{"files": diff, "base_hash": treeHash(base), "workspace_hash": treeHash(before)})
+	case "hash_files":
+		return e.hashFiles(before, o.Request.Args)
 	default:
 		return nil, fmt.Errorf("%w: unknown file tool", domain.ErrInvalid)
 	}

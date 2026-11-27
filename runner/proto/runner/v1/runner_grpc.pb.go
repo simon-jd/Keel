@@ -27,6 +27,7 @@ const (
 	RunnerService_StopWorkspace_FullMethodName    = "/holdfast.runner.v1.RunnerService/StopWorkspace"
 	RunnerService_SealSnapshot_FullMethodName     = "/holdfast.runner.v1.RunnerService/SealSnapshot"
 	RunnerService_ReleaseWorkspace_FullMethodName = "/holdfast.runner.v1.RunnerService/ReleaseWorkspace"
+	RunnerService_GetArtifact_FullMethodName      = "/holdfast.runner.v1.RunnerService/GetArtifact"
 )
 
 // RunnerServiceClient is the client API for RunnerService service.
@@ -41,6 +42,8 @@ type RunnerServiceClient interface {
 	StopWorkspace(ctx context.Context, in *WorkspaceRequest, opts ...grpc.CallOption) (*StopReceipt, error)
 	SealSnapshot(ctx context.Context, in *WorkspaceRequest, opts ...grpc.CallOption) (*Snapshot, error)
 	ReleaseWorkspace(ctx context.Context, in *WorkspaceRequest, opts ...grpc.CallOption) (*ReleaseResult, error)
+	// GetArtifact streams a published receipt or log. The grant must include inspect.
+	GetArtifact(ctx context.Context, in *GetArtifactRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Chunk], error)
 }
 
 type runnerServiceClient struct {
@@ -131,6 +134,25 @@ func (c *runnerServiceClient) ReleaseWorkspace(ctx context.Context, in *Workspac
 	return out, nil
 }
 
+func (c *runnerServiceClient) GetArtifact(ctx context.Context, in *GetArtifactRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[Chunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &RunnerService_ServiceDesc.Streams[0], RunnerService_GetArtifact_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[GetArtifactRequest, Chunk]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunnerService_GetArtifactClient = grpc.ServerStreamingClient[Chunk]
+
 // RunnerServiceServer is the server API for RunnerService service.
 // All implementations must embed UnimplementedRunnerServiceServer
 // for forward compatibility.
@@ -143,6 +165,8 @@ type RunnerServiceServer interface {
 	StopWorkspace(context.Context, *WorkspaceRequest) (*StopReceipt, error)
 	SealSnapshot(context.Context, *WorkspaceRequest) (*Snapshot, error)
 	ReleaseWorkspace(context.Context, *WorkspaceRequest) (*ReleaseResult, error)
+	// GetArtifact streams a published receipt or log. The grant must include inspect.
+	GetArtifact(*GetArtifactRequest, grpc.ServerStreamingServer[Chunk]) error
 	mustEmbedUnimplementedRunnerServiceServer()
 }
 
@@ -176,6 +200,9 @@ func (UnimplementedRunnerServiceServer) SealSnapshot(context.Context, *Workspace
 }
 func (UnimplementedRunnerServiceServer) ReleaseWorkspace(context.Context, *WorkspaceRequest) (*ReleaseResult, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReleaseWorkspace not implemented")
+}
+func (UnimplementedRunnerServiceServer) GetArtifact(*GetArtifactRequest, grpc.ServerStreamingServer[Chunk]) error {
+	return status.Error(codes.Unimplemented, "method GetArtifact not implemented")
 }
 func (UnimplementedRunnerServiceServer) mustEmbedUnimplementedRunnerServiceServer() {}
 func (UnimplementedRunnerServiceServer) testEmbeddedByValue()                       {}
@@ -342,6 +369,17 @@ func _RunnerService_ReleaseWorkspace_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _RunnerService_GetArtifact_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(GetArtifactRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(RunnerServiceServer).GetArtifact(m, &grpc.GenericServerStream[GetArtifactRequest, Chunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type RunnerService_GetArtifactServer = grpc.ServerStreamingServer[Chunk]
+
 // RunnerService_ServiceDesc is the grpc.ServiceDesc for RunnerService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -382,6 +420,12 @@ var RunnerService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _RunnerService_ReleaseWorkspace_Handler,
 		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "GetArtifact",
+			Handler:       _RunnerService_GetArtifact_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "proto/runner/v1/runner.proto",
 }

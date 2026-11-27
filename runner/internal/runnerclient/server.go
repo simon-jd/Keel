@@ -2,6 +2,7 @@ package runnerclient
 
 import (
 	"context"
+	"io"
 	"time"
 
 	"holdfast/runner/internal/domain"
@@ -14,6 +15,7 @@ type rpcServer struct {
 	service          runner.Service
 	fault            func(string, runner.OperationRequest) error
 	maxOperationTime time.Duration
+	chunkBytes       int
 }
 
 func (s *rpcServer) PrepareWorkspace(ctx context.Context, v *pb.PrepareWorkspaceRequest) (*pb.Workspace, error) {
@@ -113,6 +115,38 @@ func (s *rpcServer) SealSnapshot(ctx context.Context, v *pb.WorkspaceRequest) (*
 		return nil, err
 	}
 	return &pb.Snapshot{Workspace: workspace(snapshot.Workspace), Sha256: snapshot.Hash, Artifact: artifactRef(snapshot.Artifact)}, nil
+}
+func (s *rpcServer) GetArtifact(req *pb.GetArtifactRequest, stream pb.RunnerService_GetArtifactServer) error {
+	if req == nil || s.chunkBytes < 1 {
+		return domain.ErrInvalid
+	}
+	binding, err := fromBinding(req.Binding)
+	if err != nil {
+		return err
+	}
+	body, err := s.service.GetArtifact(stream.Context(), runner.ArtifactRequest{WorkspaceRequest: binding, Ref: fromArtifact(req.Ref)})
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	buf := make([]byte, s.chunkBytes)
+	for {
+		if err = stream.Context().Err(); err != nil {
+			return err
+		}
+		n, readErr := body.Read(buf)
+		if n > 0 {
+			if err = stream.Send(&pb.Chunk{Data: append([]byte(nil), buf[:n]...)}); err != nil {
+				return err
+			}
+		}
+		if readErr == io.EOF {
+			return nil
+		}
+		if readErr != nil {
+			return readErr
+		}
+	}
 }
 func (s *rpcServer) ReleaseWorkspace(ctx context.Context, v *pb.WorkspaceRequest) (*pb.ReleaseResult, error) {
 	if v == nil {

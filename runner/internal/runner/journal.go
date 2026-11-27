@@ -382,6 +382,61 @@ func (j *journal) completeAdoption(ctx context.Context, r WorkspaceRequest) (Wor
 	return j.workspace(ctx, r.WorkspaceID)
 }
 
+func (j *journal) artifactVisible(ctx context.Context, workspace domain.ID, ref artifact.Ref) error {
+	if ref.ObjectKey == "" || ref.SHA256 == "" || ref.Size < 0 {
+		return domain.ErrInvalid
+	}
+	var raw string
+	err := j.db.QueryRowContext(ctx, `SELECT ref_json FROM runner_artifacts WHERE object_key=?`, ref.ObjectKey).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	var pinned artifact.Ref
+	if json.Unmarshal([]byte(raw), &pinned) != nil {
+		return domain.ErrConflict
+	}
+	// Kind describes the caller's use. The published identity is the object.
+	pinned.Kind = ref.Kind
+	if pinned != ref {
+		return domain.ErrNotFound
+	}
+	rows, err := j.db.QueryContext(ctx, `SELECT receipt_json, result_json FROM operations WHERE workspace_id=? AND tenant_id=? AND run_id=?`, workspace, ref.TenantID, ref.RunID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var receipt, result string
+		if err = rows.Scan(&receipt, &result); err != nil {
+			return err
+		}
+		if artifactRefJSON(receipt, ref) || logArtifactJSON(result, ref) {
+			return nil
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	return domain.ErrNotFound
+}
+
+func artifactRefJSON(raw string, ref artifact.Ref) bool {
+	var got artifact.Ref
+	return json.Unmarshal([]byte(raw), &got) == nil && got == ref
+}
+
+func logArtifactJSON(raw string, ref artifact.Ref) bool {
+	var body struct {
+		Log *struct {
+			Artifact artifact.Ref `json:"artifact"`
+		} `json:"log"`
+	}
+	return json.Unmarshal([]byte(raw), &body) == nil && body.Log != nil && body.Log.Artifact == ref
+}
+
 func (j *journal) pinArtifact(ctx context.Context, ref artifact.Ref) error {
 	if ref.ObjectKey == "" || ref.SHA256 == "" {
 		return domain.ErrInvalid

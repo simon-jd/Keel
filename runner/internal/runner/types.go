@@ -4,6 +4,7 @@ package runner
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"time"
 
 	"holdfast/runner/internal/artifact"
@@ -62,6 +63,10 @@ type OperationRequest struct {
 type InspectRequest struct {
 	WorkspaceRequest
 	OperationID domain.ID `json:"operation_id"`
+}
+type ArtifactRequest struct {
+	WorkspaceRequest
+	Ref artifact.Ref `json:"ref"`
 }
 type Workspace struct {
 	TenantID        domain.ID `json:"tenant_id"`
@@ -128,4 +133,5 @@ type Service interface {
 	StopWorkspace(context.Context, WorkspaceRequest) (StopReceipt, error)
 	SealSnapshot(context.Context, WorkspaceRequest) (Snapshot, error)
 	ReleaseWorkspace(context.Context, WorkspaceRequest) (ReleaseResult, error)
+	GetArtifact(context.Context, ArtifactRequest) (io.ReadCloser, error)
 }

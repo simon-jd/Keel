@@ -5,11 +5,11 @@ import (
 	"sync"
 	"time"
 
-	"holdfast/runner/internal/domain"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	semconv "go.opentelemetry.io/otel/semconv/v1.38.0"
 	"go.opentelemetry.io/otel/trace"
+	"holdfast/runner/internal/domain"
 )
 
 // Outcome is deliberately finite. Unrecognized values map to "other" before
@@ -57,7 +57,7 @@ func providerLabel(value string) string {
 }
 func effectLabel(value string) string {
 	switch value {
-	case "list_files", "read_file", "search", "apply_patch", "run_command", "get_diff", "finish", "verify", "verify_target", "verify_regression", "baseline", "stop", "adopt", "prepare", "release":
+	case "list_files", "read_file", "search", "apply_patch", "run_command", "get_diff", "hash_files", "finish", "verify", "verify_target", "verify_regression", "baseline", "stop", "adopt", "prepare", "release":
 		return value
 	default:
 		return "other"
