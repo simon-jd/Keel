@@ -15,6 +15,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'scripts'))
 from resources import BATCH_MEMORY_LIMIT, admit_resources
 from local_models import MODELS, POOLING_MODELS, judge_max_tokens, model_key, pooling_command, vllm_command
+from profile_database import profile_database_required, start_profile_database, stop_profile_database
 
 def judge_command(root,samples,output,rubric=None,versions=None,concurrency=None,max_tokens=None):
     """Judge run against the already-started local backend. Default: Task 9 rubric, prompt versions v1 and v2, serial."""
@@ -25,10 +26,11 @@ def judge_command(root,samples,output,rubric=None,versions=None,concurrency=None
     if max_tokens:command+=['--max-tokens',str(max_tokens)]
     return command
 
-def matrix_command(python,root,manifest,results,max_jobs,artifacts=None):
+def matrix_command(python,root,manifest,results,max_jobs,artifacts=None,profile=None):
     """Task 8/10 matrix batch. `artifacts` gives the run its own private artifact store."""
     command=[python,str(root/'services/bench-adapters/run_matrix.py'),'run',manifest,results,'--max-jobs',str(max_jobs)]
     if artifacts:command+=['--artifacts',str(artifacts.resolve())]
+    if profile:command+=['--profile',profile]
     return command
 
 def rag_answer_command(root,prepared,output):
@@ -39,15 +41,19 @@ def langfuse_command(root,spec,output):
     """Task 4: real runAgent runs traced OTLP -> collector -> local Langfuse, against the already-started backend."""
     return [str(root/'node_modules/.bin/tsx'),str(root/'packages/runtime/src/langfuseRun.ts'),'run',str(spec.resolve()),str(output.resolve())]
 
-def security_command(python,root,manifest,output,model_id):
+def security_command(python,root,manifest,output,model_id,profile=None):
     """Task 13 matrix run against the already-started local backend."""
     # Absolute: the TS controlled runner resolves journal paths from packages/runtime.
-    return [python,str(root/'services/bench-adapters/security_matrix.py'),'run','--input',str(manifest.resolve()),'--output',str(output.resolve()),'--model-id',model_id]
+    command=[python,str(root/'services/bench-adapters/security_matrix.py'),'run','--input',str(manifest.resolve()),'--output',str(output.resolve()),'--model-id',model_id]
+    if profile:command+=['--profile',profile]
+    return command
 
-def security_full_command(python,root,manifest,output,workers,deadline_seconds):
+def security_full_command(python,root,manifest,output,workers,deadline_seconds,profile=None):
     """Phase 6 full AgentDojo matrix: concurrent episodes, resumable output directory."""
-    return [python,str(root/'services/bench-adapters/security_matrix.py'),'run-full','--input',str(manifest.resolve()),'--output',str(output.resolve()),
+    command=[python,str(root/'services/bench-adapters/security_matrix.py'),'run-full','--input',str(manifest.resolve()),'--output',str(output.resolve()),
             '--workers',str(workers),'--deadline-seconds',str(deadline_seconds)]
+    if profile:command+=['--profile',profile]
+    return command
 
 # Phase 6 retrieval stages: which local model each stage serves (see packages/rag/src/beirRun.ts).
 RAG_BEIR_STAGES = {'embed': 'bge-base-en-v1.5', 'rerank-ce': 'bge-reranker-base', 'rerank-llm': 'qwen3-8b-awq'}
@@ -74,7 +80,9 @@ def main():
     parser.add_argument('--langfuse',choices=sorted(MODELS))
     # Tighter batch memory reservation when other Holdfast services (the Langfuse stack) are running.
     parser.add_argument('--memory-limit',type=int,default=BATCH_MEMORY_LIMIT)
-    parser.add_argument('--artifacts',type=Path);args=parser.parse_args()
+    parser.add_argument('--artifacts',type=Path)
+    parser.add_argument('--profile')
+    args=parser.parse_args()
     if not 0<args.seconds<=14000 or not 0<args.max_jobs<=1000 or not 1<=args.workers<=16:raise ValueError('INVALID_BATCH_LIMIT')
     if os.environ.get('HF_HOME')!='/home/postedism/.cache/huggingface' or os.environ.get('OPENAI_BASE_URL')!='http://127.0.0.1:18000/v1':raise RuntimeError('GPU_WRAPPER_REQUIRED')
     # GPU wrapper owns the surrounding process group and the real shared flock.
@@ -91,7 +99,7 @@ def main():
     else:
         model=MODELS[served] if served else json.loads(Path(args.manifest).read_text())['model'];model_key(model)
         command=vllm_command(str(ROOT/'.tools/vllm-venv/bin/python'),model,(folder/'vllm-token').read_text(),max_num_seqs=args.workers)
-    children=[];start=time.monotonic();ready=threading.Event();peak_rss=0;peak_disk=0;last_resources=None
+    children=[];start=time.monotonic();ready=threading.Event();peak_rss=0;peak_disk=0;last_resources=None;database_url=None
     def stop(_signum,_frame):raise KeyboardInterrupt
     signal.signal(signal.SIGTERM,stop)
     def drain(pipe):
@@ -124,6 +132,9 @@ def main():
             except OSError:pass
             check();time.sleep(1)
         print(json.dumps({'event':'vllm_ready','elapsed_seconds':round(time.monotonic()-start),'project_and_images_bytes':peak_disk,'rss_bytes':peak_rss}),flush=True)
+        if profile_database_required(args.profile):
+            database_url=start_profile_database(ROOT)
+            env['HOLDFAST_DATABASE_URL']=database_url
         api=subprocess.Popen([str(ROOT/'node_modules/.bin/tsx'),str(ROOT/'services/api/src/server.ts')],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,cwd=ROOT);children.append(api)
         time.sleep(2)
         bench_env={**env,'PYTHONPATH':str(ROOT/'.tools/bench-upstream/gorilla-6ea57973c7a6097fd7c5915698c54c17c5b1b6c8/berkeley-function-call-leaderboard')}
@@ -139,14 +150,14 @@ def main():
             command=rag_beir_command(ROOT,args.rag_beir,Path(args.manifest),Path(args.results))
         elif args.security_full:
             # Stop starting new episodes 10 minutes before the batch limit; in-flight ones finish.
-            command=security_full_command(str(ROOT/'.tools/bench-venv/bin/python'),ROOT,Path(args.manifest),Path(args.results),args.workers,max(60,args.seconds-600-round(time.monotonic()-start)))
+            command=security_full_command(str(ROOT/'.tools/bench-venv/bin/python'),ROOT,Path(args.manifest),Path(args.results),args.workers,max(60,args.seconds-600-round(time.monotonic()-start)),args.profile)
             bench_env['HOLDFAST_SECURITY_TOKEN']=(folder/'benchmark-token').read_text()
         elif args.security:
             from security_plan import model_entry
-            command=security_command(str(ROOT/'.tools/bench-venv/bin/python'),ROOT,Path(args.manifest),Path(args.results),model_entry(args.security)['id'])
+            command=security_command(str(ROOT/'.tools/bench-venv/bin/python'),ROOT,Path(args.manifest),Path(args.results),model_entry(args.security)['id'],args.profile)
             bench_env['HOLDFAST_SECURITY_TOKEN']=(folder/'benchmark-token').read_text()
         else:
-            command=matrix_command(str(ROOT/'.tools/bench-venv/bin/python'),ROOT,args.manifest,args.results,args.max_jobs,args.artifacts)
+            command=matrix_command(str(ROOT/'.tools/bench-venv/bin/python'),ROOT,args.manifest,args.results,args.max_jobs,args.artifacts,args.profile)
         runner=subprocess.Popen(command,env=bench_env,cwd=ROOT);children.append(runner)
         while runner.poll() is None:
             check()
@@ -166,6 +177,7 @@ def main():
             try:
                 if child.is_running():child.kill()
             except psutil.NoSuchProcess:pass
+        if database_url:stop_profile_database()
         report={'event':'batch_cleanup','peak_rss_bytes':peak_rss,'peak_scoped_disk_bytes':peak_disk,'last_resource_snapshot':last_resources,'seconds':round(time.monotonic()-start),'owned_processes_stopped':all(c.poll() is not None for c in children),'span_file':env['HOLDFAST_SPAN_FILE']}
         (ROOT/'.tools/batch-lifecycle.json').write_text(json.dumps(report,indent=2));print(json.dumps(report),flush=True)
 if __name__=='__main__':main()

@@ -8,7 +8,7 @@ type Step = { seq: number; kind: string; payload: unknown; status: string };
 export type EventInput = { type: string; payload: unknown };
 export type StoredEvent = EventInput & { seq: number };
 export type BudgetRow = { limit: Budget; used: Budget; reserved: Budget };
-export type HarnessRunInfo = { mode: 'loop'; profile: string; profileSha256: string };
+export type HarnessRunInfo = { mode: 'loop' | 'step'; profile: string; profileSha256: string };
 type Extras = { events?: EventInput[]; budget?: BudgetRow };
 /** One dedicated connection owns the advisory lock for the whole loop, never a pooled transaction lock. */
 export class PostgresStore {
@@ -46,6 +46,7 @@ export class RunSession {
     });
   }
   async action(key: string) { return (await this.db.select().from(actions).where(and(eq(actions.actionKey, key), eq(actions.runId, this.runId))))[0]; }
+  async listActions() { return this.db.select().from(actions).where(eq(actions.runId, this.runId)); }
   async reserveAction(checkpoint: Checkpoint, key: string, tool: string, argsHash: string, step: Step, extras?: Extras) {
     await this.transaction(async () => {
       if (extras?.events?.length) await this.insertEvents(extras.events);

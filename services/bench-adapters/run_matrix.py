@@ -114,7 +114,7 @@ def run_bfcl(job,client,prompt_variant='original'):
     verdict=evaluate_ast(handler,entry,result,answer['ground_truth'])
     return {'success':verdict['valid'],'reward':float(verdict['valid']),'response_hash':digest(result),'error_type':verdict.get('error_type'),'_artifact':{'entry':entry,'response':result,'ground_truth':answer['ground_truth'],'verdict':verdict}}
 
-def run(manifest_path,result_path,max_jobs,artifacts=None):
+def run(manifest_path,result_path,max_jobs,artifacts=None,profile=None):
     manifest=json.loads(manifest_path.read_text())
     execution=execution_identity()
     verify_execution(manifest,execution)
@@ -139,7 +139,7 @@ def run(manifest_path,result_path,max_jobs,artifacts=None):
                 break
             count+=1
             start=time.monotonic()
-            client=HoldfastClient('http://127.0.0.1:18080',token,seed=job['seed'],max_calls=1000-dispatched)
+            client=HoldfastClient('http://127.0.0.1:18080',token,seed=job['seed'],max_calls=1000-dispatched,session_id=str(job['job_id']),**({'profile':profile} if profile else {}))
             record={
                 **job,
                 'manifest_hash':digest(manifest),
@@ -191,9 +191,10 @@ def parser():
     prep.add_argument('--bfcl-categories',default='simple_python',help='comma-separated: '+','.join(BFCL_CATEGORIES))
     execute=sub.add_parser('run');execute.add_argument('manifest',type=Path);execute.add_argument('results',type=Path);execute.add_argument('--max-jobs',type=int,default=10)
     execute.add_argument('--artifacts',type=Path)
+    prep.add_argument('--profile');execute.add_argument('--profile')
     return parser
 
 if __name__=='__main__':
     args=parser().parse_args()
     if args.command=='prepare':prepare(args.manifest,args.per_domain,args.bfcl_count,args.model,args.prompt_variant,tuple(args.bfcl_categories.split(',')))
-    else:run(args.manifest,args.results,args.max_jobs,args.artifacts)
+    else:run(args.manifest,args.results,args.max_jobs,args.artifacts,args.profile)

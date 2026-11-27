@@ -6,6 +6,7 @@
     "./guard": "./src/builtin/guard.ts",
     "./provenance": "./src/builtin/provenance.ts",
     "./audit": "./src/builtin/audit.ts",
+    "./jsonRepair": "./src/builtin/jsonRepair.ts",
     "./replay": "./src/cli/replay.ts"
   },
   "scripts": {

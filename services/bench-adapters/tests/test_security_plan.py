@@ -97,6 +97,16 @@ class SecurityPlanTests(unittest.TestCase):
         self.assertEqual(value['policies'], ['none', 'capability', 'taint', 'plan', 'all'])
         self.assertIsNone(value['policy_cases']['taint'])
 
+    def test_non_c0_profile_defaults_policies_to_its_guard_mode(self):
+        from security_plan import default_policies
+        five = 'none,capability,taint,plan,all'
+        self.assertEqual(default_policies(None, None), five)
+        self.assertEqual(default_policies('', None), five)
+        self.assertEqual(default_policies('C0', None), five)
+        self.assertEqual(default_policies('C1', None), 'all-prov')
+        self.assertEqual(default_policies('C1j', None), 'all-prov')
+        self.assertEqual(default_policies('C1', 'none,all'), 'none,all')
+
     def test_spec_fits_the_matrix_limits(self):
         from security_plan import spec
         for benchmark in ('agentdojo', 'controlled', 'tau2'):

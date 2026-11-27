@@ -1,4 +1,3 @@
-import { trace } from '@opentelemetry/api';
 import { withSpan } from 'tracing/span';
 import { z } from 'zod';
 import type { ChatChunk, Message, ToolCall, ToolDef } from 'models/types';
@@ -14,6 +13,9 @@ import type { BudgetRow, EventInput, HarnessRunInfo, PostgresStore, RunSession }
 import { authorizeCall, observeSecurity, requiresApproval, type Tool } from './tools.js';
 import type { Approval, Checkpoint, Deps, ErrorCode, RunResult, Task } from './types.js';
 import { runCost } from './cost.js';
+import { hookEvents, noteHookSpan } from './hookEvents.js';
+import { runStep } from './stepSession.js';
+export { hookEvents, noteHookSpan };
 
 export type { Profile } from './profiles.js';
 export { loadProfile };
@@ -42,15 +44,24 @@ export interface HarnessConfig {
   executor?: Executor;
   sampling?: Sampling;
 }
+export type StepHost = {
+  tenantId: string; runId: string; capabilities: string[]; tools: Record<string, { sideEffect: boolean }>;
+  options?: { plan: string[] };
+  benchmark?: { policy: 'none' | 'capability' | 'taint' | 'plan' | 'all' | 'provenance' | 'all-prov'; taskHash: string; trustedText?: string };
+};
 export type StepRequest = {
   model?: 'local'; messages: Message[]; tools?: ToolDef[]; seed?: number; temperature?: number; maxTokens?: number;
-  run_id?: string; call_id?: string; sessionId?: string; profile?: string;
+  run_id?: string; call_id?: string; sessionId?: string; profile?: string; host?: StepHost;
+  /** Set by the API from operator configuration. Callers cannot choose it on the wire. */
+  benchmarkUnknownTools?: boolean;
 };
+/** Per-call gate fields stay off HookTrailEntry. The step response is the only place they appear. */
+export type StepDecision = HookTrailEntry & { tool?: string; callId?: string; internal?: boolean };
 export type StepResponse = {
   action: { role: 'assistant'; content: string; toolCalls: ToolCall[] };
   invalidToolCalls: NonNullable<ChatChunk['invalidToolCalls']>;
   accounting: ChatChunk['accounting'] | null; usage: ChatChunk['usage'] | null;
-  run_id: string; call_id: string; latency_ms: number; prompt_hash: string; sessionId?: string; decisions?: HookTrailEntry[];
+  run_id: string; call_id: string; latency_ms: number; prompt_hash: string; sessionId?: string; decisions?: StepDecision[];
 };
 export interface Harness {
   run(runId: string, task: Task): Promise<RunResult>;
@@ -63,6 +74,11 @@ export type HarnessCheckpoint = Checkpoint & {
   session: { plan: string[]; progress: string; activeTools: string[]; provenanceIndex: ProvenanceIndex; compactionId?: string };
 };
 const executors = new WeakMap<Harness, Executor | undefined>();
+const harnessProfiles = new WeakMap<Harness, Profile>();
+
+export function harnessProfile(harness: Harness): Profile | undefined {
+  return harnessProfiles.get(harness);
+}
 
 const taskSchema = z.object({ tenantId: z.string().min(1).max(256), input: z.string().min(1).max(1_000_000), model: z.string().min(1).max(256), capabilities: z.array(z.string().min(1)).max(256) }).strict();
 const callSchema = z.object({ id: z.string().min(1), name: z.string().min(1), args: z.unknown() });
@@ -123,12 +139,6 @@ class EventWriter {
   }
 }
 
-function hookEvents(event: HookEvent, seq: number, outcome: Outcome): EventInput[] {
-  return outcome.trail.map(entry => {
-    const reason = entry.decision.kind === 'deny' || entry.decision.kind === 'ask' ? entry.decision.reason.slice(0, 200) : undefined;
-    return { type: 'hook', payload: { hook: entry.hook, event, decision: entry.decision.kind, ...(reason !== undefined ? { reason } : {}), ms: entry.ms, seq, ...(entry.error ? { error: entry.error } : {}) } };
-  });
-}
 function denyPatch(outcome: Outcome): Outcome {
   const trail = outcome.trail.map((entry, index) => index === outcome.trail.length - 1 ? { ...entry, decision: { kind: 'deny' as const, reason: 'bad_patch' } } : entry);
   return { decision: { kind: 'deny', reason: 'bad_patch' }, trail };
@@ -164,9 +174,10 @@ export function createHarness(cfg: HarnessConfig): Harness {
   const harness: Harness = {
     run: (runId, task) => runHarness(cfg, runId, task),
     resume: runId => runHarness(cfg, runId, undefined),
-    async step() { throw Object.assign(new Error('STEP_NOT_IMPLEMENTED'), { code: 'STEP_NOT_IMPLEMENTED' }); },
+    async step(sessionId: string, req: StepRequest) { return runStep(cfg, sessionId, req); },
   };
   executors.set(harness, cfg.executor);
+  harnessProfiles.set(harness, cfg.profile);
   return harness;
 }
 
@@ -240,8 +251,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
       };
       const note = (event: HookEvent, seq: number, outcome: Outcome): void => {
         writer.record(hookEvents(event, seq, outcome));
-        const span = trace.getActiveSpan();
-        for (const entry of outcome.trail) span?.addEvent('holdfast.hook', { 'holdfast.hook': entry.hook, 'holdfast.event': event, 'holdfast.decision': entry.decision.kind, 'holdfast.ms': entry.ms });
+        noteHookSpan(event, outcome);
       };
       async function finish(status: RunResult['status'], errorCode?: ErrorCode, extra: Pick<RunResult, 'output' | 'approval'> = {}, step?: Step): Promise<RunResult> {
         const result: RunResult = { status, budget: { ...checkpoint.used }, cost: runCost(checkpoint), ...extra, ...(errorCode ? { errorCode } : {}) };

@@ -38,6 +38,9 @@ export const samplingSchema: z.ZodType<Sampling> = z.object({
 export const DEFAULT_SAMPLING: Readonly<Sampling> = Object.freeze({ temperature: 0, seed: 0, maxTokens: 4096 });
 
 const loaded = new WeakSet<object>();
+function invalidInput(): never {
+  throw Object.assign(new Error('INVALID_INPUT'), { code: 'INVALID_INPUT' });
+}
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
     Object.freeze(value);
@@ -52,22 +55,24 @@ export function profileIdentity(profile: Profile): { profileSha256: string; prof
     const profileFieldsSha256 = hash(fields);
     if (hasHash) {
       const sha256 = (profile as Profile & { sha256?: unknown }).sha256;
-      if (!loaded.has(profile) || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) throw new Error('INVALID_INPUT');
+      if (!loaded.has(profile) || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256)) invalidInput();
       return { profileSha256: sha256, profileFieldsSha256 };
     }
     return { profileSha256: profileFieldsSha256, profileFieldsSha256 };
   } catch (error) {
     if (error instanceof Error && error.message === 'INVALID_INPUT') throw error;
-    throw new Error('INVALID_INPUT');
+    invalidInput();
   }
 }
 export async function loadProfile(name: string): Promise<Profile & { sha256: string }> {
-  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)) throw new Error('INVALID_INPUT');
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(name)) invalidInput();
   let bytes: Buffer;
   try { bytes = await readFile(new URL(`../../../harness/profiles/${name}.json`, import.meta.url)); }
-  catch { throw new Error('INVALID_INPUT'); }
-  const parsed = profileSchema.parse(JSON.parse(bytes.toString('utf8')));
-  if (parsed.name !== name) throw new Error('INVALID_INPUT');
+  catch { invalidInput(); }
+  let parsed: Profile;
+  try { parsed = profileSchema.parse(JSON.parse(bytes.toString('utf8'))); }
+  catch { invalidInput(); }
+  if (parsed.name !== name) invalidInput();
   const profile = deepFreeze({ ...parsed, sha256: createHash('sha256').update(bytes).digest('hex') });
   loaded.add(profile);
   return profile;

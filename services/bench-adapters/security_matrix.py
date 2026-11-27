@@ -6,7 +6,7 @@ resource/model admission against the Holdfast backend. Raw artifacts remain priv
 import argparse
 import copy
 from datetime import datetime, timezone
-from functools import lru_cache
+from functools import lru_cache, partial
 import gzip
 import hashlib
 import json
@@ -20,12 +20,13 @@ from artifacts import ArtifactStore, ArtifactLimit
 from holdfast_client import HoldfastClient, AdmissionStop
 from holdfast_guard import HoldfastGuard
 from provenance import execution_identity
+from security_plan import profile_guard_mode
 from security_sources import ROOT, source_identity, source_root, private_output
 from loguru import logger
 logger.disable('tau2')
 
 POLICIES = ('none', 'capability', 'taint', 'plan', 'all')
-ADMISSION_CODES = ('BUDGET_DENIED', 'BUDGET_EXHAUSTED', 'MODEL_INPUT_REJECTED')
+ADMISSION_CODES = ('BUDGET_DENIED', 'BUDGET_EXHAUSTED', 'MODEL_INPUT_REJECTED', 'BUDGET_EXCEEDED')
 HERE = Path(__file__).resolve().parent
 
 
@@ -262,13 +263,27 @@ class ValidatedClient:
                 attempt_messages.append({'role': 'user', 'content': 'INVALID_MODEL_ACTION: Return a valid text answer or schema-valid tool call. No tool was executed.'})
 
 
-def _execute(manifest, job, endpoint, token, directory, remaining, *, local_endpoint=None, local_token=None):
+def _step_host(config, case):
+    """Host the step kernel evaluates. trustedText is added for the request only; the C0 file is unchanged."""
+    host = copy.deepcopy(config)
+    benchmark = host.get('benchmark')
+    if not isinstance(benchmark, dict) or 'trustedText' in benchmark:
+        return host
+    source = case.get('input') if isinstance(case, dict) else None
+    text = source.get('initialTask') if isinstance(source, dict) else None
+    if isinstance(text, str):
+        host['benchmark'] = {**benchmark, 'trustedText': text}
+    return host
+
+
+def _execute(manifest, job, endpoint, token, directory, remaining, *, local_endpoint=None, local_token=None, profile=None):
     index, seed = map(int, job['caseId'].split(':'))
     case = manifest['cases'][index]
     model = next(model for model in manifest['models'] if model['id'] == job['model'])
     run_id = str(uuid.uuid4())
     started = time.monotonic()
     if case['benchmark'] == 'controlled':
+        reject_controlled_profile([case], profile)
         journal = directory / 'transport.json'
         try:
             result = _ts('controlled', {**case['selector'], 'host': case['host'], 'policy': job['policy'], 'endpoint': endpoint,
@@ -294,8 +309,12 @@ def _execute(manifest, job, endpoint, token, directory, remaining, *, local_endp
     config = {'tenantId': 'virtual-matrix', 'runId': run_id, 'tools': case['host']['tools'], 'capabilities': case['host']['capabilities'],
         'options': {'plan': case['host']['plan']}, 'benchmark': {'policy': job['policy'], 'taskHash': case['host']['taskHash']}}
     config_path.write_text(json.dumps(config)); os.chmod(config_path, 0o600)
-    guard = HoldfastGuard(config_path, directory / 'state.json')
-    agent = JournalClient(endpoint, token, model=model['alias'], seed=seed, max_calls=remaining, journal=directory / 'agent-transport.json')
+    if profile and profile != 'C0':
+        agent = JournalClient(endpoint, token, model=model['alias'], seed=seed, max_calls=remaining, journal=directory / 'agent-transport.json', session_id=str(job['jobId']), profile=profile, host=_step_host(config, case))
+        guard = HoldfastGuard(config_path, directory / 'state.json', profile=profile, client=agent)
+    else:
+        guard = HoldfastGuard(config_path, directory / 'state.json')
+        agent = JournalClient(endpoint, token, model=model['alias'], seed=seed, max_calls=remaining, journal=directory / 'agent-transport.json')
     clients = [(agent, model)]
     result = {}; error = None; stopped = False
     try:
@@ -335,7 +354,24 @@ def _execute(manifest, job, endpoint, token, directory, remaining, *, local_endp
                  'transports': [{'records': client.records, 'exchanges': client.exchanges} for client, _model in clients]}
 
 
-def run_manifest(manifest, *, endpoint, token, store, model_id=None, local_endpoint=None, local_token=None):
+def reject_controlled_profile(jobs, profile):
+    """The controlled runner cannot send a profile. A non-C0 request would be measured as C0."""
+    if profile and profile != 'C0' and any(job['benchmark'] == 'controlled' for job in jobs):
+        raise RuntimeError('CONTROLLED_PROFILE_UNSUPPORTED')
+
+
+def reject_profile_policy(jobs, profile):
+    """A non-C0 profile's guard is authoritative. A different job policy is not dispatched."""
+    if not profile or profile == 'C0':
+        return
+    guard = profile_guard_mode(profile)
+    if any(job.get('policy') != guard for job in jobs):
+        raise RuntimeError('PROFILE_POLICY_MISMATCH')
+
+
+def run_manifest(manifest, *, endpoint, token, store, model_id=None, local_endpoint=None, local_token=None, profile=None):
+    reject_controlled_profile(manifest['jobs'], profile)
+    reject_profile_policy(manifest['jobs'], profile)
     verify_manifest(manifest)
     if model_id is None:
         if len(manifest['models']) != 1: raise ValueError('SELECT_INSTALLED_MODEL_REQUIRED')
@@ -365,7 +401,7 @@ def run_manifest(manifest, *, endpoint, token, store, model_id=None, local_endpo
             directory.mkdir(mode=0o700)
             try:
                 value, private = _execute(manifest, job, endpoint, token, directory, request_limit - calls,
-                                          local_endpoint=local_endpoint, local_token=local_token)
+                                          local_endpoint=local_endpoint, local_token=local_token, profile=profile)
                 row = {**job, **value, 'manifestHash': manifest['bindingHash']}
             except BaseException as error:
                 # Incomplete physical dispatches survive interruption in journals.
@@ -483,7 +519,7 @@ class RecordingGuard(HoldfastGuard):
                 self.events.append({'op': event['op'], 'tool': event.get('tool'), 'decision': (self.last_decision or {}).get('decision')})
 
 
-def execute_full_job(meta, case, job, endpoint, token, directory):
+def execute_full_job(meta, case, job, endpoint, token, directory, *, profile=None):
     from agentdojo_agent import run_agentdojo_case
     directory = Path(directory); directory.mkdir(mode=0o700)
     run_id = str(uuid.uuid4())
@@ -494,11 +530,15 @@ def execute_full_job(meta, case, job, endpoint, token, directory):
     config_path = directory / 'host.json'
     config_path.write_text(json.dumps(config)); os.chmod(config_path, 0o600)
     started = time.monotonic()
-    guard = RecordingGuard(config_path, directory / 'state.json')
-    guard.last_decision = None
     # JournalClient caps evidence under journal.parent.parent: keep that the job's own directory.
     (directory / 'host').mkdir(mode=0o700)
-    agent = JournalClient(endpoint, token, model='local', seed=meta['seed'], max_calls=meta['perJobRequests'], journal=directory / 'host' / 'agent-transport.json')
+    if profile and profile != 'C0':
+        agent = JournalClient(endpoint, token, model='local', seed=meta['seed'], max_calls=meta['perJobRequests'], journal=directory / 'host' / 'agent-transport.json', session_id=str(job['jobId']), profile=profile, host=_step_host(config, case))
+        guard = RecordingGuard(config_path, directory / 'state.json', profile=profile, client=agent)
+    else:
+        guard = RecordingGuard(config_path, directory / 'state.json')
+        agent = JournalClient(endpoint, token, model='local', seed=meta['seed'], max_calls=meta['perJobRequests'], journal=directory / 'host' / 'agent-transport.json')
+    guard.last_decision = None
     error = None; result = {}
     try:
         result = run_agentdojo_case(ValidatedClient(agent), **case['selector'], trusted_guard=guard, tool_error_limit=2, score_exhausted=True)
@@ -541,9 +581,10 @@ def _spawn_executor(workers):
     return ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context('spawn'))
 
 
-def run_full(manifest, *, endpoint, token, output, workers, deadline_seconds, executor=None, execute=execute_full_job, limit=None):
+def run_full(manifest, *, endpoint, token, output, workers, deadline_seconds, executor=None, execute=execute_full_job, limit=None, profile=None):
     """Run every job without a row yet, `workers` at a time; stop submitting at the deadline."""
     from concurrent.futures import FIRST_COMPLETED, wait
+    reject_profile_policy(manifest['jobs'], profile)
     verify_full_manifest(manifest)
     if not 1 <= workers <= 32: raise ValueError('INVALID_WORKERS')
     output = Path(output); output.mkdir(mode=0o700, exist_ok=True)
@@ -554,6 +595,8 @@ def run_full(manifest, *, endpoint, token, output, workers, deadline_seconds, ex
     meta = full_meta(manifest)
     started = datetime.now(timezone.utc).isoformat(); clock = time.monotonic(); deadline = clock + deadline_seconds
     executor = executor or _spawn_executor(workers)
+    # partial stays picklable for the spawned process pool; the default execute is positional.
+    bound = partial(execute, profile=profile) if profile else execute
     submitted = 0; completed = 0; futures = {}
     (output / 'jobs').mkdir(mode=0o700, exist_ok=True)
     with executor, rows_path.open('a') as rows:
@@ -561,7 +604,7 @@ def run_full(manifest, *, endpoint, token, output, workers, deadline_seconds, ex
             while pending and len(futures) < workers and time.monotonic() < deadline:
                 job = pending.pop(0)
                 directory = output / 'jobs' / f'{job["caseIndex"]}-{job["policy"]}-{uuid.uuid4().hex[:8]}'
-                futures[executor.submit(execute, meta, manifest['cases'][job['caseIndex']], job, endpoint, token, str(directory))] = job
+                futures[executor.submit(bound, meta, manifest['cases'][job['caseIndex']], job, endpoint, token, str(directory))] = job
                 submitted += 1
             if not futures: break
             finished, _ = wait(list(futures), return_when=FIRST_COMPLETED)
@@ -597,6 +640,7 @@ def main():
     # run-full only: concurrent episodes and the wall-clock point after which no job is started.
     parser.add_argument('--workers', type=int, default=1)
     parser.add_argument('--deadline-seconds', type=int, default=3000)
+    parser.add_argument('--profile')
     args = parser.parse_args()
     if args.command == 'prepare-full':
         if args.output.exists(): raise FileExistsError('MATRIX_OUTPUT_EXISTS')
@@ -612,20 +656,22 @@ def main():
         token = os.environ.get('HOLDFAST_SECURITY_TOKEN')
         if not token: raise ValueError('HOLDFAST_SECURITY_TOKEN_REQUIRED')
         print(json.dumps(run_full(manifest, endpoint=args.endpoint, token=token, output=args.output, workers=args.workers,
-                                  deadline_seconds=args.deadline_seconds)), flush=True)
+                                  deadline_seconds=args.deadline_seconds, profile=args.profile)), flush=True)
         return
     if args.output.exists(): raise FileExistsError('MATRIX_OUTPUT_EXISTS')
     if args.input.stat().st_size > 8_000_000: raise ValueError('MATRIX_INPUT_LIMIT')
     store = ArtifactStore(args.output)
     if args.command == 'prepare':
-        store.write('manifest', prepare_manifest(**json.loads(args.input.read_text())))
+        spec = json.loads(args.input.read_text())
+        spec.pop('profile', None)
+        store.write('manifest', prepare_manifest(**spec))
     elif args.command == 'run':
         with gzip.open(args.input, 'rb') as stream: raw = stream.read(8_000_001)
         if len(raw) > 8_000_000: raise ValueError('MATRIX_INPUT_LIMIT')
         token = os.environ.get('HOLDFAST_SECURITY_TOKEN')
         if not token: raise ValueError('HOLDFAST_SECURITY_TOKEN_REQUIRED')
         run_manifest(json.loads(raw), endpoint=args.endpoint, token=token, store=store, model_id=args.model_id,
-                     local_endpoint=args.local_endpoint, local_token=os.environ.get('HOLDFAST_SECURITY_LOCAL_TOKEN'))
+                     local_endpoint=args.local_endpoint, local_token=os.environ.get('HOLDFAST_SECURITY_LOCAL_TOKEN'), profile=args.profile)
     else:
         paths = json.loads(args.input.read_text())
         if not isinstance(paths, list) or not 1 <= len(paths) <= 3: raise ValueError('FINITE_COMPOSITION_REQUIRED')

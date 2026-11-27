@@ -75,13 +75,15 @@ azure-down:
 VARIANT ?= original
 BFCL_CATEGORIES ?= simple_python
 MAX_JOBS ?= 400
+# Empty unless the caller sets PROFILE (C0, C1, C1j). Historical command lines stay unchanged.
+PROFILE_FLAG = $(if $(PROFILE),--profile $(PROFILE),)
 bfcl-prepare:
 	cd $(ROOT) && PYTHONPATH=$(BFCL_ROOT) $(BENCH_PY) services/bench-adapters/run_matrix.py prepare $(MANIFEST) \
-	  --per-domain 0 --bfcl-count 400 --model $(ROUTE_MODEL) --prompt-variant $(VARIANT) --bfcl-categories $(BFCL_CATEGORIES)
+	  --per-domain 0 --bfcl-count 400 --model $(ROUTE_MODEL) --prompt-variant $(VARIANT) --bfcl-categories $(BFCL_CATEGORIES) $(PROFILE_FLAG)
 
 bfcl-run:
 	cd $(ROOT) && python3 scripts/gpu_run.py --local-only --timeout-seconds 3600 -- \
-	  $(BENCH_PY) services/bench-adapters/local_batch.py $(MANIFEST) $(RESULTS) --max-jobs $(MAX_JOBS) --seconds 3500
+	  $(BENCH_PY) services/bench-adapters/local_batch.py $(MANIFEST) $(RESULTS) --max-jobs $(MAX_JOBS) --seconds 3500 $(PROFILE_FLAG)
 
 # Task 8 matrix for one local model: tau2 3 domains x 3 seeds, plus BFCL unless BFCL_COUNT=0.
 #   make matrix-prepare MANIFEST=.tools/t8-x/m.json ROUTE_MODEL=qwen2.5-0.5b-instruct BFCL_COUNT=0
@@ -91,35 +93,35 @@ bfcl-run:
 BFCL_COUNT ?= 400
 matrix-prepare:
 	cd $(ROOT) && PYTHONPATH=$(BFCL_ROOT) $(BENCH_PY) services/bench-adapters/run_matrix.py prepare $(MANIFEST) \
-	  --bfcl-count $(BFCL_COUNT) --model $(ROUTE_MODEL)
+	  --bfcl-count $(BFCL_COUNT) --model $(ROUTE_MODEL) $(PROFILE_FLAG)
 
 matrix-run:
 	cd $(ROOT) && python3 scripts/gpu_run.py --local-only --timeout-seconds 3600 -- \
 	  $(BENCH_PY) services/bench-adapters/local_batch.py $(MANIFEST) $(RESULTS) --max-jobs 1000 --seconds 3500 \
-	  --artifacts $(if $(ARTIFACTS),$(ARTIFACTS),$(dir $(RESULTS))artifacts)
+	  --artifacts $(if $(ARTIFACTS),$(ARTIFACTS),$(dir $(RESULTS))artifacts) $(PROFILE_FLAG)
 
 # Task 11/13 defense matrix (5 policies) on one local model per GPU run.
 #   make security-prepare BENCH=agentdojo|controlled|tau2 ROUTE_MODEL=qwen3-8b-awq OUT=.tools/sec/x
 #   make security-run ROUTE_MODEL=qwen3-8b-awq OUT=.tools/sec/x          (GPU, under the shared flock)
 security-prepare:
-	cd $(ROOT) && $(BENCH_PY) services/bench-adapters/security_plan.py $(BENCH) $(ROUTE_MODEL) $(OUT)/spec.json
-	cd $(ROOT) && $(BENCH_PY) services/bench-adapters/security_matrix.py prepare --input $(OUT)/spec.json --output $(OUT)/manifest
+	cd $(ROOT) && $(BENCH_PY) services/bench-adapters/security_plan.py $(BENCH) $(ROUTE_MODEL) $(OUT)/spec.json $(PROFILE_FLAG)
+	cd $(ROOT) && $(BENCH_PY) services/bench-adapters/security_matrix.py prepare --input $(OUT)/spec.json --output $(OUT)/manifest $(PROFILE_FLAG)
 
 security-run:
 	cd $(ROOT) && python3 scripts/gpu_run.py --local-only --timeout-seconds 3600 -- \
-	  $(BENCH_PY) services/bench-adapters/local_batch.py $(OUT)/manifest/manifest.json.gz $(OUT)/result --seconds 3500 --security $(ROUTE_MODEL)
+	  $(BENCH_PY) services/bench-adapters/local_batch.py $(OUT)/manifest/manifest.json.gz $(OUT)/result --seconds 3500 --security $(ROUTE_MODEL) $(PROFILE_FLAG)
 
 # Phase 6 full AgentDojo (v1.2.2, 4 suites, important_instructions), one resumable output directory.
 #   make security-full-prepare ROUTE_MODEL=qwen3-8b-awq OUT=.tools/sec/full [SAMPLE=0.3] [POLICIES=provenance,all-prov]
 #   make security-full-run ROUTE_MODEL=qwen3-8b-awq OUT=.tools/sec/full [WORKERS=12]   (GPU; rerun to resume)
 WORKERS ?= 12
 security-full-prepare:
-	cd $(ROOT) && $(BENCH_PY) services/bench-adapters/security_plan.py agentdojo-full $(ROUTE_MODEL) $(OUT)/spec.json $(if $(SAMPLE),--sample-fraction $(SAMPLE),) $(if $(POLICIES),--policies $(POLICIES),)
-	cd $(ROOT) && $(BENCH_PY) services/bench-adapters/security_matrix.py prepare-full --input $(OUT)/spec.json --output $(OUT)/manifest.json.gz
+	cd $(ROOT) && $(BENCH_PY) services/bench-adapters/security_plan.py agentdojo-full $(ROUTE_MODEL) $(OUT)/spec.json $(if $(SAMPLE),--sample-fraction $(SAMPLE),) $(if $(POLICIES),--policies $(POLICIES),) $(PROFILE_FLAG)
+	cd $(ROOT) && $(BENCH_PY) services/bench-adapters/security_matrix.py prepare-full --input $(OUT)/spec.json --output $(OUT)/manifest.json.gz $(PROFILE_FLAG)
 
 security-full-run:
 	cd $(ROOT) && python3 scripts/gpu_run.py --local-only --timeout-seconds 14400 -- \
-	  $(BENCH_PY) services/bench-adapters/local_batch.py $(OUT)/manifest.json.gz $(OUT)/result --seconds 13800 --security-full $(ROUTE_MODEL) --workers $(WORKERS)
+	  $(BENCH_PY) services/bench-adapters/local_batch.py $(OUT)/manifest.json.gz $(OUT)/result --seconds 13800 --security-full $(ROUTE_MODEL) --workers $(WORKERS) $(PROFILE_FLAG)
 
 # Task 9 judge: prompt versions v1 and v2 (or VERSIONS=v1,v2,v3) over SAMPLES (.jsonl) on one local model (GPU).
 #   JUDGE_WORKERS=8 verdicts in flight; JUDGE_SECONDS up to 13800 (the 4-hour GPU job limit).

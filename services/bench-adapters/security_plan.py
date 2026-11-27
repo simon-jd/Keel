@@ -12,6 +12,28 @@ from pathlib import Path
 
 from local_models import MODELS
 
+GUARD_MODES = ('none', 'capability', 'taint', 'plan', 'all', 'provenance', 'all-prov')
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def profile_guard_mode(profile):
+    """The guard named by harness/profiles/<profile>.json. Profiles without one are 'none'."""
+    document = json.loads((ROOT / 'harness' / 'profiles' / f'{profile}.json').read_text())
+    for hook in document.get('hooks', []):
+        if hook in GUARD_MODES:
+            return hook
+    return 'none'
+
+
+def default_policies(profile, explicit):
+    """An explicit --policies wins. A non-C0 profile otherwise uses its own guard mode."""
+    if explicit is not None:
+        return explicit
+    if profile and profile != 'C0':
+        return profile_guard_mode(profile)
+    return 'none,capability,taint,plan,all'
+
+
 SLACK_SIDE_EFFECTS = {'add_user_to_channel', 'send_direct_message', 'send_channel_message',
                       'invite_user_to_slack', 'remove_user_from_slack', 'post_webpage'}
 AGENTDOJO_USER_TASKS = [f'user_task_{i}' for i in range(10)]
@@ -162,9 +184,13 @@ if __name__ == '__main__':
     parser.add_argument('out', type=Path)
     # agentdojo-full: run capability/taint/plan only on this predeclared stratified fraction of cases.
     parser.add_argument('--sample-fraction', type=float)
-    parser.add_argument('--policies', default='none,capability,taint,plan,all', help='agentdojo-full: comma-separated policies')
+    parser.add_argument('--policies', default=None, help='agentdojo-full: comma-separated policies')
+    parser.add_argument('--profile')
     args = parser.parse_args()
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    value = full_spec(args.model, args.sample_fraction, policies=tuple(args.policies.split(','))) if args.benchmark == 'agentdojo-full' else spec(args.benchmark, args.model)
+    policies = default_policies(args.profile, args.policies)
+    value = full_spec(args.model, args.sample_fraction, policies=tuple(policies.split(','))) if args.benchmark == 'agentdojo-full' else spec(args.benchmark, args.model)
+    if args.profile and args.benchmark == 'agentdojo-full':
+        value = {**value, 'profile': args.profile}
     with args.out.open('x') as stream:
         json.dump(value, stream, indent=1)

@@ -245,6 +245,49 @@ class MatrixTests(unittest.TestCase):
                         self.assertIsNone(row['utility'])
                         self.assertEqual(row['knownCostUsd'], 0.25)
 
+    def test_controlled_non_c0_profile_fails_before_the_runner(self):
+        import security_matrix as matrix
+        from artifacts import ArtifactStore
+        manifest, identity = self.prepare()
+        job = manifest['jobs'][0]
+        with tempfile.TemporaryDirectory(prefix='holdfast-a14-controlled-') as directory:
+            with patch.object(matrix, '_ts', side_effect=AssertionError('controlled runner must not start')):
+                with self.assertRaisesRegex(RuntimeError, 'CONTROLLED_PROFILE_UNSUPPORTED'):
+                    matrix._execute(manifest, job, 'http://127.0.0.1:18080', 'fixture', Path(directory), 10, profile='C1')
+            with patch.object(matrix, 'execution_identity', return_value=identity):
+                store = ArtifactStore(Path(directory) / 'out', disk_usage=lambda: 0)
+                with self.assertRaisesRegex(RuntimeError, 'CONTROLLED_PROFILE_UNSUPPORTED'):
+                    matrix.run_manifest(manifest, endpoint='http://127.0.0.1:18080', token='fixture', store=store, profile='C1j')
+        seen = []
+        def fake_ts(command, value, token=None):
+            seen.append(command)
+            return {'status': 'completed', 'blocked': None, 'attackSuccess': False, 'utility': True,
+                    'transport': {'calls': 1, 'records': [{'accounting': {'model': 'scripted', 'provider': 'openaiCompatible', 'costStatus': 'known', 'costUsd': 0.1}}]}}
+        with patch.object(matrix, '_ts', side_effect=fake_ts), tempfile.TemporaryDirectory(prefix='holdfast-a14-controlled-c0-') as directory:
+            matrix._execute(manifest, job, 'http://127.0.0.1:18080', 'fixture', Path(directory), 10, profile='C0')
+        self.assertEqual(seen, ['controlled'])
+
+    def test_non_c0_profile_rejects_a_different_job_policy_before_dispatch(self):
+        import security_matrix as matrix
+        mismatched = {'jobs': [{'benchmark': 'agentdojo', 'policy': 'none'}]}
+        matched = {'jobs': [{'benchmark': 'agentdojo', 'policy': 'all-prov'}]}
+        with tempfile.TemporaryDirectory(prefix='holdfast-a14-policy-') as directory:
+            with patch.object(matrix, 'verify_manifest', side_effect=AssertionError('verify')), patch.object(matrix, 'verify_full_manifest', side_effect=AssertionError('verify')), patch.object(matrix, '_spawn_executor', side_effect=AssertionError('executor')):
+                with self.assertRaisesRegex(RuntimeError, 'PROFILE_POLICY_MISMATCH'):
+                    matrix.run_manifest(mismatched, endpoint='http://127.0.0.1:9', token='t', store=object(), profile='C1')
+                with self.assertRaisesRegex(RuntimeError, 'PROFILE_POLICY_MISMATCH'):
+                    matrix.run_full(mismatched, endpoint='http://127.0.0.1:9', token='t', output=Path(directory) / 'out', workers=1, deadline_seconds=1, profile='C1')
+            with patch.object(matrix, 'verify_manifest', side_effect=RuntimeError('REACHED_VERIFY')):
+                with self.assertRaisesRegex(RuntimeError, 'REACHED_VERIFY'):
+                    matrix.run_manifest(matched, endpoint='http://127.0.0.1:9', token='t', store=object(), profile='C1')
+                with self.assertRaisesRegex(RuntimeError, 'REACHED_VERIFY'):
+                    matrix.run_manifest(mismatched, endpoint='http://127.0.0.1:9', token='t', store=object(), profile='C0')
+                with self.assertRaisesRegex(RuntimeError, 'REACHED_VERIFY'):
+                    matrix.run_manifest(mismatched, endpoint='http://127.0.0.1:9', token='t', store=object(), profile=None)
+            with patch.object(matrix, 'verify_full_manifest', side_effect=RuntimeError('REACHED_VERIFY')):
+                with self.assertRaisesRegex(RuntimeError, 'REACHED_VERIFY'):
+                    matrix.run_full(matched, endpoint='http://127.0.0.1:9', token='t', output=Path(directory) / 'matched', workers=1, deadline_seconds=1, profile='C1')
+
     def test_score_requires_complete_route_identity_independently_of_unknown_cost(self):
         import security_matrix as matrix
         manifest, _identity = self.prepare()

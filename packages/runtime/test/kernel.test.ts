@@ -446,7 +446,11 @@ test('on_demand omits external tools from the model request', async () => {
   expect(JSON.stringify((await db.checkpointOf(id))?.messages)).toContain('UNKNOWN_TOOL');
 });
 
-test('step is not implemented yet', async () => {
-  const harness = createHarness({ profile: crashProfile('step', []), store: db.store, model: answer(), tools: [] });
-  await expect(harness.step('session', { messages: [] })).rejects.toMatchObject({ code: 'STEP_NOT_IMPLEMENTED' });
+test('step returns the model action for one request', async () => {
+  const harness = createHarness({ profile: crashProfile('step', []), store: db.store, model: answer('done'), tools: [] });
+  const id = randomUUID();
+  const response = await harness.step(id, { messages: [{ role: 'user', content: 'hello' }] });
+  expect(response.action).toEqual({ role: 'assistant', content: 'done', toolCalls: [] });
+  expect(response.run_id).toBe(id);
+  expect(response.decisions).toEqual([]);
 });
