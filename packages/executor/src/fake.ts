@@ -36,6 +36,8 @@ type Stored = {
   receiptRef: string | undefined;
   error: { code: string; message: string } | undefined;
   abort: AbortController;
+  /** True while finish() is still running the body; that call frees the slot when it returns. */
+  inFlight: boolean;
 };
 
 type Workspace = {
@@ -116,8 +118,10 @@ export class FakeExecutor implements Executor {
       stored.afterSha256 = hash;
       stored.afterRevision = ws.revision;
       putReceipt(ws, stored);
-      // The body is still in finish. The slot stays held until that call returns.
       stored.abort.abort();
+      // A body still in finish keeps the slot until that call returns. A body that left by a
+      // CRASH while RUNNING has nobody to free it, so cancel frees it here.
+      if (!stored.inFlight) this.releaseSlot(ws, stored.operationId);
     }
     return view(stored);
   }
@@ -158,7 +162,7 @@ export class FakeExecutor implements Executor {
     if (ws.activeOperationId) throw new ExecutorError('ACTIVE_OPERATION', 'workspace already has an active operation');
     if (r.expectedRevision !== ws.revision) throw new ExecutorError('REVISION_MISMATCH', `expected revision ${r.expectedRevision}, workspace is at ${ws.revision}`);
     const stored: Stored = {
-      identity, operationId: r.operationId, status: 'RUNNING', abort: new AbortController(),
+      identity, operationId: r.operationId, status: 'RUNNING', abort: new AbortController(), inFlight: true,
       afterRevision: undefined, beforeSha256: undefined, afterSha256: undefined, result: undefined, receiptRef: undefined, error: undefined,
     };
     ws.operations.set(r.operationId, stored);
@@ -177,6 +181,14 @@ export class FakeExecutor implements Executor {
   }
 
   private async finish(ws: Workspace, stored: Stored, r: OperationRequest): Promise<Operation> {
+    try {
+      return await this.settle(ws, stored, r);
+    } finally {
+      stored.inFlight = false;
+    }
+  }
+
+  private async settle(ws: Workspace, stored: Stored, r: OperationRequest): Promise<Operation> {
     const beforeHash = treeHash(ws.files);
     try {
       const executed = await this.run(r, stored.abort.signal, ws);

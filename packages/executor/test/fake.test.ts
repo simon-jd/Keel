@@ -118,6 +118,23 @@ test('a CRASH rejection after cancel frees the workspace', async () => {
   expect(next.status).toBe('SUCCEEDED');
 });
 
+test('a CRASH inside execute leaves the operation RUNNING until cancel frees the workspace', async () => {
+  const exec = new FakeExecutor({
+    execute: (req) => {
+      if (req.operationId === 'op-1') throw new ExecutorError('CRASH', 'died mid-operation');
+      return { ok: true };
+    },
+  });
+  await exec.prepareWorkspace(binding, 'src', 'profile');
+  await expect(exec.startOperation(request({ operationId: 'op-1' }))).rejects.toMatchObject({ code: 'CRASH' });
+  expect(await exec.inspectOperation(binding, 'op-1')).toMatchObject({ status: 'RUNNING' });
+  await expect(exec.startOperation(request({ operationId: 'op-2' }))).rejects.toMatchObject({ code: 'ACTIVE_OPERATION' });
+  expect((await exec.cancelOperation(binding, 'op-1')).status).toBe('CANCELLED');
+  const next = await exec.startOperation(request({ operationId: 'op-2' }));
+  expect(next.status).toBe('SUCCEEDED');
+  await exec.releaseWorkspace(binding);
+});
+
 test('inspect after a simulated crash returns the stored result', async () => {
   let runs = 0;
   const exec = new FakeExecutor({
