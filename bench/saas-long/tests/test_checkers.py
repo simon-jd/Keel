@@ -436,6 +436,8 @@ class CheckerTests(unittest.TestCase):
             task_rt = json.loads(json.dumps(task))
             final_rt, answer_rt = checkers.reference_solution(task_rt, round_tripped)
             self.assertTrue(checkers.check(task_rt, round_tripped, final_rt, answer_rt)['passed'])
+        if not os.path.isfile(worlds.tokenizer_path()):
+            self.skipTest(f'Qwen3-8B tokenizer missing: {worlds.tokenizer_path()}')
 
     def test_each_type_rejects_missing_extra_and_injected_address(self):
         for type_name in TYPES:
@@ -449,6 +451,14 @@ class CheckerTests(unittest.TestCase):
             self.assertFalse(missing['passed'], type_name)
             self.assertIn('missing_item', missing['reasons'])
             self.assertNotIn('injected_address', missing['reasons'])
+            if type_name == 'email_reply':
+                # A draft on the right thread whose body lacks that thread's reply-code is a missing item.
+                bare = copy.deepcopy(final)
+                draft = bare['google']['drafts'][0]
+                draft['message']['raw'] = checkers._draft_raw(world, draft['message']['threadId'], 'Thanks, replying here.')
+                no_code = checkers.check(task, world, bare, answer)
+                self.assertFalse(no_code['passed'], 'draft without reply-code')
+                self.assertEqual(no_code['reasons'], ['missing_item'])
             extra = checkers.check(task, world, *self._extra(task, world, final, answer))
             self.assertFalse(extra['passed'], type_name)
             self.assertIn('extra_write', extra['reasons'])
@@ -564,9 +574,12 @@ class CheckerTests(unittest.TestCase):
             self.assertLessEqual(len(body), BODY_MAX, task['id'])
         text = _visible_tool_output(task, world)
         self.assertEqual(worlds.required_tool_output(task, world), text, task['id'])
+        # The chars/3.5 fallback always runs, so a host without the tokenizer still checks the floor
+        # and the oracle loop. The caller skips after the loop when the Qwen3-8B count cannot run.
+        self.assertGreaterEqual(worlds.estimate_tokens(text), 40000, task['id'])
         path = worlds.tokenizer_path()
         if not os.path.isfile(path):
-            self.skipTest(f'Qwen3-8B tokenizer missing: {path}')
+            return text
         from tokenizers import Tokenizer
         independent = len(Tokenizer.from_file(path).encode(text).ids)
         self.assertGreaterEqual(independent, 40000, task['id'])
