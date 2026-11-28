@@ -5,12 +5,14 @@ import { z } from 'zod';
 import type { ChatChunk, ModelClient, ToolDef } from 'models/types';
 import {validateLocalJudgeIdentity,validLocalJudgeRequest} from 'models/localJudgeProfile';
 import { JSON_REPAIR_HOOK, jsonRepairHook } from '../../../../packages/hooks/src/builtin/jsonRepair.js';
-import { createHarness, harnessProfile, loadProfile, type Harness, type StepHost, type StepRequest } from '../../../../packages/runtime/src/kernel.js';
+import { createPostgresArtifactStore } from '../../../../packages/context/src/artifacts.js';
+import { artifactExtension } from '../../../../packages/context/src/tools.js';
+import { createHarness, harnessProfile, loadProfile, type Harness, type HarnessExtension, type StepHost, type StepRequest } from '../../../../packages/runtime/src/kernel.js';
 import type { PostgresStore } from '../../../../packages/runtime/src/store.js';
 import type { Tool } from '../../../../packages/runtime/src/tools.js';
 
 const call = z.object({id:z.string().min(1).max(256),name:z.string().min(1).max(128),args:z.unknown()}).strict();
-const message = z.object({role:z.enum(['system','user','assistant','tool']),content:z.string().max(131072),toolCalls:z.array(call).max(64).optional(),toolCallId:z.string().min(1).max(256).optional()}).strict().refine(m=>m.role!=='tool'||!!m.toolCallId);
+const message = z.object({role:z.enum(['system','user','assistant','tool']),content:z.string().max(8388608),toolCalls:z.array(call).max(64).optional(),toolCallId:z.string().min(1).max(256).optional()}).strict().refine(m=>m.role!=='tool'||!!m.toolCallId);
 const hostInput = z.object({
   tenantId: z.string().min(1).max(256),
   runId: z.string().min(1).max(256),
@@ -56,7 +58,22 @@ export function createAgentApp(options: {model:ModelClient; token:string; maxReq
     const parsed=input.safeParse(raw); if(!parsed.success)return c.json({error:'INVALID_INPUT'},400);
     const data=parsed.data;
     if(localJudgeProfile&&!validLocalJudgeRequest(data))return c.json({error:'LOCAL_JUDGE_INPUT_REJECTED'},400);
-    if(Buffer.byteLength(JSON.stringify({messages:data.messages,tools:data.tools}))>131072)return c.json({error:'INPUT_LIMIT'},413);
+    const profileName=data.profile??'C0';
+    const oversizedContent=data.messages.some(m=>m.content.length>131072);
+    const oversizedBytes=Buffer.byteLength(JSON.stringify({messages:data.messages,tools:data.tools}))>131072;
+    let offload=false;
+    if((oversizedContent||oversizedBytes)&&profileName!=='C0'){
+      if(options.harness)offload=harnessProfile(options.harness)?.offload===true;
+      else if(options.store&&!localJudgeProfile){try{offload=(await loadProfile(profileName)).offload===true;}catch{offload=false;}}
+    }
+    if(offload){
+      if(data.messages.some(m=>m.role!=='tool'&&m.content.length>131072))return c.json({error:'INVALID_INPUT'},400);
+      const measured=data.messages.map(m=>m.role==='tool'?{...m,content:''}:m);
+      if(Buffer.byteLength(JSON.stringify({messages:measured,tools:data.tools}))>131072)return c.json({error:'INPUT_LIMIT'},413);
+    }else{
+      if(oversizedContent)return c.json({error:'INVALID_INPUT'},400);
+      if(oversizedBytes)return c.json({error:'INPUT_LIMIT'},413);
+    }
     if(new Set(data.tools.map(t=>t.name)).size!==data.tools.length)return c.json({error:'INVALID_INPUT'},400);
     if(data.call_id && (!data.run_id||!data.call_id.startsWith(`${data.run_id}:`))) return c.json({error:'INVALID_INPUT'},400);
     // A profile the process cannot run is rejected before it consumes a dispatch slot.
@@ -80,7 +97,6 @@ export function createAgentApp(options: {model:ModelClient; token:string; maxReq
     const start=performance.now();
     const metadata=()=>({call_id,run_id,latency_ms:performance.now()-start,prompt_hash:createHash('sha256').update(JSON.stringify({messages:data.messages,tools:data.tools})).digest('hex'),...(localJudgeProfile===undefined?{}:{localJudgeProfile})});
     try {
-      const profileName=data.profile??'C0';
       if(profileName!=='C0'){
         const harness=options.harness??await openStepHarness(options,profileName);
         const response=await harness.step(data.session_id??run_id,{model:data.model,messages:data.messages.map(m=>({role:m.role,content:m.content,...(m.toolCalls?{toolCalls:m.toolCalls}:{}),...(m.toolCallId?{toolCallId:m.toolCallId}:{})})),tools:data.tools.map(t=>({name:t.name,parameters:t.parameters,...(t.description===undefined?{}:{description:t.description})})) as NonNullable<StepRequest['tools']>,seed:data.seed,temperature:data.temperature,maxTokens:data.maxTokens,run_id,call_id,...(data.session_id!==undefined?{sessionId:data.session_id}:{}),...(data.profile!==undefined?{profile:data.profile}:{}),...(data.host?{host:stepHost(data.host)}:{}),...(options.benchmarkUnknownTools?{benchmarkUnknownTools:true}:{})});
@@ -126,6 +142,8 @@ async function openStepHarness(options: {model:ModelClient; store?:PostgresStore
   if (options.harness) return options.harness;
   if (!options.store) throw Object.assign(new Error('PROFILE_UNAVAILABLE'), { code: 'PROFILE_UNAVAILABLE' });
   const profile = await loadProfile(name);
-  const extensions = profile.hooks.includes(JSON_REPAIR_HOOK) ? [{ name: 'json-repair', hooks: [jsonRepairHook()] }] : [];
+  const extensions: HarnessExtension[] = [];
+  if (profile.hooks.includes(JSON_REPAIR_HOOK)) extensions.push({ name: 'json-repair', hooks: [jsonRepairHook()] });
+  if (profile.offload) extensions.push(artifactExtension(createPostgresArtifactStore(options.store.connectionString)));
   return createHarness({ profile, store: options.store, model: options.model, tools: options.tools ?? [], extensions });
 }

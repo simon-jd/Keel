@@ -4,13 +4,21 @@
   "type": "module",
   "exports": {
     "./tokens": "./src/tokens.ts",
-    "./pressure": "./src/pressure.ts"
+    "./pressure": "./src/pressure.ts",
+    "./artifacts": "./src/artifacts.ts",
+    "./offload": "./src/offload.ts",
+    "./tools": "./src/tools.ts"
   },
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "models": "workspace:*"
+    "models": "workspace:*",
+    "pg": "8.23.1",
+    "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "@types/pg": "8.23.1"
   }
 }
