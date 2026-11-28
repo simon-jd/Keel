@@ -7,3 +7,6 @@ export type { Guard } from './approval.js';
 export { ActionJournal } from './journal.js';
 export { createRuntimeTool } from './bridge.js';
 export type { BridgeOptions } from './bridge.js';
+export { McpClientPool } from './clientPool.js';
+export type { ServerConfig } from './clientPool.js';
+export { PREFERRED_PROTOCOL_VERSION, FALLBACK_PROTOCOL_VERSION, sdkSupportsPreferredProtocol } from './negotiate.js';
