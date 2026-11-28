@@ -13,6 +13,7 @@ import type { BudgetRow, EventInput, HarnessRunInfo, PostgresStore, RunSession }
 import { authorizeCall, observeSecurity, requiresApproval, type Tool } from './tools.js';
 import type { Approval, Checkpoint, Deps, ErrorCode, RunResult, Task } from './types.js';
 import { runCost } from './cost.js';
+import { applyContextPreparation } from './contextPrep.js';
 import { hookEvents, noteHookSpan } from './hookEvents.js';
 import { runStep } from './stepSession.js';
 export { hookEvents, noteHookSpan };
@@ -142,16 +143,6 @@ class EventWriter {
 function denyPatch(outcome: Outcome): Outcome {
   const trail = outcome.trail.map((entry, index) => index === outcome.trail.length - 1 ? { ...entry, decision: { kind: 'deny' as const, reason: 'bad_patch' } } : entry);
   return { decision: { kind: 'deny', reason: 'bad_patch' }, trail };
-}
-function strings(value: unknown): value is string[] { return Array.isArray(value) && value.every(item => typeof item === 'string'); }
-function takeContext(value: SessionState): HarnessCheckpoint['session'] | undefined {
-  if (!strings(value.plan) || typeof value.progress !== 'string' || !strings(value.activeTools) || !value.provenanceIndex) return;
-  const source = value.provenanceIndex;
-  if (!strings(source.freeText) || !strings(source.freeIds) || !strings(source.structured) || !strings(source.structuredIds)) return;
-  if (value.compactionId !== undefined && typeof value.compactionId !== 'string') return;
-  const provenanceIndex = { freeText: [...source.freeText], freeIds: [...source.freeIds], structured: [...source.structured], structuredIds: [...source.structuredIds] };
-  const base = { plan: [...value.plan], progress: value.progress, activeTools: [...value.activeTools], provenanceIndex };
-  return value.compactionId === undefined ? base : { ...base, compactionId: value.compactionId };
 }
 function validateHooks(extensions: readonly HarnessExtension[], profile: Profile): boolean {
   if (new Set(extensions.map(extension => extension.name)).size !== extensions.length) return false;
@@ -406,15 +397,10 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
         try {
           for (const extension of extensions) {
             if (!extension.prepareContext) continue;
-            const next = await extension.prepareContext(structuredClone(view()));
-            const taken = takeContext(next);
-            if (!taken) return finish('FAILED', 'MODEL_ERROR');
-            checkpoint.session.plan = taken.plan;
-            checkpoint.session.progress = taken.progress;
-            checkpoint.session.activeTools = taken.activeTools;
-            checkpoint.session.provenanceIndex = taken.provenanceIndex;
-            if (taken.compactionId === undefined) delete checkpoint.session.compactionId;
-            else checkpoint.session.compactionId = taken.compactionId;
+            const prepared = structuredClone(view());
+            (prepared.checkpoint as { artifactIds?: { tenantId: string; runId: string } }).artifactIds = { tenantId: activeTask.tenantId, runId };
+            const next = await extension.prepareContext(prepared);
+            if (!applyContextPreparation(checkpoint, next)) return finish('FAILED', 'MODEL_ERROR');
           }
         } catch { return finish('FAILED', 'MODEL_ERROR'); }
         let offeredInternal: Tool[];

@@ -5,6 +5,7 @@ import { collectTurn, JSON_REPAIR_HOOK, repairRequest, type ModelTurn, type Repa
 import { hash } from './actions.js';
 import { canonical } from './actions.js';
 import { limits } from './budget.js';
+import { applyContextPreparation } from './contextPrep.js';
 import { hookEvents, noteHookSpan } from './hookEvents.js';
 import { runHooks, type Hook, type HookContext, type HookDecision, type HookEvent, type HookTrailEntry } from './hooks.js';
 import { internalToolsFor, runInternalTool } from './internalTools.js';
@@ -469,12 +470,29 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
     return respond(turn, [next]);
   }
 
+  async function prepareOffload(): Promise<void> {
+    for (const extension of cfg.extensions ?? []) {
+      if (!extension.prepareContext) continue;
+      const prepared = structuredClone(state);
+      (prepared.checkpoint as { artifactIds?: { tenantId: string; runId: string } }).artifactIds = { tenantId: 'step', runId: storageId };
+      let next: SessionState;
+      try { next = await extension.prepareContext(prepared); }
+      catch { fail('MODEL_ERROR'); }
+      if (!applyContextPreparation(checkpoint, next)) fail('MODEL_ERROR');
+    }
+    state.plan = checkpoint.session.plan;
+    state.progress = checkpoint.session.progress;
+    state.activeTools = checkpoint.session.activeTools;
+    if (state.provenanceIndex !== checkpoint.session.provenanceIndex) state.provenanceIndex = checkpoint.session.provenanceIndex;
+  }
+
   await resumeReserved();
   foldUpstream();
   const released = releaseQueued();
   if (released) return released;
 
   while (checkpoint.used.modelCalls < checkpoint.limits.modelCalls) {
+    await prepareOffload();
     const request = modelRequest();
     const seq = checkpoint.nextSeq;
     const pre = await settle('PreModel', seq, { request });
