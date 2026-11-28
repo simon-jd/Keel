@@ -108,3 +108,24 @@ export const mcpTasks = pgTable('mcp_tasks', {
   primaryKey({ columns: [table.runId, table.callId] }),
   check('mcp_tasks_kind_check', sql`${table.kind} in ('mcp_task', 'vendor_handle')`),
 ]);
+
+export const mcpTaskServer = pgTable('mcp_task_server', {
+  taskId: text('task_id').primaryKey(),
+  tenantId: text('tenant_id').notNull(),
+  serverName: text('server_name').notNull(),
+  tool: text('tool').notNull(),
+  actionKey: text('action_key'),
+  argsHash: text('args_hash').notNull(),
+  status: text('status').notNull(),
+  effect: text('effect').notNull(),
+  payload: bytea('payload').notNull(),
+  result: bytea('result'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  ttlMs: bigint('ttl_ms', { mode: 'number' }).notNull(),
+  owner: text('owner'),
+}, (table) => [
+  check('mcp_task_server_status_check', sql`${table.status} in ('working', 'input_required', 'completed', 'failed', 'cancelled')`),
+  check('mcp_task_server_effect_check', sql`${table.effect} in ('pending', 'claimed', 'calling', 'posted', 'done')`),
+  check('mcp_task_server_action_key_hex', sql`${table.actionKey} is null or ${table.actionKey} ~ '^[a-f0-9]{64}$'`),
+]);

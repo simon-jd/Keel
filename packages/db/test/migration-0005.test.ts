@@ -41,7 +41,7 @@ const priorMigrationSha256: Record<string, string> = {
 };
 
 const baseTables = ['actions', 'chunks', 'mcp_actions', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'runs', 'steps', 'token_store'];
-const harnessTables = ['actions', 'artifacts', 'chunks', 'evidence', 'mcp_actions', 'mcp_tasks', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'run_artifacts', 'run_budgets', 'run_events', 'runs', 'steps', 'token_store'];
+const harnessTables = ['actions', 'artifacts', 'chunks', 'evidence', 'mcp_actions', 'mcp_task_server', 'mcp_tasks', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'run_artifacts', 'run_budgets', 'run_events', 'runs', 'steps', 'token_store'];
 
 type ColumnInfo = { column_name: string; data_type: string; is_nullable: string; column_default: string | null };
 
@@ -204,7 +204,8 @@ describe('migration 0005', () => {
     for (const [table, expected] of Object.entries(tableColumns)) expect(await columns(table), table).toEqual(expected);
 
     await applyFile('0005_harness.down.sql');
-    expect(await tableNames()).toEqual(baseTables);
+    // 0007 is applied by beforeEach and is not part of the 0005 rollback.
+    expect(await tableNames()).toEqual(['actions', 'chunks', 'mcp_actions', 'mcp_task_server', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'runs', 'steps', 'token_store']);
     expect(await columns('runs')).toEqual(runsColumns.slice(0, 5));
 
     await applyFile('0005_harness.up.sql');

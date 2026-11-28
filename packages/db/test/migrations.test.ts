@@ -39,7 +39,7 @@ test('migrations apply and roll back cleanly', async () => {
   const tables = await client.query<{ name: string }>(
     "SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
   );
-  expect(tables.rows.map(({ name }) => name)).toEqual(['actions', 'artifacts', 'chunks', 'evidence', 'mcp_actions', 'mcp_tasks', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'run_artifacts', 'run_budgets', 'run_events', 'runs', 'steps', 'token_store']);
+  expect(tables.rows.map(({ name }) => name)).toEqual(['actions', 'artifacts', 'chunks', 'evidence', 'mcp_actions', 'mcp_task_server', 'mcp_tasks', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'run_artifacts', 'run_budgets', 'run_events', 'runs', 'steps', 'token_store']);
 
   await applyMigrations('down');
   const remainingObjects = await client.query<{ name: string }>(`

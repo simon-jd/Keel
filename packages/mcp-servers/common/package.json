@@ -4,6 +4,10 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./tasks/client": "./src/tasks/client.ts",
+    "./tasks/server": "./src/tasks/server.ts",
+    "./tasks/store": "./src/tasks/store.ts",
+    "./tasks/protocol": "./src/tasks/protocol.ts",
     "./*": "./src/*.ts"
   },
   "scripts": {

@@ -12,6 +12,8 @@ import { ApprovalAuthority } from './approval.js';
 import type { ActionJournal, ActionRecord } from './journal.js';
 import { boundedBody, trustedUrl } from './http.js';
 import { MissingScopeError } from './provider-auth.js';
+import { mcpRequestContext, type McpRequestStore } from './tasks/requestContext.js';
+import { registerTaskTool, type TaskToolSpec } from './tasks/server.js';
 
 export interface ToolSpec {
   name: string;
@@ -32,12 +34,13 @@ export interface ServerOptions {
   approvalKey: Buffer;
   journal: ActionJournal;
   tools: ToolSpec[];
+  taskTools?: TaskToolSpec[];
   webhook?: (raw: Buffer, headers: Headers) => boolean;
 }
 const safeCodes = new Set([
   'APPROVAL_REQUIRED', 'TOOL_DENIED', 'SCOPE_MISSING', 'IDENTITY_MISMATCH',
   'REPOSITORY_DENIED', 'ACTION_UNKNOWN', 'BINDING_MISMATCH', 'PROVIDER_UNAVAILABLE',
-  'PROVIDER_REJECTED', 'STORE_ERROR',
+  'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE',
 ]);
 function safeError(error: unknown) {
   return error instanceof Error && safeCodes.has(error.message) ? error.message : 'TOOL_ERROR';
@@ -97,8 +100,10 @@ export async function startServer(options: ServerOptions) {
       await options.journal.succeed(record.binding, found);
       return found;
     }
+    for (const spec of options.taskTools ?? []) spec.authority = authority;
     const handler = createMcpHandler(({ authInfo }) => {
       const server = new McpServer({ name: options.name, version: '1.0.0' });
+      for (const spec of options.taskTools ?? []) registerTaskTool(server, spec);
       for (const tool of options.tools) {
         // Zod and SDK disagree on the unused $vocabulary annotation type; the SDK validates the generated schema.
         const inputSchema = fromJsonSchema<Record<string, unknown>>(
@@ -200,12 +205,14 @@ export async function startServer(options: ServerOptions) {
           return Response.json({ status: 'unknown' }, { status: 409 });
         }
       }
+      const store = mcpRequestContext.getStore();
+      if (store) store.authInfo = auth as NonNullable<McpRequestStore['authInfo']>;
       return handler.fetch(request, { authInfo: auth });
     };
     const adapted = toNodeHandler({ fetch: fetchHandler }, { maxRequestBodySize: 65536 });
-    serve = (req, res) => adapted(Object.assign(req, {
+    serve = (req, res) => mcpRequestContext.run({ req }, () => adapted(Object.assign(req, {
       method: req.method ?? 'GET', url: req.url ?? '/',
-    }), res);
+    }), res));
     return {
       origin, url,
       async close() {

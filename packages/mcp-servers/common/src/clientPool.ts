@@ -96,14 +96,83 @@ export class McpClientPool {
     const parameters = parametersOf(listed.inputSchema);
     const schema = zodFromJsonSchema(parameters);
     const approval = slot.config.approval;
+    const task = listed._meta?.['holdfast/task'] === true;
+    const lookup = task
+      ? async () => 'absent' as const
+      : approval && slot.config.transport.kind === 'http' ? (actionKey: string) => this.lookup(slot, name, actionKey) : undefined;
     return {
       name,
       schema,
       sideEffect,
       definition: { name, description, parameters },
-      run: (args, ctx) => this.call(slot, listed.name, name, schema, args, ctx, sideEffect),
-      ...(approval && slot.config.transport.kind === 'http' ? { lookup: (actionKey: string) => this.lookup(slot, name, actionKey) } : {}),
+      run: (args, ctx) => task
+        ? this.runTask(slot, name, schema, args, ctx, sideEffect)
+        : this.call(slot, listed.name, name, schema, args, ctx, sideEffect),
+      ...(lookup ? { lookup } : {}),
     };
+  }
+
+  /** Listed-tool facts for callToolAsTask. Task tools are recognized from holdfast/task, not from a prior tools() call. */
+  async describe(serverName: string, mcpName: string): Promise<{ sideEffect: boolean; approval?: NonNullable<ServerConfig['approval']> }> {
+    const slot = this.slot(serverName);
+    const listed = await this.withClient(slot, (client) => client.listTools(undefined, requestOptions()), true);
+    const tool = listed.tools.find((item) => item.name === mcpName);
+    if (!tool) throw new Error('MCP_CALL_FAILED');
+    return {
+      sideEffect: tool.annotations?.readOnlyHint !== true,
+      ...(slot.config.approval ? { approval: slot.config.approval } : {}),
+    };
+  }
+
+  async invoke(
+    serverName: string, mcpName: string, args: Record<string, unknown>, meta: Record<string, unknown> | undefined, signal: AbortSignal, retry: boolean,
+  ): Promise<{ text: string; structured: unknown }> {
+    const slot = this.slot(serverName);
+    const result = await this.withClient(slot, (client) => client.callTool({
+      name: mcpName,
+      arguments: args,
+      ...(meta ? { _meta: meta } : {}),
+    }, { ...requestOptions(), signal }), retry);
+    const content = result.content[0];
+    const text = content && content.type === 'text' ? content.text : '';
+    if (result.isError) throw new Error(text || 'MCP_CALL_FAILED');
+    if (!content || content.type !== 'text') throw new Error('MCP_CALL_FAILED');
+    return { text, structured: result.structuredContent };
+  }
+
+  async rpc<T>(serverName: string, method: string, params: Record<string, unknown>, schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
+    const slot = this.slot(serverName);
+    const parsed = await this.withClient(
+      slot,
+      (client) => client.request({ method, params }, withResultMeta(schema), { ...requestOptions(), signal }),
+      true,
+    );
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && '_meta' in parsed) {
+      const copy = { ...(parsed as Record<string, unknown>) };
+      delete copy['_meta'];
+      return copy as T;
+    }
+    return parsed;
+  }
+
+  private slot(serverName: string): Slot {
+    const slot = this.slots.get(serverName);
+    if (!slot) throw new Error('MCP_CALL_FAILED');
+    return slot;
+  }
+
+  private async runTask(slot: Slot, toolName: string, schema: z.ZodType, args: unknown, ctx: ToolContext, sideEffect: boolean): Promise<unknown> {
+    if (this.shuttingDown) throw new Error('POOL_CLOSED');
+    const approval = slot.config.approval;
+    if (approval && sideEffect) {
+      const parsed = schema.parse(args);
+      if (ctx.tenantId !== approval.tenantId || ctx.tool !== toolName || ctx.argsHash !== hash(parsed)) throw new Error('BINDING_MISMATCH');
+      ctx.signal.throwIfAborted();
+    } else {
+      ctx.signal.throwIfAborted();
+    }
+    const { runToolAsTask } = await import('./tasks/client.js');
+    return runToolAsTask(this, ctx, ctx.runId, ctx.actionKey, toolName, args, ctx.signal);
   }
 
   private async call(slot: Slot, mcpName: string, toolName: string, schema: z.ZodType, args: unknown, ctx: ToolContext, sideEffect: boolean): Promise<unknown> {
@@ -251,6 +320,12 @@ export class McpClientPool {
     await inflight.transport.close().catch(() => undefined);
     await inflight.client.close().catch(() => undefined);
   }
+}
+
+/** The 2026 codec stamps `_meta` on every result after the handler returns. Callers' schemas stay strict. */
+function withResultMeta<T>(schema: z.ZodType<T>): z.ZodType<T> {
+  if (!(schema instanceof z.ZodObject)) return schema;
+  return schema.extend({ _meta: z.unknown().optional() }) as unknown as z.ZodType<T>;
 }
 
 function requestOptions(): { timeout: number; maxTotalTimeout: number } {
