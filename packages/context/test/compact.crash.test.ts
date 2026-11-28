@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { arch, cpus, platform } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -144,7 +144,10 @@ afterAll(async () => {
     manualReviewsByReason: reviews,
     recoveryMs: { p50: rank(50), p95: rank(95) },
   };
-  writeFileSync(fileURLToPath(new URL('../../../docs/evidence/compaction-crash/faults.json', import.meta.url)), `${JSON.stringify(body, null, 2)}\n`);
+  const text = `${JSON.stringify(body, null, 2)}\n`;
+  mkdirSync(fileURLToPath(new URL('../../../build/', import.meta.url)), { recursive: true });
+  writeFileSync(fileURLToPath(new URL('../../../build/compaction-crash-faults.json', import.meta.url)), text);
+  if (process.env.HOLDFAST_WRITE_COMPACTION_EVIDENCE === '1') writeFileSync(fileURLToPath(new URL('../../../docs/evidence/compaction-crash/faults.json', import.meta.url)), text);
   await db?.client.end();
   await db?.container.stop();
 });

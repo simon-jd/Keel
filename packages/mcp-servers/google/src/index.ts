@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { OAuthService } from 'oauth';
 import type { ToolSpec } from 'mcp-common/server';
 import { providerJson, trustedUrl } from 'mcp-common/http';
+import { attachEvidence, ifMatch } from 'mcp-common/evidenceMeta';
 import { providerAuthorization, type Capabilities, type ConsentHandler } from 'mcp-common/provider-auth';
 import { draftEvidenceSchema, emailSchema, rawReply, replyHeaders, type DraftEvidence } from './mime.js';
 const scope = (name: string) => `https://www.googleapis.com/auth/${name}`;
@@ -14,6 +15,8 @@ const subjectSchema = z.object({
     sub: z.string().min(1).max(255)
 });
 const freebusy = [scope('calendar.freebusy'), scope('calendar.events.freebusy'), scope('calendar.readonly'), scope('calendar')];
+const calendarRead = [scope('calendar.events.readonly'), scope('calendar.readonly'), scope('calendar.events'), scope('calendar')];
+const calendarWrite = [scope('calendar.events'), scope('calendar')];
 const id = z.string().regex(/^[A-Za-z0-9_-]{1,200}$/);
 export const searchSchema = z.object({
     query: z.string().min(1).max(1000)
@@ -31,6 +34,14 @@ export const findSlotsSchema = z.object({
             offset: true
         })
     }).strict(),
+}).strict();
+const calendarId = z.string().regex(/^[A-Za-z0-9_.@+-]{1,200}$/);
+export const getEventSchema = z.object({ calendarId, eventId: id }).strict();
+export const updateEventSchema = z.object({
+    calendarId, eventId: id,
+    summary: z.string().min(1).max(1024).optional(),
+    start: z.object({ dateTime: z.string().min(1) }).strict().optional(),
+    end: z.object({ dateTime: z.string().min(1) }).strict().optional(),
 }).strict();
 const messageRef = z.object({
     id, threadId: id
@@ -58,21 +69,25 @@ export function googleTools(oauth: OAuthService, options: GoogleOptions = {}): T
     const calendarBase = trustedUrl(options.calendarBase ?? 'https://www.googleapis.com/calendar/v3').href.replace(/\/$/, '');
     const identityUrl = trustedUrl(options.identityUrl ?? 'https://openidconnect.googleapis.com/v1/userinfo').href;
     const authorized = providerAuthorization(oauth, 'google', 'google-user', options.onConsentRequired);
-    function request(url: string, token: string, signal: AbortSignal, body?: unknown) {
+    function request(url: string, token: string, signal: AbortSignal, body?: unknown, init?: { method?: 'PATCH'; headers?: Record<string, string> }) {
+        const method = init?.method ?? (body === undefined ? 'GET' : 'POST');
         return providerJson(url, {
-            method: body === undefined ? 'GET' : 'POST', headers: {
+            method, headers: {
                 Authorization: `Bearer ${token}`, ...(body === undefined ? {} : {
                     'Content-Type': 'application/json'
-                })
+                }), ...(init?.headers ?? {})
             }, ...(body === undefined ? {} : {
                 body: JSON.stringify(body)
             })
-        }, signal, options.timeoutMs);
+        }, signal, options.timeoutMs).then(response => {
+            if (response.status === 412) throw Error('PRECONDITION_FAILED');
+            return response;
+        });
     }
     async function call(tenant: string, path: string, capabilities: Capabilities, signal: AbortSignal, body?: unknown, writer?: {
         subjectId: string;
         writer?: string;
-    }, calendar = false) {
+    }, calendar = false, init?: { method?: 'PATCH'; headers?: Record<string, string> }) {
         return authorized(tenant, capabilities, signal, async (token) => {
             if (writer) {
                 const identity = await request(identityUrl, token, signal);
@@ -94,7 +109,7 @@ export function googleTools(oauth: OAuthService, options: GoogleOptions = {}): T
                         throw Error('IDENTITY_MISMATCH');
                 }
             }
-            return request(`${calendar ? calendarBase : gmailBase}${path}`, token, signal, body);
+            return request(`${calendar ? calendarBase : gmailBase}${path}`, token, signal, body, init);
         });
     }
     async function prepare(raw: Record<string, unknown>, tenant: string, signal: AbortSignal): Promise<DraftEvidence> {
@@ -144,17 +159,25 @@ export function googleTools(oauth: OAuthService, options: GoogleOptions = {}): T
                     const result = pageSchema.parse(await call(tenant, `/users/me/messages?${params}`, [read], signal));
                     messages.push(...result.messages);
                     if (!result.nextPageToken)
-                        return {
-                            messageReferences: messages, truncated: false
-                        };
+                        return searched(messages, false);
                     if (seen.has(result.nextPageToken))
                         throw Error('PROVIDER_REJECTED');
                     seen.add(result.nextPageToken);
                     pageToken = result.nextPageToken;
                 }
-                return {
-                    messageReferences: messages, truncated: true
-                };
+                return searched(messages, true);
+                async function searched(refs: z.infer<typeof messageRef>[], truncated: boolean) {
+                    const body = { messageReferences: refs, truncated };
+                    let historyId: string | undefined;
+                    try {
+                        historyId = z.object({ historyId: z.string().min(1) }).parse(await call(tenant, '/users/me/profile', [read], signal)).historyId;
+                    } catch { historyId = undefined; }
+                    if (historyId) {
+                        const items = [...new Set(refs.map(item => item.threadId))].filter(thread => id.safeParse(thread).success).map(thread => ({ resourceUri: `gmail://threads/${thread}`, version: historyId! }));
+                        attachEvidence(body, items);
+                    }
+                    return body;
+                }
             }
         },
         {
@@ -170,6 +193,7 @@ export function googleTools(oauth: OAuthService, options: GoogleOptions = {}): T
                 }, saved));
                 if (result.message.threadId !== saved.thread)
                     throw Error('PROVIDER_REJECTED');
+                if (id.safeParse(saved.thread).success) attachEvidence(result, [], [`gmail://threads/${saved.thread}`]);
                 return result;
             },
             lookup: async (raw, tenant, key, signal, value) => {
@@ -272,6 +296,60 @@ export function googleTools(oauth: OAuthService, options: GoogleOptions = {}): T
                     slots
                 };
             }
+        },
+        {
+            name: 'get_event', schema: getEventSchema, scopes: [scope('calendar.readonly')], write: false, description: 'Reads one calendar event.',
+            execute: async (raw, tenant, signal) => {
+                const args = getEventSchema.parse(raw);
+                const event = z.object({
+                    id, summary: z.string(), etag: z.string().min(1), updated: z.string(),
+                    start: z.object({ dateTime: z.string() }).passthrough(),
+                    end: z.object({ dateTime: z.string() }).passthrough(),
+                }).parse(await call(tenant, `/calendars/${encodeURIComponent(args.calendarId)}/events/${encodeURIComponent(args.eventId)}`, [calendarRead], signal, undefined, undefined, true));
+                const body = { id: event.id, calendarId: args.calendarId, summary: event.summary, start: event.start, end: event.end, etag: event.etag, updated: event.updated };
+                attachEvidence(body, [{ resourceUri: `calendar://${args.calendarId}/events/${args.eventId}`, version: event.etag }]);
+                return body;
+            },
+        },
+        {
+            name: 'update_event', schema: updateEventSchema, scopes: [scope('calendar.events')], write: true, precondition: true, description: 'Patches one calendar event. Approval is bound to the writer subject. There is no provider correlation for recovery.',
+            prepare: async (raw, tenant, signal) => {
+                const args = updateEventSchema.parse(raw);
+                if (args.summary === undefined && args.start === undefined && args.end === undefined) throw Error('TOOL_DENIED');
+                const identity = subjectSchema.parse(await authorized(tenant, [['openid'], calendarWrite], signal, token => request(identityUrl, token, signal)));
+                return {
+                    version: 1, subjectId: identity.sub, calendarId: args.calendarId, eventId: args.eventId,
+                    ...(args.summary !== undefined ? { summary: args.summary } : {}),
+                    ...(args.start !== undefined ? { start: args.start } : {}),
+                    ...(args.end !== undefined ? { end: args.end } : {}),
+                };
+            },
+            execute: async (raw, tenant, signal, binding, evidence, precondition) => {
+                if (!binding) throw Error('APPROVAL_REQUIRED');
+                const args = updateEventSchema.parse(raw);
+                if (args.summary === undefined && args.start === undefined && args.end === undefined) throw Error('TOOL_DENIED');
+                const saved = z.object({ version: z.literal(1), subjectId: z.string().min(1), calendarId, eventId: id, summary: z.string().optional(), start: z.object({ dateTime: z.string() }).optional(), end: z.object({ dateTime: z.string() }).optional() }).parse(evidence);
+                if (saved.calendarId !== args.calendarId || saved.eventId !== args.eventId || saved.summary !== args.summary) throw Error('IDENTITY_MISMATCH');
+                const target = `calendar://${args.calendarId}/events/${args.eventId}`;
+                let headers: Record<string, string> | undefined;
+                if (precondition) {
+                    if (precondition.resourceUri !== target || precondition.version.length === 0) throw Error('PRECONDITION_FAILED');
+                    headers = { 'If-Match': ifMatch(precondition.version) };
+                }
+                const patch: Record<string, unknown> = {};
+                if (args.summary !== undefined) patch.summary = args.summary;
+                if (args.start !== undefined) patch.start = args.start;
+                if (args.end !== undefined) patch.end = args.end;
+                const event = z.object({
+                    id, summary: z.string(), etag: z.string().min(1), updated: z.string(),
+                    start: z.object({ dateTime: z.string() }).passthrough(),
+                    end: z.object({ dateTime: z.string() }).passthrough(),
+                }).parse(await call(tenant, `/calendars/${encodeURIComponent(args.calendarId)}/events/${encodeURIComponent(args.eventId)}`, [calendarWrite], signal, patch, { subjectId: saved.subjectId }, true, headers ? { method: 'PATCH', headers } : { method: 'PATCH' }));
+                const body = { id: event.id, calendarId: args.calendarId, summary: event.summary, start: event.start, end: event.end, etag: event.etag, updated: event.updated };
+                attachEvidence(body, [{ resourceUri: target, version: event.etag }], [target]);
+                return body;
+            },
+            lookup: async () => undefined,
         },
     ];
 }

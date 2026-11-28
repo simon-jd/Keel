@@ -3,8 +3,10 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv';
 import { z } from 'zod';
 import { hash } from 'runtime/actions';
+import { currentToolCall, evidenceFailpoint, notifyEvidence, PRECONDITION_WRITE_TOOLS, takePrecondition, writeTargetFor } from 'runtime/evidenceChannel';
 import type { Approval } from 'runtime/types';
 import type { Tool, ToolContext } from 'runtime/tools';
+import { readEvidenceMeta } from './evidenceMeta.js';
 import type { ApprovalAuthority, Guard } from './approval.js';
 import { boundedBody, trustedUrl } from './http.js';
 import { negotiatedVersion, negotiationOptions } from './negotiate.js';
@@ -92,6 +94,8 @@ export class McpClientPool {
     const name = `${slot.config.name}.${listed.name}`;
     if (!/^[A-Za-z][\w.-]{0,127}$/.test(name)) throw new Error('INVALID_TOOL');
     const sideEffect = listed.annotations?.readOnlyHint !== true;
+    const marked = (listed as { _meta?: Record<string, unknown> })._meta?.['holdfast/precondition'] === true;
+    if (marked !== (PRECONDITION_WRITE_TOOLS as readonly string[]).includes(name)) throw new Error('INVALID_TOOL');
     const description = listed.description ?? '';
     const parameters = parametersOf(listed.inputSchema);
     const schema = zodFromJsonSchema(parameters);
@@ -108,6 +112,15 @@ export class McpClientPool {
 
   private async call(slot: Slot, mcpName: string, toolName: string, schema: z.ZodType, args: unknown, ctx: ToolContext, sideEffect: boolean): Promise<unknown> {
     if (this.shuttingDown) throw new Error('POOL_CLOSED');
+    const scope = currentToolCall();
+    const preconditionTool = (PRECONDITION_WRITE_TOOLS as readonly string[]).includes(toolName);
+    let arm: { resourceUri: string; version: string } | undefined;
+    if (scope && preconditionTool) {
+      arm = takePrecondition(scope);
+      const target = writeTargetFor(toolName, args);
+      if (arm && arm.resourceUri !== target) throw new Error('PRECONDITION_FAILED');
+      if (!arm && scope.enabledHooks.includes('evidence-precondition')) throw new Error('PRECONDITION_FAILED');
+    }
     const approval = slot.config.approval;
     let arguments_: Record<string, unknown>;
     let proof: string | undefined;
@@ -122,19 +135,40 @@ export class McpClientPool {
       ctx.signal.throwIfAborted();
       arguments_ = argumentsOf(args);
     }
+    if (scope && sideEffect) evidenceFailpoint('evidence_before_call');
+    const meta: Record<string, unknown> = {};
+    if (proof) meta['holdfast/approval'] = proof;
+    if (arm) meta['holdfast/precondition'] = arm;
     // A side-effect call is not retried. Resending it could repeat a write the journal already reserved.
     const result = await this.withClient(slot, client => client.callTool(
-      { name: mcpName, arguments: arguments_, ...(proof ? { _meta: { 'holdfast/approval': proof } } : {}) },
+      { name: mcpName, arguments: arguments_, ...(Object.keys(meta).length ? { _meta: meta } : {}) },
       { ...requestOptions(), signal: ctx.signal },
     ), !sideEffect);
-    if (result.isError) throw new Error('MCP_CALL_FAILED');
+    if (result.isError) {
+      const content = result.content[0];
+      const text = content && content.type === 'text' ? content.text : '';
+      if (text === 'PRECONDITION_FAILED' && preconditionTool && arm && scope) {
+        try {
+          await notifyEvidence({ runId: scope.runId, seq: scope.seq, toolCallId: scope.toolCallId, tool: toolName, contentHash: hash(null), items: [], writes: [], failure: { reason: 'precondition_failed', resourceUri: arm.resourceUri } });
+        } catch { /* The provider wrote nothing; a sink error still returns PRECONDITION_FAILED. */ }
+        throw new Error('PRECONDITION_FAILED');
+      }
+      throw new Error('MCP_CALL_FAILED');
+    }
     const content = result.content[0];
     if (!content || content.type !== 'text') throw new Error('MCP_CALL_FAILED');
+    let body: unknown;
     try {
-      return JSON.parse(content.text) as unknown;
+      body = JSON.parse(content.text) as unknown;
     } catch {
       throw new Error('MCP_CALL_FAILED');
     }
+    const evidence = readEvidenceMeta((result as { _meta?: unknown })._meta);
+    if (scope && sideEffect) evidenceFailpoint('evidence_after_provider');
+    if (scope && (evidence.items.length > 0 || evidence.writes.length > 0)) {
+      await notifyEvidence({ runId: scope.runId, seq: scope.seq, toolCallId: scope.toolCallId, tool: toolName, contentHash: hash(body), items: evidence.items, writes: evidence.writes });
+    }
+    return body;
   }
 
   /** Same contract as bridge.ts: POST /actions/lookup, bearer, 12s, 8 KiB, no redirects. */
@@ -164,6 +198,7 @@ export class McpClientPool {
     try {
       return await op(client);
     } catch (error) {
+      if (error instanceof Error && error.message === 'PRECONDITION_FAILED') throw error;
       if (!reconnectable(error)) throw fail(error, 'MCP_CALL_FAILED');
       await this.retireFailed(slot, client);
       if (!retry || this.shuttingDown) throw fail(error, 'MCP_CALL_FAILED');

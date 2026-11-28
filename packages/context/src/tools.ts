@@ -6,7 +6,7 @@ import type { HarnessExtension, SessionState } from '../../runtime/src/kernel.js
 import { defineTool, type Tool, type ToolContext } from '../../runtime/src/tools.js';
 import type { ArtifactStore } from './artifacts.js';
 import { COMPACTION_MEDIA_TYPE, compactionPlan, compact, modelWindow } from './compact.js';
-import type { EvidenceRegistry } from './evidence.js';
+import { EVIDENCE_STALE_VIEW, attachEvidenceRows, bindEvidenceSink, evidenceHooks, evidenceRowsOf, isHoldfastRegistry, type EvidenceRegistry } from './evidence.js';
 import { failpoint } from './failpoints.js';
 import { OFFLOAD_LIMITS, offloadToolResult, sliceTextTokens, textTokenCount } from './offload.js';
 import { contextPressure } from './pressure.js';
@@ -155,8 +155,11 @@ function reattach(next: SessionState, from: PreparedSessionState): PreparedSessi
   if (from.abortSignal) prepared.abortSignal = from.abortSignal;
   if (from.toolDefs) prepared.toolDefs = from.toolDefs;
   if (from.preCompact) prepared.preCompact = from.preCompact;
+  if (from.enabledHooks) prepared.enabledHooks = from.enabledHooks;
   const ids = (from.checkpoint as { artifactIds?: { tenantId: string; runId: string } }).artifactIds;
   if (ids) (prepared.checkpoint as { artifactIds?: { tenantId: string; runId: string } }).artifactIds = ids;
+  const rows = evidenceRowsOf(from) ?? evidenceRowsOf(prepared);
+  if (rows) attachEvidenceRows(prepared, rows);
   return prepared;
 }
 
@@ -195,6 +198,7 @@ function described(tools: readonly ToolDef[] | undefined): ToolDef[] {
 }
 
 export function contextExtension(o: { store: ArtifactStore; mode: 'none' | 'compact' | 'reset'; offload: boolean; evidence?: EvidenceRegistry }, model: ModelClient): HarnessExtension {
+  if (isHoldfastRegistry(o.evidence)) bindEvidenceSink(o.evidence.sink);
   const internalTools = (): Tool[] => {
     const tools: Tool[] = [];
     if (o.offload) tools.push(readArtifactTool(o.store));
@@ -203,10 +207,12 @@ export function contextExtension(o: { store: ArtifactStore; mode: 'none' | 'comp
   };
   return {
     name: 'context',
+    hooks: evidenceHooks(o.evidence),
     internalTools,
     async prepareContext(raw) {
       let state = raw as PreparedSessionState;
-      if (o.evidence) state = reattach(await o.evidence.applyToContext(state), state);
+      const viewOn = Boolean(o.evidence) && (state.enabledHooks === undefined || state.enabledHooks.includes(EVIDENCE_STALE_VIEW));
+      if (viewOn && o.evidence) state = reattach(await o.evidence.applyToContext(state), state);
       if (o.mode === 'none') return o.offload ? offloadWithMarker(state, o.store) : state;
       lift(state);
       if (o.offload) state = reattach(await offloadWithMarker(state, o.store), state);
@@ -224,6 +230,10 @@ export function contextExtension(o: { store: ArtifactStore; mode: 'none' | 'comp
       const planned = compactionPlan(state, o.mode);
       if (!planned) return state;
       if (state.preCompact && !(await state.preCompact({ compactionId: planned.compactionId, mode: o.mode }))) return state;
+      if (isHoldfastRegistry(o.evidence) && bound(state)) {
+        if (state.abortSignal?.aborted) throw new Error('CANCELLED');
+        attachEvidenceRows(state, await o.evidence.rows(bound(state)!.runId));
+      }
       if (o.mode === 'reset') {
         const out = resetContext(state);
         if (sink) {
