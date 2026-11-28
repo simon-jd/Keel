@@ -686,3 +686,37 @@ test('a profile PreModel deny or throw fails before the model and is recorded', 
   expect(calls).toBe(1);
   expect(await db.hookRows(sessionId, 'PreModel')).toEqual([]);
 });
+
+test('C2r resets a long step history and keeps the compaction id on the next turn', async () => {
+  const requests: ChatRequest[] = [];
+  const model: ModelClient = { async *stream(req) { requests.push(structuredClone(req)); yield { text: 'done' }; } };
+  const app = createAgentApp({ model, token, maxRequests: 4, store: db.store });
+  const sessionId = randomUUID();
+  const pad = 'm'.repeat(10_000);
+  const messages: { role: 'user' | 'assistant' | 'tool'; content: string; toolCalls?: { id: string; name: string; args: { n: number } }[]; toolCallId?: string }[] = [user('do the reset task')];
+  for (let n = 0; n < 8; n += 1) {
+    messages.push({ role: 'assistant', content: pad, toolCalls: [{ id: `r${n}`, name: 'lookup', args: { n } }] });
+    messages.push({ role: 'tool', content: 'ok', toolCallId: `r${n}` });
+  }
+  messages.push(user('the last word'));
+  const first = await app.fetch(request({ model: 'local', profile: 'C2r', session_id: sessionId, messages, tools: [] }));
+  const firstBody = await first.json() as { error?: string };
+  expect(first.status, JSON.stringify(firstBody)).toBe(200);
+  const checkpoint = await db.checkpointOf(sessionId) as { task?: { input?: string }; session?: { compactionId?: string }; messages?: { content: string }[] };
+  const contents = (checkpoint.messages ?? []).map(message => message.content);
+  expect(contents.some(content => content.includes(checkpoint.task?.input ?? 'missing'))).toBe(true);
+  expect(contents.some(content => content.includes('the last word'))).toBe(true);
+  expect(contents.some(content => content.includes('<holdfast-notes v="1">'))).toBe(true);
+  expect(checkpoint.session?.compactionId).toMatch(/^[0-9a-f]{64}$/);
+  const rows = (await db.events(sessionId)).filter(row => row.type === 'PreCompact' || row.type === 'PostCompact');
+  expect(rows.map(row => row.type)).toEqual(['PreCompact', 'PostCompact']);
+  expect(rows[0]?.payload).toMatchObject({ mode: 'reset' });
+  expect(rows[1]?.payload).toMatchObject({ mode: 'reset', fallback: false });
+  const artifacts = await db.client.query('SELECT a.media_type FROM run_artifacts r JOIN artifacts a ON a.sha256 = r.sha256 WHERE r.run_id = $1 AND a.media_type = $2', [sessionId, 'application/vnd.holdfast.compaction+json']);
+  expect(artifacts.rows).toHaveLength(0);
+  const second = await app.fetch(request({ model: 'local', profile: 'C2r', session_id: sessionId, messages: [...messages, user('one short line')], tools: [] }));
+  expect(second.status).toBe(200);
+  const again = await db.checkpointOf(sessionId) as { session?: { compactionId?: string } };
+  expect(again.session?.compactionId).toBe(checkpoint.session?.compactionId);
+  expect(requests.filter(item => (item.tools ?? []).length === 0)).toHaveLength(0);
+});

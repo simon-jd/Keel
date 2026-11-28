@@ -1,7 +1,7 @@
 {
   "name": "C2",
   "hooks": ["all-prov"],
-  "context": "none",
+  "context": "compact",
   "offload": true,
   "subagents": false,
   "skills": false,

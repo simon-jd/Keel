@@ -1,6 +1,69 @@
-import type { Message } from 'models/types';
+import type { ChatChunk, Message, ToolDef } from 'models/types';
 import type { ProvenanceIndex, SessionState } from './kernel.js';
+import type { EventInput } from './store.js';
 import type { Checkpoint } from './types.js';
+
+export interface CompactionMeta {
+  mode: 'compact' | 'reset';
+  compactionId: string;
+  callId?: string;
+  modelCall: boolean;
+  fallback: boolean;
+  artifact?: string;
+  delivery?: Pick<ChatChunk, 'accounting' | 'observerStatus'>;
+}
+export interface ContextSink {
+  offloadedMessages?: Message[];
+  plan?: string[];
+  progress?: string;
+  meta?: CompactionMeta;
+  beforeSwap?: () => void;
+}
+export type PreCompactGate = (p: { compactionId: string; mode: 'compact' | 'reset' }) => Promise<boolean>;
+export type PreparedSessionState = SessionState & {
+  compactionSink?: ContextSink;
+  abortSignal?: AbortSignal;
+  toolDefs?: ToolDef[];
+  preCompact?: PreCompactGate;
+};
+
+/** In-memory un-compacted state: offloaded messages, lifted plan, and the summary call if one started. */
+export function applyOverlay(checkpoint: ContextCheckpoint, sink: ContextSink): void {
+  if (sink.offloadedMessages) checkpoint.messages = sink.offloadedMessages.map(cloneMessage);
+  if (checkpoint.session) {
+    if (sink.plan !== undefined) checkpoint.session.plan = [...sink.plan];
+    if (typeof sink.progress === 'string') checkpoint.session.progress = sink.progress;
+  }
+  if (!sink.meta?.modelCall) return;
+  checkpoint.used.modelCalls += 1;
+  if (typeof sink.meta.callId !== 'string') return;
+  const item: Checkpoint['deliveries'][number] = { callId: sink.meta.callId };
+  if (sink.meta.delivery?.accounting) item.accounting = sink.meta.delivery.accounting;
+  if (sink.meta.delivery?.observerStatus) item.observerStatus = sink.meta.delivery.observerStatus;
+  checkpoint.deliveries.push(item);
+}
+
+/** Replace the live checkpoint with the committed post-image, dropping keys the post-image does not have. */
+export function installCheckpoint(live: Checkpoint, post: Checkpoint): void {
+  const target = live as unknown as Record<string, unknown>;
+  const source = post as unknown as Record<string, unknown>;
+  for (const key of Object.keys(target)) {
+    if (!Object.prototype.hasOwnProperty.call(source, key)) delete target[key];
+  }
+  Object.assign(target, source);
+}
+
+export function compactionEvents(meta: CompactionMeta): EventInput[] {
+  const post: { compactionId: string; mode: 'compact' | 'reset'; fallback: boolean; modelCall: boolean; artifact?: string } = {
+    compactionId: meta.compactionId, mode: meta.mode, fallback: meta.fallback, modelCall: meta.modelCall,
+  };
+  if (meta.artifact !== undefined) post.artifact = meta.artifact;
+  return [
+    { type: 'PreCompact', payload: { compactionId: meta.compactionId, mode: meta.mode } },
+    { type: 'PostCompact', payload: post },
+  ];
+}
+
 
 export const ARTIFACT_IDS = 'artifactIds';
 

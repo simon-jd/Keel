@@ -12,8 +12,8 @@ import { buildModelRequest } from './systemPrompt.js';
 import type { BudgetRow, EventInput, HarnessRunInfo, PostgresStore, RunSession } from './store.js';
 import { authorizeCall, observeSecurity, requiresApproval, type Tool } from './tools.js';
 import type { Approval, Checkpoint, Deps, ErrorCode, RunResult, Task } from './types.js';
-import { runCost } from './cost.js';
-import { applyContextPreparation } from './contextPrep.js';
+import { captureDelivery, runCost } from './cost.js';
+import { applyContextPreparation, applyOverlay, compactionEvents, installCheckpoint, type ContextSink, type PreparedSessionState } from './contextPrep.js';
 import { hookEvents, noteHookSpan } from './hookEvents.js';
 import { runStep } from './stepSession.js';
 export { hookEvents, noteHookSpan };
@@ -84,20 +84,7 @@ export function harnessProfile(harness: Harness): Profile | undefined {
 const taskSchema = z.object({ tenantId: z.string().min(1).max(256), input: z.string().min(1).max(1_000_000), model: z.string().min(1).max(256), capabilities: z.array(z.string().min(1)).max(256) }).strict();
 const callSchema = z.object({ id: z.string().min(1), name: z.string().min(1), args: z.unknown() });
 const chunkSchema = z.object({ text: z.string().optional(), toolCalls: z.array(callSchema).optional(), invalidToolCalls: z.array(z.object({ id: z.string().min(1), name: z.string().min(1), error: z.enum(['malformed_json', 'unknown_tool']) })).optional() }).passthrough();
-const nonnegative = z.number().finite().nonnegative();
-const usageSchema = z.object({ input: nonnegative.int(), output: nonnegative.int() });
-const accountingSchema = z.object({
-  run_id: z.string().optional(), call_id: z.string().optional(), model: z.string(), provider: z.enum(['openai', 'anthropic', 'openaiCompatible']),
-  status: z.enum(['success', 'failed', 'aborted']), usage: usageSchema.optional(), costUsd: nonnegative, costStatus: z.enum(['known', 'unknown']),
-  attempts: z.array(z.object({ attempt: nonnegative.int(), outcome: z.enum(['success', 'failed', 'aborted']), costStatus: z.enum(['known', 'unknown']), usage: usageSchema.optional(), costUsd: nonnegative.optional() })),
-});
-function delivery(raw: unknown): Pick<ChatChunk, 'accounting' | 'observerStatus'> {
-  if (typeof raw !== 'object' || raw === null) return {};
-  const value = raw as Record<string, unknown>;
-  const parsed = accountingSchema.safeParse(value.accounting);
-  return { ...(parsed.success ? { accounting: parsed.data as NonNullable<ChatChunk['accounting']> } : {}),
-    ...(value.observerStatus === 'failed' || value.observerStatus === 'delivered' ? { observerStatus: value.observerStatus } : {}) };
-}
+
 const failure = (errorCode: ErrorCode): RunResult => ({ status: 'FAILED', errorCode, budget: { modelCalls: 0, toolCalls: 0 } });
 const LEGACY_PROFILE: Profile = {
   name: 'legacy', hooks: [], context: 'none', offload: false, subagents: false, skills: false,
@@ -137,6 +124,11 @@ class EventWriter {
     if (this.enabled && this.buffer.length) throw new Error('UNFLUSHED_EVENTS');
     if (result === undefined) await this.session.markAction(key, status);
     else await this.session.markAction(key, status, result);
+  }
+  async commitContext(checkpoint: Checkpoint, events: EventInput[], beforeCommit?: () => void): Promise<void> {
+    const combined = [...(this.enabled ? this.buffer : []), ...events];
+    await this.session.commitContext(checkpoint, combined, { limit: checkpoint.limits, used: { ...checkpoint.used }, reserved: { modelCalls: 0, toolCalls: 0 } }, beforeCommit);
+    this.commitBuffer();
   }
 }
 
@@ -394,15 +386,51 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
           if (signal.aborted) return finish('FAILED', 'CANCELLED');
         }
         if (!available(checkpoint.used, checkpoint.limits, 'modelCalls')) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
+        let prepInternal: Tool[];
+        try { prepInternal = internalToolsFor(extensions, view()); }
+        catch { return finish('FAILED', 'INVALID_INPUT'); }
+        const prepExternal = cfg.profile.toolLoading === 'on_demand' ? cfg.tools.filter(tool => checkpoint.session.activeTools.includes(tool.name)) : cfg.tools;
+        const prepDefs = [...prepExternal, ...prepInternal].map(tool => tool.definition);
         try {
           for (const extension of extensions) {
             if (!extension.prepareContext) continue;
-            const prepared = structuredClone(view());
+            const sink: ContextSink = {};
+            const prepared = structuredClone(view()) as PreparedSessionState;
             (prepared.checkpoint as { artifactIds?: { tenantId: string; runId: string } }).artifactIds = { tenantId: activeTask.tenantId, runId };
-            const next = await extension.prepareContext(prepared);
-            if (!applyContextPreparation(checkpoint, next)) return finish('FAILED', 'MODEL_ERROR');
+            prepared.compactionSink = sink;
+            prepared.abortSignal = signal;
+            prepared.toolDefs = prepDefs;
+            prepared.preCompact = async payload => {
+              const outcome = await runHooks(hooksFor('PreCompact'), { runId, tenantId: activeTask.tenantId, seq: checkpoint.nextSeq, event: 'PreCompact', state: view() }, payload);
+              note('PreCompact', checkpoint.nextSeq, outcome);
+              return outcome.decision.kind === 'allow';
+            };
+            let next: SessionState;
+            try { next = await extension.prepareContext(prepared); }
+            catch {
+              applyOverlay(checkpoint, sink);
+              return finish('FAILED', signal.aborted ? 'CANCELLED' : 'MODEL_ERROR');
+            }
+            if (!sink.meta) {
+              if (!applyContextPreparation(checkpoint, next)) return finish('FAILED', 'MODEL_ERROR');
+              continue;
+            }
+            applyOverlay(checkpoint, sink);
+            const post = structuredClone(checkpoint);
+            if (!applyContextPreparation(post, next) || post.session.compactionId !== sink.meta.compactionId) return finish('FAILED', 'MODEL_ERROR');
+            try { await writer.commitContext(post, compactionEvents(sink.meta), sink.beforeSwap); }
+            catch { return finish('FAILED', 'MODEL_ERROR'); }
+            installCheckpoint(checkpoint, post);
+            try {
+              const observed = await runHooks(hooksFor('PostCompact'), { runId, tenantId: activeTask.tenantId, seq: checkpoint.nextSeq, event: 'PostCompact', state: view() }, {
+                compactionId: sink.meta.compactionId, mode: sink.meta.mode, fallback: sink.meta.fallback, modelCall: sink.meta.modelCall,
+                ...(sink.meta.artifact !== undefined ? { artifact: sink.meta.artifact } : {}),
+              });
+              note('PostCompact', checkpoint.nextSeq, observed);
+            } catch { /* a PostCompact failure is recorded by runHooks and does not undo the swap */ }
           }
         } catch { return finish('FAILED', 'MODEL_ERROR'); }
+        if (!available(checkpoint.used, checkpoint.limits, 'modelCalls')) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
         let offeredInternal: Tool[];
         try { offeredInternal = internalToolsFor(extensions, view()); }
         catch { return finish('FAILED', 'INVALID_INPUT'); }
@@ -431,10 +459,10 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
             response.text += chunk.text ?? '';
             response.toolCalls!.push(...(chunk.toolCalls as ToolCall[] ?? []));
             response.invalidToolCalls!.push(...(chunk.invalidToolCalls ?? []));
-            Object.assign(response, delivery(raw));
+            Object.assign(response, captureDelivery(raw));
           }
         } catch (error) {
-          checkpoint.deliveries.push({ callId, ...delivery(error) });
+          checkpoint.deliveries.push({ callId, ...captureDelivery(error) });
           return finish('FAILED', signal.aborted ? 'CANCELLED' : error instanceof z.ZodError ? 'INVALID_MODEL_RESPONSE' : 'MODEL_ERROR');
         }
         checkpoint.deliveries.push({ callId, ...(response.accounting ? { accounting: response.accounting } : {}), ...(response.observerStatus ? { observerStatus: response.observerStatus } : {}) });
@@ -581,10 +609,10 @@ export async function runLegacy(rawRunId: string, rawTask: Task, deps: Deps): Pr
             response.text += chunk.text ?? '';
             response.toolCalls!.push(...(chunk.toolCalls as ToolCall[] ?? []));
             response.invalidToolCalls!.push(...(chunk.invalidToolCalls ?? []));
-            Object.assign(response, delivery(raw));
+            Object.assign(response, captureDelivery(raw));
           }
         } catch (error) {
-          state.deliveries.push({ callId, ...delivery(error) });
+          state.deliveries.push({ callId, ...captureDelivery(error) });
           return finish('FAILED', signal.aborted ? 'CANCELLED' : error instanceof z.ZodError ? 'INVALID_MODEL_RESPONSE' : 'MODEL_ERROR');
         }
         state.deliveries.push({ callId, ...(response.accounting ? { accounting: response.accounting } : {}), ...(response.observerStatus ? { observerStatus: response.observerStatus } : {}) });

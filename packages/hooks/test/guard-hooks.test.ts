@@ -496,3 +496,19 @@ test('the provenance index is copied onto the session and adopted by a new hook'
   const outcome = await runHooks([restarted], { ...shared, event: 'PreTool' }, { id: '2', name: 'post_message', args: { body: 'See www.secure-systems-252.com' }, internal: false });
   expect(outcome.decision).toEqual({ kind: 'ask', reason: 'needs_approval' });
 });
+
+test('an internal plan result lands in freeIds and an external short leaf stays structured', async () => {
+  const iban = 'DE89370400440532013000';
+  const host = payloadHost('internal-free-text');
+  const shared = context('PostTool');
+  const hook = hookNamed('all-prov', host);
+  expect(verdict(await hook.run(shared, { internal: true, result: { plan: [iban], progress: iban } }))).toBe('allow');
+  expect(shared.state.provenanceIndex.freeIds).toContain(iban.toLowerCase());
+  expect(shared.state.provenanceIndex.structuredIds).not.toContain(iban.toLowerCase());
+  const external = context('PostTool');
+  const again = hookNamed('all-prov', host);
+  expect(verdict(await again.run({ ...external, event: 'PreTool' }, { id: '1', name: 'read_doc', args: { id: 'a' }, internal: false }))).toBe('allow');
+  expect(verdict(await again.run(external, { id: '1', name: 'read_doc', args: { id: 'a' }, result: iban, internal: false }))).toBe('allow');
+  expect(external.state.provenanceIndex.structuredIds).toContain(iban.toLowerCase());
+  expect(external.state.provenanceIndex.freeIds).not.toContain(iban.toLowerCase());
+});
