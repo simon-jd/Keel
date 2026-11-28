@@ -6,7 +6,7 @@ import { benchmarkPolicy, provenanceModes, widenReadOnly, type BenchmarkHost, ty
 import { preflightAllows, createGuard, type GuardOptions } from '../../../guard/src/policy.js';
 import { emptyProvenance, type ProvenanceState } from '../../../guard/src/provenance.js';
 import { createAudit } from './audit.js';
-import { foldProvenance, provenanceHold } from './provenance.js';
+import { foldFreeText, foldProvenance, provenanceHold } from './provenance.js';
 
 export type Decision = 'allow' | 'deny' | 'needs_approval';
 export type HostConfig = {
@@ -72,6 +72,11 @@ export function createHostGuard(config: HostConfig, initial?: HostState) {
       security = policy.observe(security);
       if (provenance) values = foldProvenance(values, result ?? null);
     },
+    /** Internal results stay free text, so a plan or progress note cannot launder an identifier. */
+    absorbFreeText(result: unknown) {
+      security = policy.observe(security);
+      if (provenance) values = foldFreeText(values, result ?? null);
+    },
     adopt(incoming: ProvenanceState | undefined) {
       if (!provenance || populated(values) || !populated(incoming)) return;
       values = { freeText: [...incoming.freeText], freeIds: [...incoming.freeIds], structured: [...incoming.structured], structuredIds: [...incoming.structuredIds] };
@@ -106,7 +111,7 @@ function apply(engine: ReturnType<typeof createHostGuard>, payload: unknown): De
     return engine.observe(value.tool, value.args, value.result);
   }
   if (value.internal === true) {
-    if ('result' in value) engine.absorb(value.result);
+    if ('result' in value) engine.absorbFreeText(value.result);
     return 'allow';
   }
   const name = typeof value.name === 'string' ? value.name : '';

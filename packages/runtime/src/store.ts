@@ -94,6 +94,14 @@ export class RunSession {
   private async upsertBudget(budget: BudgetRow) {
     await this.client.query('INSERT INTO run_budgets (run_id, limit_json, used_json, reserved_json) VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb) ON CONFLICT (run_id) DO UPDATE SET limit_json = EXCLUDED.limit_json, used_json = EXCLUDED.used_json, reserved_json = EXCLUDED.reserved_json', [this.runId, JSON.stringify(budget.limit), JSON.stringify(budget.used), JSON.stringify(budget.reserved)]);
   }
+  async commitContext(checkpoint: Checkpoint, events: EventInput[], budget: BudgetRow, beforeCommit?: () => void): Promise<void> {
+    await this.transaction(async () => {
+      await this.db.update(runs).set({ status: 'RUNNING', budgetJson: checkpoint }).where(eq(runs.id, this.runId));
+      if (events.length) await this.insertEvents(events);
+      await this.upsertBudget(budget);
+      beforeCommit?.();
+    });
+  }
   async markAction(key: string, status: 'UNKNOWN' | 'SUCCEEDED' | 'FAILED', result: unknown = null) {
     await this.db.update(actions).set({ status, resultJson: result, updatedAt: new Date() }).where(and(eq(actions.actionKey, key), eq(actions.runId, this.runId)));
   }
