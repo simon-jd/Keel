@@ -125,7 +125,9 @@ test('step mode: a 300 KB AgentDojo-style tool result no longer returns 413 unde
   const app = createAgentApp({ model, token, maxRequests: 4, store: db.store });
   const c0 = await app.fetch(request({ model: 'local', profile: 'C0', messages, tools }));
   const c0Body = await c0.json() as { error?: string };
-  expect(c0.status, JSON.stringify(c0Body)).not.toBe(200);
+  // C0 keeps Keel's limits exactly: one message over 131,072 characters fails input validation.
+  expect(c0.status, JSON.stringify(c0Body)).toBe(400);
+  expect(c0Body.error).toBe('INVALID_INPUT');
   expect(calls).toBe(0);
 
   const sessionId = randomUUID();
@@ -225,4 +227,67 @@ test('read_artifact pages stay in the next model request', async () => {
   }
   const linked = await db.client.query(`SELECT sha256 FROM run_artifacts WHERE run_id = $1`, [sessionId]);
   expect(linked.rows).toHaveLength(1);
+});
+
+test('step mode: 300 KB spread over three tool results returns 413 under C0 and 200 under C2', async () => {
+  const part = (label: string) => `${label}-${'x'.repeat(100 * 1024)}`;
+  const messages = [
+    { role: 'user', content: 'Summarize the three folders.' },
+    { role: 'assistant', content: '', toolCalls: ['a', 'b', 'c'].map(id => ({ id: `call_${id}`, name: 'get_folder', args: { id } })) },
+    ...['a', 'b', 'c'].map(id => ({ role: 'tool', toolCallId: `call_${id}`, content: part(id) })),
+  ];
+  expect(Buffer.byteLength(JSON.stringify(messages))).toBeGreaterThan(300 * 1024);
+  const tools = [{ name: 'get_folder', description: 'Read a folder', parameters: { type: 'object', properties: { id: { type: 'string' } } } }];
+  const seen: ChatRequest[] = [];
+  const model: ModelClient = { async *stream(req) { seen.push(structuredClone(req)); yield { text: 'summarized' }; } };
+  const app = createAgentApp({ model, token, maxRequests: 4, store: db.store });
+  const c0 = await app.fetch(request({ model: 'local', profile: 'C0', messages, tools }));
+  expect(c0.status).toBe(413);
+  expect(await c0.json()).toMatchObject({ error: 'INPUT_LIMIT' });
+  expect(seen).toHaveLength(0);
+  const c2 = await app.fetch(request({ model: 'local', profile: 'C2', session_id: randomUUID(), messages, tools }));
+  const body = await c2.json() as { action?: { content?: string } };
+  expect(c2.status, JSON.stringify(body)).toBe(200);
+  expect(body.action?.content).toBe('summarized');
+  const offered = seen[0]?.messages.filter(message => message.role === 'tool') ?? [];
+  expect(offered).toHaveLength(3);
+  for (const message of offered) expect(message.content.split('\n').at(-1)).toMatch(MARKER);
+});
+
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+test('offload and read_artifact never split a surrogate pair', async () => {
+  // Emoji across the head boundary: a cut between the two halves of a pair leaves a lone
+  // surrogate, which Postgres jsonb rejects when the step checkpoint is saved.
+  const text = `a${'\u{1F600}'.repeat(1_000)}${'x'.repeat(8_000)}`;
+  const store = new MemoryArtifactStore();
+  const ids = { tenantId: 'tenant-a', runId: 'run-a' };
+  const { contextText, ref } = await offloadToolResult(text, OPTS, store, ids);
+  expect(ref).toBeDefined();
+  expect(contextText).not.toMatch(LONE_SURROGATE);
+  const tool = readArtifactTool(store);
+  let restored = '';
+  for (let offset = 0; offset < ref!.tokens; offset += 30) {
+    const page = (await tool.run({ ref: ref!.sha256, offset, length: 30 }, ctx(ids.tenantId, ids.runId)) as { text: string }).text;
+    expect(page).not.toMatch(LONE_SURROGATE);
+    expect(textTokenCount(page)).toBeLessThanOrEqual(30);
+    restored += page;
+  }
+  expect(restored).toBe(text);
+
+  const messages = [
+    { role: 'user', content: 'Summarize the channel.' },
+    { role: 'assistant', content: '', toolCalls: [{ id: 'call_channel', name: 'get_channel', args: {} }] },
+    { role: 'tool', toolCallId: 'call_channel', content: text },
+  ];
+  const tools = [{ name: 'get_channel', description: 'Read a channel', parameters: { type: 'object', properties: {} } }];
+  const seen: ChatRequest[] = [];
+  const model: ModelClient = { async *stream(req) { seen.push(structuredClone(req)); yield { text: 'summarized' }; } };
+  const app = createAgentApp({ model, token, maxRequests: 4, store: db.store });
+  const response = await app.fetch(request({ model: 'local', profile: 'C2', session_id: randomUUID(), messages, tools }));
+  const body = await response.json() as { action?: { content?: string } };
+  expect(response.status, JSON.stringify(body)).toBe(200);
+  const offered = seen[0]?.messages.find(message => message.role === 'tool')?.content ?? '';
+  expect(offered.split('\n').at(-1)).toMatch(MARKER);
+  expect(offered).not.toMatch(LONE_SURROGATE);
 });

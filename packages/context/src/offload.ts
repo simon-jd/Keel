@@ -1,13 +1,35 @@
 import type { ArtifactRef, ArtifactStore } from './artifacts.js';
 
-// Whole tokens at the same chars/3.5 ratio as the prompt fallback. A token occupies
-// floor(index * 3.5) UTF-16 code units, so a slice recounts to at most the requested length.
+// Whole tokens at the same chars/3.5 ratio as the prompt fallback, counted in Unicode code
+// points: token index t starts at code point floor(t * 3.5). Counting code points rather than
+// UTF-16 code units means a head, tail or read_artifact page never splits a surrogate pair (a
+// lone surrogate makes the Postgres jsonb checkpoint write fail). Pages stay contiguous.
 const CHARS_PER_TOKEN = 3.5;
+
+function pairAt(text: string, index: number): boolean {
+  const high = text.charCodeAt(index);
+  if (high < 0xd800 || high > 0xdbff || index + 1 >= text.length) return false;
+  const low = text.charCodeAt(index + 1);
+  return low >= 0xdc00 && low <= 0xdfff;
+}
+
+/** Advance `points` code points from UTF-16 index `index`, stopping at the end of the text. */
+function advance(text: string, index: number, points: number): number {
+  let at = index;
+  for (let seen = 0; seen < points && at < text.length; seen += 1) at += pairAt(text, at) ? 2 : 1;
+  return at;
+}
+
+function codePoints(text: string): number {
+  let count = 0;
+  for (let at = 0; at < text.length; at += pairAt(text, at) ? 2 : 1) count += 1;
+  return count;
+}
 
 export function textTokenCount(text: string): number {
   if (typeof text !== 'string') throw new Error('INVALID_TEXT');
-  if (text.length === 0) return 0;
-  return Math.ceil(text.length / CHARS_PER_TOKEN);
+  const points = codePoints(text);
+  return points === 0 ? 0 : Math.ceil(points / CHARS_PER_TOKEN);
 }
 
 function boundary(tokenIndex: number): number {
@@ -22,7 +44,8 @@ export function sliceTextTokens(text: string, offsetTokens: number, lengthTokens
   const total = textTokenCount(text);
   const start = Math.min(offsetTokens, total);
   const end = Math.min(start + lengthTokens, total);
-  return text.slice(Math.min(text.length, boundary(start)), Math.min(text.length, boundary(end)));
+  const from = advance(text, 0, boundary(start));
+  return text.slice(from, advance(text, from, boundary(end) - boundary(start)));
 }
 
 function whole(value: number): boolean {

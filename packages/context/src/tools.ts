@@ -5,7 +5,6 @@ import type { ArtifactStore } from './artifacts.js';
 import { OFFLOAD_LIMITS, offloadToolResult } from './offload.js';
 
 export const READ_ARTIFACT_MAX_TOKENS = 4_000;
-const ARTIFACT_IDS = 'artifactIds';
 
 function bound(state: SessionState): { tenantId: string; runId: string } | undefined {
   const raw = (state.checkpoint as { artifactIds?: unknown }).artifactIds;
