@@ -1,0 +1,23 @@
+{
+  "name": "skills",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./loader": "./src/loader.ts",
+    "./tools": "./src/tools.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "pg": "8.23.1",
+    "runtime": "workspace:*",
+    "yaml": "2.9.1",
+    "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "10.28.0",
+    "@types/pg": "8.23.1"
+  }
+}
