@@ -16,6 +16,8 @@ import { captureDelivery, runCost } from './cost.js';
 import { applyContextPreparation, applyOverlay, compactionEvents, installCheckpoint, type ContextSink, type PreparedSessionState } from './contextPrep.js';
 import { hookEvents, noteHookSpan } from './hookEvents.js';
 import { runStep } from './stepSession.js';
+import { cancelFrame, toolFrame } from './frames.js';
+import { failpoint } from './failpoints.js';
 export { hookEvents, noteHookSpan };
 
 export type { Profile } from './profiles.js';
@@ -164,12 +166,27 @@ export function createHarness(cfg: HarnessConfig): Harness {
   return harness;
 }
 
-function harnessFingerprint(task: Task, profile: Profile, tools: Tool[], sampling: Sampling, identity: { profileSha256: string; profileFieldsSha256: string }, cap: { modelCalls: number; toolCalls: number }): string {
+export function harnessFingerprint(task: Task, profile: Profile, tools: Tool[], sampling: Sampling, identity: { profileSha256: string; profileFieldsSha256: string }, cap: { modelCalls: number; toolCalls: number }): string {
   return hash({
     harness: 1, task, limits: cap,
     tools: tools.map(tool => ({ definition: tool.definition, sideEffect: tool.sideEffect })).sort((a, b) => a.definition.name.localeCompare(b.definition.name)),
     profile: profile.name, profileSha256: identity.profileSha256, profileFieldsSha256: identity.profileFieldsSha256, sampling,
   });
+}
+
+export function buildStableSystem(extensions: readonly HarnessExtension[], state: SessionState): string {
+  const parts: string[] = [];
+  for (const extension of extensions) {
+    if (!extension.systemPromptSection) continue;
+    const text = extension.systemPromptSection(structuredClone(state));
+    if (typeof text !== 'string') throw new Error('INVALID_INPUT');
+    if (text !== '') parts.push(text);
+  }
+  return parts.join('\n\n');
+}
+
+function syncUsed(used: { modelCalls: number; toolCalls: number }, row: { modelCalls: number; toolCalls: number }): { modelCalls: number; toolCalls: number } {
+  return { modelCalls: Math.max(used.modelCalls, row.modelCalls), toolCalls: Math.max(used.toolCalls, row.toolCalls) };
 }
 
 async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | undefined): Promise<RunResult> {
@@ -210,6 +227,8 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
         if (checkpoint.result && checkpoint.result.status !== 'NEEDS_APPROVAL') return { ...checkpoint.result, cost: runCost(checkpoint) };
         delete checkpoint.result;
         persisted = true;
+        const budgetRow = await session.budget();
+        if (budgetRow) checkpoint.used = syncUsed(checkpoint.used, budgetRow.used);
       } else {
         checkpoint = {
           version: 1, fingerprint, limits: cap, used: { modelCalls: 0, toolCalls: 0 },
@@ -219,7 +238,14 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
       }
       const activeTask = task!;
       const writer = new EventWriter(session, true, () => ({ limit: checkpoint.limits, used: { ...checkpoint.used }, reserved: { modelCalls: 0, toolCalls: 0 } }));
-      const signal = session.signal;
+      const inherited = cancelFrame.getStore();
+      const signal = inherited ? AbortSignal.any([session.signal, inherited]) : session.signal;
+      const admit = async (kind: 'modelCalls' | 'toolCalls'): Promise<boolean> => {
+        const row = await session.budget();
+        if (row) checkpoint.used = syncUsed(checkpoint.used, row.used);
+        const reserved = row?.reserved[kind] ?? 0;
+        return checkpoint.used[kind] + reserved < checkpoint.limits[kind];
+      };
       const info: HarnessRunInfo = { mode: 'loop', profile: cfg.profile.name, profileSha256: identity.profileSha256 };
       const deps: Deps = { store: cfg.store, model: cfg.model, tools: cfg.tools, budget: cfg.profile.budget };
       let ending = false;
@@ -260,16 +286,8 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
       }
       if (!persisted) {
         if (cfg.profile.systemPrompt) {
-          try {
-            const parts: string[] = [];
-            for (const extension of extensions) {
-              if (!extension.systemPromptSection) continue;
-              const text = extension.systemPromptSection(structuredClone(view()));
-              if (typeof text !== 'string') throw new Error('INVALID_INPUT');
-              if (text !== '') parts.push(text);
-            }
-            checkpoint.stableSystem = parts.join('\n\n');
-          } catch { return failure('INVALID_INPUT'); }
+          try { checkpoint.stableSystem = buildStableSystem(extensions, view()); }
+          catch { return failure('INVALID_INPUT'); }
         }
         const started = await settle('SessionStart', 0, { task: activeTask }, undefined, [{ type: 'session_start', payload: { profile: cfg.profile.name, profileSha256: identity.profileSha256, seq: 0 } }]);
         if (started.stop) return checkpoint.result!;
@@ -343,7 +361,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
             const reserving = !internal || tool.sideEffect;
             if (reserving) {
               if (!internal) {
-                if (!available(checkpoint.used, checkpoint.limits, 'toolCalls')) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
+                if (!(await admit('toolCalls'))) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
                 checkpoint.used.toolCalls++;
               }
               pending.args = execArgs;
@@ -352,7 +370,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
               try {
                 signal.throwIfAborted();
                 result = internal
-                  ? await runInternalTool(tool, execArgs, { ...binding, signal })
+                  ? await toolFrame.run({ runId, seq: pending.seq, toolCallId: pending.id }, () => runInternalTool(tool, execArgs, { ...binding, signal }))
                   : await withSpan(tool.traceKind ?? 'tool', { 'holdfast.run_id': runId }, async () => {
                     const value = await tool.run(structuredClone(execArgs), { ...binding, signal, ...(policyAuthorization ? { policyAuthorization } : {}) }) ?? null;
                     canonical(value);
@@ -364,12 +382,17 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
                 return finish(ambiguous ? 'NEEDS_APPROVAL' : 'FAILED', ambiguous ? 'ACTION_UNKNOWN' : 'TOOL_ERROR', ambiguous && !internal ? { approval: binding } : {});
               }
               await writer.markAction(runKey, 'SUCCEEDED', result);
+              if (pending.name === 'spawn_agent') failpoint('after_parent_mark');
             } else {
               try {
                 signal.throwIfAborted();
-                result = await runInternalTool(tool, execArgs, { ...binding, signal });
+                result = await toolFrame.run({ runId, seq: pending.seq, toolCallId: pending.id }, () => runInternalTool(tool, execArgs, { ...binding, signal }));
               } catch { return finish('FAILED', 'TOOL_ERROR'); }
             }
+          }
+          if (internal && tool) {
+            const row = await session.budget();
+            if (row) checkpoint.used = syncUsed(checkpoint.used, row.used);
           }
           const post = await settle('PostTool', pending.seq, { id: pending.id, name: pending.name, args: execArgs, internal: internal && !!tool, result }, outcome => {
             if (outcome.decision.kind !== 'modify') return outcome;
@@ -385,7 +408,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
           await writer.save(checkpoint, 'RUNNING', { seq: pending.seq, kind: 'tool', payload: { id: pending.id, name: pending.name, args: execArgs, result }, status: 'SUCCEEDED' });
           if (signal.aborted) return finish('FAILED', 'CANCELLED');
         }
-        if (!available(checkpoint.used, checkpoint.limits, 'modelCalls')) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
+        if (!(await admit('modelCalls'))) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
         let prepInternal: Tool[];
         try { prepInternal = internalToolsFor(extensions, view()); }
         catch { return finish('FAILED', 'INVALID_INPUT'); }
@@ -430,7 +453,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
             } catch { /* a PostCompact failure is recorded by runHooks and does not undo the swap */ }
           }
         } catch { return finish('FAILED', 'MODEL_ERROR'); }
-        if (!available(checkpoint.used, checkpoint.limits, 'modelCalls')) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
+        if (!(await admit('modelCalls'))) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
         let offeredInternal: Tool[];
         try { offeredInternal = internalToolsFor(extensions, view()); }
         catch { return finish('FAILED', 'INVALID_INPUT'); }

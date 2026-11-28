@@ -6,6 +6,40 @@ settings:
 
 importers:
 
+  packages/agents:
+    dependencies:
+      context:
+        specifier: workspace:*
+        version: link:../context
+      models:
+        specifier: workspace:*
+        version: link:../models
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      runtime:
+        specifier: workspace:*
+        version: link:../runtime
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
+      zod:
+        specifier: 4.1.12
+        version: 4.1.12
+    devDependencies:
+      '@testcontainers/postgresql':
+        specifier: 10.28.0
+        version: 10.28.0
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      fixtures:
+        specifier: workspace:*
+        version: link:../../services/fixtures
+      hooks:
+        specifier: workspace:*
+        version: link:../hooks
+
   .:
     devDependencies:
       '@types/node':

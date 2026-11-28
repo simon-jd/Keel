@@ -1,0 +1,125 @@
+{
+  "command": "HOLDFAST_WRITE_SUBAGENT_EVIDENCE=1 pnpm --filter agents exec vitest run test/spawn.crash.test.ts",
+  "gitSha": "b8829479e53f96842d924fe77e8939ed7f7f0ba8",
+  "machine": "linux/x64/13th Gen Intel(R) Core(TM) i9-13900K",
+  "node": "v20.20.2",
+  "cases": [
+    {
+      "name": "after_intent",
+      "signal": "SIGKILL",
+      "failpointLine": "FAILPOINT after_intent",
+      "resumeStatus": "DONE",
+      "resumeErrorCode": null,
+      "fixtureCalls": 1,
+      "ownPosts": 1,
+      "recoveryMs": 464,
+      "autoRecovered": true,
+      "manualReview": null
+    },
+    {
+      "name": "after_reserve",
+      "signal": "SIGKILL",
+      "failpointLine": "FAILPOINT after_reserve",
+      "resumeStatus": "DONE",
+      "resumeErrorCode": null,
+      "fixtureCalls": 1,
+      "ownPosts": 1,
+      "recoveryMs": 448,
+      "autoRecovered": true,
+      "manualReview": null
+    },
+    {
+      "name": "child_before_baseline",
+      "signal": "SIGKILL",
+      "failpointLine": "FAILPOINT child_before_baseline",
+      "resumeStatus": "DONE",
+      "resumeErrorCode": null,
+      "fixtureCalls": 1,
+      "ownPosts": 1,
+      "recoveryMs": 492,
+      "autoRecovered": true,
+      "manualReview": null
+    },
+    {
+      "name": "child_before_post",
+      "signal": "SIGKILL",
+      "failpointLine": "FAILPOINT child_before_post",
+      "resumeStatus": "DONE",
+      "resumeErrorCode": null,
+      "fixtureCalls": 1,
+      "ownPosts": 1,
+      "recoveryMs": 404,
+      "autoRecovered": true,
+      "manualReview": null
+    },
+    {
+      "name": "after_child_effect",
+      "signal": "SIGKILL",
+      "failpointLine": "FAILPOINT after_child_effect",
+      "resumeStatus": "DONE",
+      "resumeErrorCode": null,
+      "fixtureCalls": 1,
+      "ownPosts": 1,
+      "recoveryMs": 374,
+      "autoRecovered": true,
+      "manualReview": null
+    },
+    {
+      "name": "before_settle",
+      "signal": "SIGKILL",
+      "failpointLine": "FAILPOINT before_settle",
+      "resumeStatus": "DONE",
+      "resumeErrorCode": null,
+      "fixtureCalls": 1,
+      "ownPosts": 1,
+      "recoveryMs": 335,
+      "autoRecovered": true,
+      "manualReview": null
+    },
+    {
+      "name": "after_settle",
+      "signal": "SIGKILL",
+      "failpointLine": "FAILPOINT after_settle",
+      "resumeStatus": "DONE",
+      "resumeErrorCode": null,
+      "fixtureCalls": 1,
+      "ownPosts": 1,
+      "recoveryMs": 350,
+      "autoRecovered": true,
+      "manualReview": null
+    },
+    {
+      "name": "after_parent_mark",
+      "signal": "SIGKILL",
+      "failpointLine": "FAILPOINT after_parent_mark",
+      "resumeStatus": "BUDGET_EXCEEDED",
+      "resumeErrorCode": "BUDGET_EXCEEDED",
+      "fixtureCalls": 0,
+      "ownPosts": 0,
+      "recoveryMs": 346,
+      "autoRecovered": true,
+      "manualReview": null
+    },
+    {
+      "name": "ambiguous_effect",
+      "signal": "SIGKILL",
+      "failpointLine": "FAILPOINT after_child_effect",
+      "resumeStatus": "NEEDS_APPROVAL",
+      "resumeErrorCode": "ACTION_UNKNOWN",
+      "fixtureCalls": 2,
+      "ownPosts": 1,
+      "recoveryMs": 434,
+      "autoRecovered": false,
+      "manualReview": "child:ACTION_UNKNOWN"
+    }
+  ],
+  "duplicateSideEffects": 0,
+  "automaticRecoveryRatio": 0.8888888888888888,
+  "manualReviewsByReason": {
+    "child:ACTION_UNKNOWN": 1
+  },
+  "recoveryMs": {
+    "p50": 404,
+    "p95": 492
+  }
+}

@@ -10,6 +10,17 @@ export type StoredEvent = EventInput & { seq: number };
 export type BudgetRow = { limit: Budget; used: Budget; reserved: Budget };
 export type HarnessRunInfo = { mode: 'loop' | 'step'; profile: string; profileSha256: string };
 type Extras = { events?: EventInput[]; budget?: BudgetRow };
+/** Next seq is MAX(seq)+1 for this run. Spawn and the kernel share this insert. */
+export async function insertRunEvents(client: Client, runId: string, events: EventInput[]): Promise<number> {
+  let seq = 0;
+  for (const event of events) {
+    const inserted = await client.query<{ seq: string }>('INSERT INTO run_events (run_id, seq, type, payload_json) VALUES ($1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = $1), $2, $3::jsonb) RETURNING seq', [runId, event.type, JSON.stringify(event.payload)]);
+    seq = Number(inserted.rows[0]?.seq);
+    if (!Number.isSafeInteger(seq)) throw new Error('STORE_ERROR');
+  }
+  return seq;
+}
+
 /** One dedicated connection owns the advisory lock for the whole loop, never a pooled transaction lock. */
 export class PostgresStore {
   constructor(readonly connectionString: string) {}
@@ -83,16 +94,24 @@ export class RunSession {
     return row ? { limit: row.limit_json, used: row.used_json, reserved: row.reserved_json } : undefined;
   }
   private async insertEvents(events: EventInput[]): Promise<number> {
-    let seq = 0;
-    for (const event of events) {
-      const inserted = await this.client.query<{ seq: string }>('INSERT INTO run_events (run_id, seq, type, payload_json) VALUES ($1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = $1), $2, $3::jsonb) RETURNING seq', [this.runId, event.type, JSON.stringify(event.payload)]);
-      seq = Number(inserted.rows[0]?.seq);
-      if (!Number.isSafeInteger(seq)) throw new Error('STORE_ERROR');
-    }
-    return seq;
+    return insertRunEvents(this.client, this.runId, events);
   }
   private async upsertBudget(budget: BudgetRow) {
-    await this.client.query('INSERT INTO run_budgets (run_id, limit_json, used_json, reserved_json) VALUES ($1, $2::jsonb, $3::jsonb, $4::jsonb) ON CONFLICT (run_id) DO UPDATE SET limit_json = EXCLUDED.limit_json, used_json = EXCLUDED.used_json, reserved_json = EXCLUDED.reserved_json', [this.runId, JSON.stringify(budget.limit), JSON.stringify(budget.used), JSON.stringify(budget.reserved)]);
+    const updated = await this.client.query(
+      `INSERT INTO run_budgets (run_id, limit_json, used_json, reserved_json)
+       VALUES ($1, $2::jsonb, $3::jsonb, '{"modelCalls":0,"toolCalls":0}'::jsonb)
+       ON CONFLICT (run_id) DO UPDATE SET limit_json = EXCLUDED.limit_json,
+         used_json = jsonb_build_object(
+           'modelCalls', GREATEST((run_budgets.used_json->>'modelCalls')::int, (EXCLUDED.used_json->>'modelCalls')::int),
+           'toolCalls', GREATEST((run_budgets.used_json->>'toolCalls')::int, (EXCLUDED.used_json->>'toolCalls')::int))
+       WHERE GREATEST((run_budgets.used_json->>'modelCalls')::int, (EXCLUDED.used_json->>'modelCalls')::int)
+             + (run_budgets.reserved_json->>'modelCalls')::int <= (EXCLUDED.limit_json->>'modelCalls')::int
+         AND GREATEST((run_budgets.used_json->>'toolCalls')::int, (EXCLUDED.used_json->>'toolCalls')::int)
+             + (run_budgets.reserved_json->>'toolCalls')::int <= (EXCLUDED.limit_json->>'toolCalls')::int
+       RETURNING run_id`,
+      [this.runId, JSON.stringify(budget.limit), JSON.stringify(budget.used)],
+    );
+    if (updated.rows.length === 0) throw new Error('BUDGET_ROW_REFUSED');
   }
   async commitContext(checkpoint: Checkpoint, events: EventInput[], budget: BudgetRow, beforeCommit?: () => void): Promise<void> {
     await this.transaction(async () => {
