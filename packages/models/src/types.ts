@@ -10,11 +10,18 @@ export type ResponseBytes = { encoding: 'base64'; data: string; receivedBytes: n
 export type ProviderResponse = { raw: string | null; bytes?: ResponseBytes; complete?: boolean; httpStatus?: number; settlementStatus?: 'validated' | 'unknown'; dispatch?: { startedAtMonotonicMs: number; intervalMs: number | null } };
 export type ChatChunk = AccountingDelivery & { text?: string; toolCallOrder?: string[]; toolCalls?: ToolCall[]; invalidToolCalls?: InvalidToolCall[]; usage?: Usage; providerResponse?: ProviderResponse };
 export type StreamOptions = { signal: AbortSignal; run_id?: string; call_id?: string; commercialLogical?: number };
-export interface ModelClient { readonly localJudgeProfile?: import('./localJudgeProfile.js').LocalJudgeIdentity; stream(req: ChatRequest, opts: StreamOptions): AsyncIterable<ChatChunk> }
+export interface ModelClient {
+  readonly localJudgeProfile?: import('./localJudgeProfile.js').LocalJudgeIdentity;
+  stream(req: ChatRequest, opts: StreamOptions): AsyncIterable<ChatChunk>;
+  /** Exact prompt length via vLLM POST /tokenize. `model`, when passed, is the route alias. */
+  tokenize?(messages: Message[], tools: ToolDef[], model?: string): Promise<number>;
+}
 export type Provider = 'openai' | 'anthropic' | 'openaiCompatible' | 'azureCommercial';
 export type Pricing = { inputPerMillion: number; outputPerMillion: number };
 export type JsonSchemaResponseFormat = {type:'json_schema';json_schema:{name:string;strict:true;schema:Record<string,unknown>}};
-export type Route = { provider: Provider; endpoint: string; model: string; apiKey?: string; pricing?: Pricing; commercial?: object; responseFormat?: JsonSchemaResponseFormat; localJudge?: object };
+/** vLLM chat-template kwargs. Omit enable_thinking to leave the template's own default. */
+export type ChatTemplateKwargs = { enable_thinking?: boolean };
+export type Route = { provider: Provider; endpoint: string; model: string; apiKey?: string; pricing?: Pricing; commercial?: object; responseFormat?: JsonSchemaResponseFormat; localJudge?: object; chatTemplateKwargs?: ChatTemplateKwargs };
 export type AttemptAccounting = { attempt: number; outcome: 'success' | 'failed' | 'aborted'; costStatus: 'known' | 'unknown'; usage?: Usage; costUsd?: number };
 export type CallAccounting = { run_id?: string; call_id?: string; model: string; provider: Provider; status: 'success' | 'failed' | 'aborted'; usage?: Usage; costUsd: number; costStatus: 'known' | 'unknown'; attempts: AttemptAccounting[] };
 export type Observer = (accounting: CallAccounting) => void | Promise<void>;

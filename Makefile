@@ -1,4 +1,4 @@
-.PHONY: test check typecheck test-ts test-resources test-bench test-pii test-runner-py measure-pii-overhead tools-check azure-down azure-down-preview resource-check bfcl-prepare bfcl-run matrix-prepare matrix-run gate security-prepare security-run security-full-prepare security-full-run rag-beir rag-beir-gpu judge-run judge-summary faithfulness-prepare faithfulness-prepare-runs faithfulness-samples faithfulness-answer faithfulness-judge faithfulness-summary
+.PHONY: test check typecheck test-ts test-resources test-bench test-pii test-runner-py measure-pii-overhead test-real-vllm tools-check azure-down azure-down-preview resource-check bfcl-prepare bfcl-run matrix-prepare matrix-run gate security-prepare security-run security-full-prepare security-full-run rag-beir rag-beir-gpu judge-run judge-summary faithfulness-prepare faithfulness-prepare-runs faithfulness-samples faithfulness-answer faithfulness-judge faithfulness-summary
 
 # Offline test entry point. Uses only project toolchains under .tools/ (pnpm, bench-venv)
 # and the workspace node_modules. Docker is needed for testcontainers (Postgres, OTel
@@ -7,6 +7,8 @@
 #   HOLDFAST_TEST_ARTIFACTS=1        tests that read gitignored .tools/ run artifacts
 #   HOLDFAST_MEASURE_PII_OVERHEAD=1  (use `make measure-pii-overhead`) rewrites evidence
 #   HOLDFAST_TEST_POSTGRES_URL=...   use an existing Postgres instead of testcontainers
+#   HOLDFAST_REAL_VLLM=1             (use `make test-real-vllm`) /tokenize vs usage check against an
+#                                    already-running vLLM on 127.0.0.1:18000; never starts vLLM
 # No test calls cloud APIs, paid models or the GPU.
 
 ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST))))
@@ -22,6 +24,8 @@ export PATH := $(TOOLS)/pnpm/node_modules/.bin:$(ROOT)/node_modules/.bin:$(PATH)
 export PYTHONDONTWRITEBYTECODE := 1
 # A stray host value would silently redirect the tracing PII stage.
 unexport HOLDFAST_PII_ENDPOINT
+# Plain make test never contacts a GPU-backed vLLM; only test-real-vllm sets this.
+unexport HOLDFAST_REAL_VLLM
 
 test: tools-check test-resources test-bench test-pii test-runner-py test-ts
 	@echo "make test: all offline suites passed"
@@ -55,6 +59,10 @@ test-runner-py:
 
 measure-pii-overhead:
 	cd $(ROOT) && HOLDFAST_MEASURE_PII_OVERHEAD=1 $(WITH_PII) $(PNPM) --filter tracing exec vitest run test/pii-overhead.test.ts
+
+# Needs a vLLM already serving on 127.0.0.1:18000 (started under scripts/gpu_run.py); skips otherwise.
+test-real-vllm:
+	cd $(ROOT) && HOLDFAST_REAL_VLLM=1 $(PNPM) --filter context exec vitest run --reporter=verbose test/tokens.test.ts
 
 typecheck:
 	cd $(ROOT) && $(PNPM) -r typecheck

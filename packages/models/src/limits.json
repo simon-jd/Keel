@@ -1,0 +1,4 @@
+{
+  "Qwen3-8B-AWQ": { "window": 32768, "reserve": 4096 },
+  "Qwen3-14B-AWQ": { "window": 32768, "reserve": 4096 }
+}

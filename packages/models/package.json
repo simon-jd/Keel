@@ -10,7 +10,8 @@
     "./openaiCompatible": "./src/openaiCompatible.ts",
     "./azureCommercial": "./src/azureCommercial.ts",
     "./rag": "./src/rag.ts",
-    "./localJudgeProfile": "./src/localJudgeProfile.ts"
+    "./localJudgeProfile": "./src/localJudgeProfile.ts",
+    "./limits": "./src/limits.json"
   },
   "scripts": {
     "test": "vitest run",

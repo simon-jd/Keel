@@ -1,0 +1,16 @@
+{
+  "name": "context",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./tokens": "./src/tokens.ts",
+    "./pressure": "./src/pressure.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "models": "workspace:*"
+  }
+}
