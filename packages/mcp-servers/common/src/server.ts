@@ -11,6 +11,7 @@ import { JwtVerifier, type AuthSettings } from './auth.js';
 import { ApprovalAuthority } from './approval.js';
 import type { ActionJournal, ActionRecord } from './journal.js';
 import { boundedBody, trustedUrl } from './http.js';
+import { takeEvidence } from './evidenceMeta.js';
 import { MissingScopeError } from './provider-auth.js';
 import { mcpRequestContext, type McpRequestStore } from './tasks/requestContext.js';
 import { registerTaskTool, type TaskToolSpec } from './tasks/server.js';
@@ -21,7 +22,8 @@ export interface ToolSpec {
   schema: z.ZodObject;
   scopes: readonly string[];
   write: boolean;
-  execute(args: Record<string, unknown>, tenant: string, signal: AbortSignal, binding?: Approval, evidence?: unknown): Promise<unknown>;
+  precondition?: true;
+  execute(args: Record<string, unknown>, tenant: string, signal: AbortSignal, binding?: Approval, evidence?: unknown, precondition?: { resourceUri: string; version: string }): Promise<unknown>;
   prepare?(args: Record<string, unknown>, tenant: string, signal: AbortSignal): Promise<unknown>;
   lookup?(args: Record<string, unknown>, tenant: string, key: string, signal: AbortSignal, evidence?: unknown): Promise<unknown | undefined>;
 }
@@ -36,11 +38,12 @@ export interface ServerOptions {
   tools: ToolSpec[];
   taskTools?: TaskToolSpec[];
   webhook?: (raw: Buffer, headers: Headers) => boolean;
+  onVerifiedWebhook?: (event: Record<string, unknown>) => Promise<void>;
 }
 const safeCodes = new Set([
   'APPROVAL_REQUIRED', 'TOOL_DENIED', 'SCOPE_MISSING', 'IDENTITY_MISMATCH',
   'REPOSITORY_DENIED', 'ACTION_UNKNOWN', 'BINDING_MISMATCH', 'PROVIDER_UNAVAILABLE',
-  'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE',
+  'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE', 'PRECONDITION_FAILED',
 ]);
 function safeError(error: unknown) {
   return error instanceof Error && safeCodes.has(error.message) ? error.message : 'TOOL_ERROR';
@@ -115,7 +118,7 @@ export async function startServer(options: ServerOptions) {
           annotations: {
             readOnlyHint: !tool.write, destructiveHint: tool.write, idempotentHint: !tool.write,
           },
-          _meta: { requiredScopes: tool.scopes },
+          _meta: { requiredScopes: tool.scopes, ...(tool.precondition ? { 'holdfast/precondition': true } : {}) },
         }, async (args, ctx) => {
           try {
             const tenant = authInfo?.extra?.tenantId;
@@ -131,7 +134,16 @@ export async function startServer(options: ServerOptions) {
               const evidence = await tool.prepare?.(args, tenant, signal);
               const state = await options.journal.reserve(binding, args, evidence ?? null, permit.authorization);
               if (state === 'acquired') {
-                result = await tool.execute(args, tenant, signal, binding, evidence);
+                let precondition: { resourceUri: string; version: string } | undefined;
+                if (tool.precondition) {
+                  const rawMeta = ctx.mcpReq._meta?.['holdfast/precondition'];
+                  if (rawMeta !== undefined) {
+                    const parsed = z.object({ resourceUri: z.string().min(1), version: z.string().min(1) }).strict().safeParse(rawMeta);
+                    if (!parsed.success) throw new Error('PRECONDITION_FAILED');
+                    precondition = parsed.data;
+                  }
+                }
+                result = await tool.execute(args, tenant, signal, binding, evidence, precondition);
                 await options.journal.succeed(binding, result);
               } else {
                 const record = await options.journal.read(tenant, binding.actionKey);
@@ -141,7 +153,11 @@ export async function startServer(options: ServerOptions) {
             } else {
               result = await tool.execute(args, tenant, signal);
             }
-            return { content: [{ type: 'text' as const, text: JSON.stringify(result) }] };
+            const taken = takeEvidence(result);
+            const meta: Record<string, unknown> = {};
+            if (taken.items.length) meta['holdfast/evidence'] = taken.items;
+            if (taken.writes.length) meta['holdfast/writes'] = taken.writes;
+            return { content: [{ type: 'text' as const, text: JSON.stringify(result) }], ...(Object.keys(meta).length ? { _meta: meta } : {}) };
           } catch (error) {
             return { isError: true, content: [{ type: 'text' as const, text: safeError(error) }],
               ...(error instanceof MissingScopeError ? { _meta: { requiredScopes: error.requiredScopes } } : {}),
@@ -175,13 +191,21 @@ export async function startServer(options: ServerOptions) {
         }
         if (!options.webhook(raw, request.headers)) return new Response(null, { status: 401 });
         // Verified deliveries only acknowledge receipt; they NEVER authorize tool effects.
+        let event: Record<string, unknown>;
         try {
-          const event = JSON.parse(raw.toString()) as Record<string, unknown>;
-          const urlVerification = event.type === 'url_verification' && typeof event.challenge === 'string';
-          return Response.json(urlVerification ? { challenge: event.challenge } : { accepted: true });
+          const parsed: unknown = JSON.parse(raw.toString());
+          if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return new Response(null, { status: 400 });
+          event = parsed as Record<string, unknown>;
         } catch {
           return new Response(null, { status: 400 });
         }
+        try {
+          if (options.onVerifiedWebhook) await options.onVerifiedWebhook(event);
+        } catch {
+          return new Response(null, { status: 500 });
+        }
+        const urlVerification = event.type === 'url_verification' && typeof event.challenge === 'string';
+        return Response.json(urlVerification ? { challenge: event.challenge } : { accepted: true });
       }
       if (requestUrl.pathname !== '/mcp' && requestUrl.pathname !== '/actions/lookup') {
         return new Response(null, { status: 404 });

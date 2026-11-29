@@ -5,7 +5,7 @@ import { collectTurn, JSON_REPAIR_HOOK, repairRequest, type ModelTurn, type Repa
 import { hash } from './actions.js';
 import { canonical } from './actions.js';
 import { limits } from './budget.js';
-import { applyContextPreparation } from './contextPrep.js';
+import { applyContextPreparation, applyOverlay, compactionEvents, installCheckpoint, type ContextSink, type PreparedSessionState } from './contextPrep.js';
 import { hookEvents, noteHookSpan } from './hookEvents.js';
 import { runHooks, type Hook, type HookContext, type HookDecision, type HookEvent, type HookTrailEntry } from './hooks.js';
 import { internalToolsFor, runInternalTool } from './internalTools.js';
@@ -26,7 +26,7 @@ type GuardSnap = NonNullable<Parameters<typeof createHostGuard>[1]>;
 type StepCheckpoint = Checkpoint & {
   task: { tenantId: string; input: string; model: string; capabilities: string[] };
   stableSystem: string;
-  session: { plan: string[]; progress: string; activeTools: string[]; provenanceIndex: SessionState['provenanceIndex'] };
+  session: { plan: string[]; progress: string; activeTools: string[]; provenanceIndex: SessionState['provenanceIndex']; compactionId?: string };
   upstreamHash: string;
   upstreamCount: number;
   /** Advances when the user starts a new request, so a repeated model call id is not a new effect. */
@@ -251,7 +251,10 @@ export async function runStep(cfg: HarnessConfig, sessionId: string, req: StepRe
 
 async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: string, storageId: string, req: StepRequest, checkpoint: StepCheckpoint, decisions: StepDecision[], signal: AbortSignal, publicRunId: string, publicCallId: string, promptHash: string, started: number, previousToolIds: Set<string>, pendingEvents: EventInput[], commitEvents: (save: (events: EventInput[]) => Promise<void>) => Promise<void>): Promise<StepResponse> {
   const externalNames = new Set((req.tools ?? []).map(tool => tool.name));
-  const state: SessionState = { checkpoint, plan: checkpoint.session.plan, progress: checkpoint.session.progress, activeTools: checkpoint.session.activeTools, provenanceIndex: checkpoint.session.provenanceIndex };
+  const state: SessionState = {
+    checkpoint, plan: checkpoint.session.plan, progress: checkpoint.session.progress, activeTools: checkpoint.session.activeTools, provenanceIndex: checkpoint.session.provenanceIndex,
+    ...(checkpoint.session.compactionId !== undefined ? { compactionId: checkpoint.session.compactionId } : {}),
+  };
   let internal: Tool[];
   try { internal = internalToolsFor(cfg.extensions ?? [], state); }
   catch (error) { if (error instanceof Error && error.message === 'INVALID_INPUT') fail('INVALID_INPUT'); throw error; }
@@ -290,7 +293,7 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
       const call = calls.get(message.toolCallId);
       if (!call) continue;
       const result = parsedResult(message.content);
-      if (isInternal(call.name)) engine.absorb(result);
+      if (isInternal(call.name)) engine.absorbFreeText(result);
       else {
         try { engine.observe(call.name, call.args, result); }
         catch { engine.absorb(result); }
@@ -470,20 +473,56 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
     return respond(turn, [next]);
   }
 
-  async function prepareOffload(): Promise<void> {
-    for (const extension of cfg.extensions ?? []) {
-      if (!extension.prepareContext) continue;
-      const prepared = structuredClone(state);
-      (prepared.checkpoint as { artifactIds?: { tenantId: string; runId: string } }).artifactIds = { tenantId: 'step', runId: storageId };
-      let next: SessionState;
-      try { next = await extension.prepareContext(prepared); }
-      catch { fail('MODEL_ERROR'); }
-      if (!applyContextPreparation(checkpoint, next)) fail('MODEL_ERROR');
-    }
+  function refreshState(): void {
     state.plan = checkpoint.session.plan;
     state.progress = checkpoint.session.progress;
     state.activeTools = checkpoint.session.activeTools;
-    if (state.provenanceIndex !== checkpoint.session.provenanceIndex) state.provenanceIndex = checkpoint.session.provenanceIndex;
+    state.provenanceIndex = checkpoint.session.provenanceIndex;
+    if (checkpoint.session.compactionId === undefined) delete state.compactionId;
+    else state.compactionId = checkpoint.session.compactionId;
+  }
+  async function prepareOffload(): Promise<void> {
+    const defs = modelRequest().tools;
+    for (const extension of cfg.extensions ?? []) {
+      if (!extension.prepareContext) continue;
+      const sink: ContextSink = {};
+      const prepared = structuredClone(state) as PreparedSessionState;
+      (prepared.checkpoint as { artifactIds?: { tenantId: string; runId: string } }).artifactIds = { tenantId: 'step', runId: storageId };
+      prepared.compactionSink = sink;
+      prepared.abortSignal = signal;
+      prepared.enabledHooks = cfg.profile.hooks;
+      if (defs !== undefined) prepared.toolDefs = defs;
+      prepared.preCompact = async payload => (await settle('PreCompact', checkpoint.nextSeq, payload)).decision.kind === 'allow';
+      let next: SessionState;
+      try { next = await extension.prepareContext(prepared); }
+      catch {
+        applyOverlay(checkpoint, sink);
+        refreshState();
+        fail(signal.aborted ? 'CANCELLED' : 'MODEL_ERROR');
+      }
+      if (!sink.meta) {
+        if (!applyContextPreparation(checkpoint, next)) fail('MODEL_ERROR');
+        refreshState();
+        continue;
+      }
+      applyOverlay(checkpoint, sink);
+      const post = structuredClone(checkpoint);
+      if (!applyContextPreparation(post, next) || post.session?.compactionId !== sink.meta.compactionId) fail('MODEL_ERROR');
+      try {
+        await commitEvents(events => session.commitContext(post, [...events, ...compactionEvents(sink.meta!)], budgetRow(post), sink.beforeSwap));
+      } catch {
+        refreshState();
+        fail('MODEL_ERROR');
+      }
+      installCheckpoint(checkpoint, post);
+      refreshState();
+      try {
+        await settle('PostCompact', checkpoint.nextSeq, {
+          compactionId: sink.meta.compactionId, mode: sink.meta.mode, fallback: sink.meta.fallback, modelCall: sink.meta.modelCall,
+          ...(sink.meta.artifact !== undefined ? { artifact: sink.meta.artifact } : {}),
+        });
+      } catch { /* observer only */ }
+    }
   }
 
   await resumeReserved();
@@ -493,6 +532,7 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
 
   while (checkpoint.used.modelCalls < checkpoint.limits.modelCalls) {
     await prepareOffload();
+    if (checkpoint.used.modelCalls >= checkpoint.limits.modelCalls) fail('BUDGET_EXCEEDED');
     const request = modelRequest();
     const seq = checkpoint.nextSeq;
     const pre = await settle('PreModel', seq, { request });
@@ -535,7 +575,7 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
         if (!parsed.success) fail('INVALID_TOOL_ARGS');
         const result = await reuseOrRun(tool, call, parsed.data);
         checkpoint.messages.push({ role: 'tool', content: canonical(result), toolCallId: call.id });
-        if (engine) engine.absorb(result);
+        if (engine) engine.absorbFreeText(result);
         await settle('PostTool', checkpoint.nextSeq, { id: call.id, name: call.name, args: parsed.data, internal: true, result });
         previousToolIds.add(call.id);
         await commitEvents(events => session.save(checkpoint, 'RUNNING', { seq: checkpoint.nextSeq++, kind: 'tool', payload: { id: call.id, name: call.name, args: parsed.data, result }, status: 'SUCCEEDED' }, { budget: budgetRow(checkpoint), events }));

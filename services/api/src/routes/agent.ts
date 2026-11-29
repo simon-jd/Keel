@@ -6,7 +6,7 @@ import type { ChatChunk, ModelClient, ToolDef } from 'models/types';
 import {validateLocalJudgeIdentity,validLocalJudgeRequest} from 'models/localJudgeProfile';
 import { JSON_REPAIR_HOOK, jsonRepairHook } from '../../../../packages/hooks/src/builtin/jsonRepair.js';
 import { createPostgresArtifactStore } from '../../../../packages/context/src/artifacts.js';
-import { artifactExtension } from '../../../../packages/context/src/tools.js';
+import { contextExtension } from '../../../../packages/context/src/tools.js';
 import { createHarness, harnessProfile, loadProfile, type Harness, type HarnessExtension, type StepHost, type StepRequest } from '../../../../packages/runtime/src/kernel.js';
 import type { PostgresStore } from '../../../../packages/runtime/src/store.js';
 import type { Tool } from '../../../../packages/runtime/src/tools.js';
@@ -144,6 +144,12 @@ async function openStepHarness(options: {model:ModelClient; store?:PostgresStore
   const profile = await loadProfile(name);
   const extensions: HarnessExtension[] = [];
   if (profile.hooks.includes(JSON_REPAIR_HOOK)) extensions.push({ name: 'json-repair', hooks: [jsonRepairHook()] });
-  if (profile.offload) extensions.push(artifactExtension(createPostgresArtifactStore(options.store.connectionString)));
+  if (profile.offload || profile.context !== 'none') {
+    extensions.push(contextExtension({
+      store: createPostgresArtifactStore(options.store.connectionString),
+      mode: profile.context,
+      offload: profile.offload,
+    }, options.model));
+  }
   return createHarness({ profile, store: options.store, model: options.model, tools: options.tools ?? [], extensions });
 }

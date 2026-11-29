@@ -5,11 +5,11 @@
     "EFFECT_UNKNOWN": 2
   },
   "recoveryTimeMs": {
-    "p50": 1435,
-    "p95": 4507
+    "p50": 1054,
+    "p95": 4598
   },
   "command": "HOLDFAST_WRITE_TASK_EVIDENCE=1 .tools/pnpm/node_modules/.bin/pnpm --filter mcp-common exec vitest run test/tasks.test.ts",
-  "gitSha": "669a3d5be94587d42f5d2125b334d53a75d54c8a",
+  "gitSha": "db756e8f402610ff2a7fcd7e3ab10922f95f4c84",
   "gitDirty": true,
   "cases": [
     {
@@ -20,7 +20,7 @@
       "watchCount": 0,
       "duplicateRuns": 0,
       "manualReason": null,
-      "recoveryMs": 3540
+      "recoveryMs": 3543
     },
     {
       "name": "reply_drop_rerun",
@@ -30,7 +30,7 @@
       "watchCount": 0,
       "duplicateRuns": 0,
       "manualReason": null,
-      "recoveryMs": 549
+      "recoveryMs": 536
     },
     {
       "name": "reply_drop_watch",
@@ -40,7 +40,7 @@
       "watchCount": 2,
       "duplicateRuns": 1,
       "manualReason": null,
-      "recoveryMs": 543
+      "recoveryMs": 552
     },
     {
       "name": "before_fixture",
@@ -50,7 +50,7 @@
       "watchCount": 0,
       "duplicateRuns": 0,
       "manualReason": "EFFECT_UNKNOWN",
-      "recoveryMs": 1435
+      "recoveryMs": 1054
     },
     {
       "name": "after_fixture",
@@ -60,7 +60,7 @@
       "watchCount": 0,
       "duplicateRuns": 0,
       "manualReason": "EFFECT_UNKNOWN",
-      "recoveryMs": 1562
+      "recoveryMs": 1473
     },
     {
       "name": "after_posted",
@@ -70,7 +70,7 @@
       "watchCount": 0,
       "duplicateRuns": 0,
       "manualReason": null,
-      "recoveryMs": 4507
+      "recoveryMs": 4598
     },
     {
       "name": "after_reserve",
@@ -80,7 +80,7 @@
       "watchCount": 0,
       "duplicateRuns": 0,
       "manualReason": null,
-      "recoveryMs": 1007
+      "recoveryMs": 974
     },
     {
       "name": "input_restart",
@@ -90,7 +90,7 @@
       "watchCount": 0,
       "duplicateRuns": 0,
       "manualReason": null,
-      "recoveryMs": 2562
+      "recoveryMs": 2567
     }
   ],
   "parameters": {

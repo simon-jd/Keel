@@ -728,6 +728,10 @@ describe.sequential('mcp tasks', () => {
     const localPool = await childPool(url);
     const first = callToolAsTask(localPool, seeded.runId, seeded.callId, 'github.note_rerun', rerunArgs, AbortSignal.timeout(20000));
     await child.waitFor('FAILPOINT input_restart');
+    await waitFor(async () => (await db.pool.query(
+      'SELECT task_id FROM mcp_tasks WHERE run_id = $1 AND call_id = $2',
+      [seeded.runId, seeded.callId],
+    )).rowCount === 1);
     const faultAt = Date.now();
     child.child.kill('SIGKILL');
     await child.exit;

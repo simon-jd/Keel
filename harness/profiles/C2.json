@@ -1,7 +1,7 @@
 {
   "name": "C2",
-  "hooks": ["all-prov"],
-  "context": "none",
+  "hooks": ["all-prov", "evidence-stale-view", "evidence-precondition"],
+  "context": "compact",
   "offload": true,
   "subagents": false,
   "skills": false,

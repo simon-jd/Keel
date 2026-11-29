@@ -2,9 +2,11 @@ import { z } from 'zod';
 import { sign, type KeyObject } from 'node:crypto';
 import type { ToolSpec } from 'mcp-common/server';
 import { providerJson, trustedUrl } from 'mcp-common/http';
+import { attachEvidence } from 'mcp-common/evidenceMeta';
 import type { TaskEffectContext, TaskServer } from 'mcp-common/tasks/server';
 import { activeFailpoint, taskMarker, TaskControl } from 'mcp-common/tasks/server';
-export { verifyGithubWebhook } from './webhook.js';
+import { verifyGithubWebhook } from './webhook.js';
+export { verifyGithubWebhook };
 
 export interface GithubConfig {
   appId: string;
@@ -170,11 +172,23 @@ export function githubTools(config: GithubConfig): ToolSpec[] {
         if (!binding) throw Error('APPROVAL_REQUIRED');
         verifiedWriter(tenant, args.repo, evidence);
         const request = await connection(tenant, args.repo, 'issues', 'write', signal);
-        return z.object({ number: z.number().int().positive() }).parse(
+        const created = z.object({ number: z.number().int().positive(), updated_at: z.string().optional() }).parse(
           await request(`/repos/${args.repo}/issues`, 'POST', {
             title: args.title, body: `${args.body}\n${marker(binding.actionKey)}`,
           }),
         );
+        let version = created.updated_at;
+        if (!version) {
+          try {
+            const list = z.array(z.object({ number: z.number().int().positive(), updated_at: z.string() })).parse(
+              await request(`/repos/${args.repo}/issues?state=all&per_page=100&page=1`),
+            );
+            version = list.find(item => item.number === created.number)?.updated_at;
+          } catch { version = undefined; }
+        }
+        const body = { number: created.number };
+        if (version) attachEvidence(body, [{ resourceUri: `github://${args.repo}/issues/${created.number}`, version }]);
+        return body;
       },
       lookup: async (raw, tenant, key, signal, evidence) => {
         const args = createIssueSchema.parse(raw);
@@ -484,4 +498,25 @@ export function githubTaskTools(config: GithubConfig, server: TaskServer): impor
       run: (args, ctx) => executeRerunChecks(config, args, ctx as TaskEffectContext),
     },
   ];
+}
+
+export function githubEventUri(event: Record<string, unknown>): string | undefined {
+  const repository = event.repository;
+  const issue = event.issue;
+  if (!repository || typeof repository !== 'object' || !issue || typeof issue !== 'object') return undefined;
+  const fullName = (repository as { full_name?: unknown }).full_name;
+  const number = (issue as { number?: unknown }).number;
+  if (typeof fullName !== 'string' || !repoSchema.safeParse(fullName).success) return undefined;
+  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) return undefined;
+  return `github://${fullName}/issues/${number}`;
+}
+
+export function githubWebhook(secret: string, mark: (uri: string) => Promise<void>): { webhook: (raw: Buffer, headers: Headers) => boolean; onVerifiedWebhook: (event: Record<string, unknown>) => Promise<void> } {
+  return {
+    webhook: (raw, headers) => verifyGithubWebhook(raw, headers.get('x-hub-signature-256') ?? '', secret),
+    onVerifiedWebhook: async event => {
+      const uri = githubEventUri(event);
+      if (uri) await mark(uri);
+    },
+  };
 }

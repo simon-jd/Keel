@@ -7,7 +7,11 @@
     "./pressure": "./src/pressure.ts",
     "./artifacts": "./src/artifacts.ts",
     "./offload": "./src/offload.ts",
-    "./tools": "./src/tools.ts"
+    "./tools": "./src/tools.ts",
+    "./compact": "./src/compact.ts",
+    "./reset": "./src/reset.ts",
+    "./failpoints": "./src/failpoints.ts",
+    "./evidence": "./src/evidence.ts"
   },
   "scripts": {
     "test": "vitest run",
