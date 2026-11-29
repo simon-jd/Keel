@@ -363,6 +363,7 @@ func (h *crashHarness) initialization(point string) {
 	id := h.unique("init")
 	e := &crashEvidence{Case: point, WorkspaceID: id, MatrixComponents: []string{"initialization-volume-lease"}}
 	defer h.report(e)
+	defer h.releaseIfHeld(id, e)
 	plan := h.plan(point, "exit", id, "")
 	h.start(plan)
 	_, err := h.client.PrepareWorkspace(h.ctx, runner.PrepareRequest{WorkspaceRequest: h.binding(id, 1, time.Minute), SourceID: "clamp", ProfileID: "python-clamp"})
@@ -422,6 +423,7 @@ func (h *crashHarness) operation(point string) {
 	op := domain.ID(string(id) + "-op")
 	e := &crashEvidence{Case: point, WorkspaceID: id, OperationID: op, LeaseEpoch: 1, MatrixComponents: []string{"F05-runner", "F07-runner"}}
 	defer h.report(e)
+	defer h.releaseIfHeld(id, e)
 	actualPoint := point
 	action := "exit"
 	if point == "takeover" {
@@ -613,6 +615,41 @@ func (h *crashHarness) events(since time.Time, job string, e *crashEvidence) {
 		}
 		e.DockerEvents = append(e.DockerEvents, json.RawMessage(line))
 	}
+}
+func (h *crashHarness) releaseIfHeld(id domain.ID, e *crashEvidence) {
+	if e.Released || h.client == nil {
+		return
+	}
+	var active int
+	if err := h.db.QueryRow(`SELECT count(*) FROM volume_leases WHERE workspace_id=? AND released=0`, id).Scan(&active); err != nil || active == 0 {
+		return
+	}
+	var epoch uint64
+	err := h.db.QueryRow(`SELECT epoch FROM workspaces WHERE id=?`, id).Scan(&epoch)
+	if err != nil {
+		prepared, prepareErr := h.client.PrepareWorkspace(h.ctx, runner.PrepareRequest{WorkspaceRequest: h.binding(id, 2, time.Minute), SourceID: "clamp", ProfileID: "python-clamp"})
+		if prepareErr != nil {
+			h.t.Errorf("failed case left lease %s without a releasable workspace: %v", id, prepareErr)
+			return
+		}
+		epoch = prepared.Epoch
+	}
+	previous := h.client.timeout
+	h.client.timeout = 30 * time.Second
+	defer func() { h.client.timeout = previous }()
+	if _, err = h.client.StopWorkspace(h.ctx, h.binding(id, epoch, time.Minute)); err != nil {
+		h.t.Errorf("failed case could not stop workspace %s: %v", id, err)
+	}
+	released, err := h.client.ReleaseWorkspace(h.ctx, h.binding(id, epoch, time.Minute))
+	if err != nil || !released.Released {
+		h.t.Errorf("failed case could not release workspace %s: %v", id, err)
+		return
+	}
+	if err = h.db.QueryRow(`SELECT count(*) FROM volume_leases WHERE workspace_id=? AND released=0`, id).Scan(&active); err != nil || active != 0 {
+		h.t.Errorf("failed case release left workspace %s allocated", id)
+		return
+	}
+	e.Released = true
 }
 func (h *crashHarness) cleanup(id domain.ID, epoch uint64, e *crashEvidence) {
 	h.t.Helper()

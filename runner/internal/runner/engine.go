@@ -733,8 +733,9 @@ func (e *Engine) reconcileLocked(ctx context.Context, o Operation, cancelJob boo
 		if interrupted {
 			status = Cancelled
 		}
-		// publishLogs loads durable capture facts and conservatively fails a
-		// stopped strict job whose original attach stream was incomplete.
+		// publishLogs loads durable capture facts. An exit-0 container with a
+		// consistent spool, no capture metadata, and a changed workspace tree
+		// stays Succeeded. A sealed capture_gap and an unchanged tree still fail.
 		result, _ := json.Marshal(job)
 		e.complete(o, status, result, nil)
 	} else {

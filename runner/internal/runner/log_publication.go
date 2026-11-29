@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 
 	"holdfast/runner/internal/domain"
 	"holdfast/runner/internal/sandbox"
@@ -48,11 +50,36 @@ func (e *Engine) publishLogs(ctx context.Context, o *Operation) error {
 	job.StrictLogs = true
 	job.Output = preview
 	job.Truncated = summary.Truncated
-	if !sandbox.VerificationLogValid(job) && o.Status != Cancelled {
+	if !sandbox.VerificationLogValid(job) && o.Status != Cancelled && !e.unsealedExitKeepsSuccess(o, job, summary) {
 		o.Status = Failed
 	}
 	o.Result, err = json.Marshal(job)
 	return err
+}
+
+// unsealedExitKeepsSuccess is recovery after a process dies between docker start
+// and Capture.Finish. An exited zero-status container, a consistent capture_gap
+// spool with no metadata file, and one workspace-tree change stay Succeeded.
+// The log remains incomplete and is not a verification log. A sealed
+// capture_gap, any other invalid log, an unchanged tree, or a missing spool
+// still fails closed.
+func (e *Engine) unsealedExitKeepsSuccess(o *Operation, job sandbox.Job, summary sandbox.LogSummary) bool {
+	if o.Status != Succeeded || !job.Started || job.Running || job.ExitCode != 0 {
+		return false
+	}
+	if summary.Complete || summary.Reason != "capture_gap" || !summary.Truncated || summary.DroppedKnown || summary.DroppedBytes != 0 || summary.TerminationRequested {
+		return false
+	}
+	if o.AfterHash == "" || o.AfterHash == o.BeforeHash {
+		return false
+	}
+	spool := filepath.Join(e.logDir(o.Request.WorkspaceID), string(o.Request.OperationID)+".spool")
+	info, err := os.Lstat(spool)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	_, err = os.Lstat(spool + ".meta")
+	return os.IsNotExist(err)
 }
 
 func (e *Engine) cleanupLogContainers(ctx context.Context, workspace domain.ID) error {

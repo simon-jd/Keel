@@ -2,7 +2,7 @@
 
 `TestRealRunnerCrashMatrix` launches the actual `holdfast-runner` executable with a real Docker backend, kills that process with exit 86 at a precise boundary, reconnects to the same SQLite WAL journal and fixed volume pool, and reconciles the original operation ID. No TestBackend or fake receipt stands in for Docker evidence. The test is opt-in and ordinary `go test ./...` skips it.
 
-The test adds unique `runner-fault-acceptance` tenant workspaces. It does not modify pre-existing runs, create mounts, remove images or operate production services. Stop and snapshot proofs precede release of each successful test workspace. If a case fails, its workspace and evidence remain for operator review. The test stops immediately after the failed case, preserving remaining pool capacity.
+The test adds unique `runner-fault-acceptance` tenant workspaces. It does not modify pre-existing runs, create mounts, remove images or operate production services. Stop and snapshot proofs precede release of each successful test workspace. If a case fails, its evidence JSON remains. The harness then releases the workspace when the runner can settle it, and it does not force-release an unknown effect. The test stops immediately after the failed case.
 
 ## Operator prerequisites
 
@@ -11,26 +11,15 @@ The test adds unique `runner-fault-acceptance` tenant workspaces. It does not mo
 3. Run the harness in the same full subordinate UID/GID map as the runner. Task UID 1000 creates private files which an ordinary unmapped host process cannot inspect. RootlessKit's mapped UID 0 is expected; task containers retain UID 1000 and all existing Docker limits.
 4. Build fresh binaries before stopping services. The harness does not fetch dependencies or images.
 
-From the project root:
+The Holdfast wrapper starts the Holdfast rootless daemon if it is down, takes `flock` on `~/Desktop/holdfast-data/runner-deploy/pool.lock` before stopping the deployment runner, builds the binaries, stops the runner again while that lock is held, removes the faults rootlesskit state directory only after the lock is acquired, and re-execs itself under rootlesskit:
 
 ```bash
-GOCACHE=/tmp/forge-runtime-gocache go build -o bin/holdfast-runner ./cmd/holdfast-runner
-GOCACHE=/tmp/forge-runtime-gocache go test -c -o bin/runner-faults.test ./internal/runnerclient
+runner/scripts/faults/run-runner-matrix.sh
 ```
 
-After operator-confirmed quiescence, execute using an unused RootlessKit state directory and a new evidence directory. Adjust the daemon mapping command to the reviewed local deployment if necessary; do not change pool paths or journal identity:
+The four `FORGE_RUNNER_FAULT_*` variables still override the deployment defaults. The summary is `docs/evidence/runner-import/crash-matrix.json` and the verbose log is `crash-matrix.txt`.
 
-```bash
-rootlesskit --propagation=rslave \
-  --state-dir="/run/user/$(id -u)/forge-faults-kit" \
-  env FORGE_RUNNER_FAULT_CONFIG="$PWD/var/local/runner.json" \
-      FORGE_RUNNER_FAULT_BINARY="$PWD/bin/holdfast-runner" \
-      FORGE_RUNNER_FAULT_TEST_BINARY="$PWD/bin/runner-faults.test" \
-      FORGE_RUNNER_FAULT_EVIDENCE="$PWD/benchmarks/results/runner-faults-UNIQUE" \
-  "$PWD/scripts/faults/run-runner-matrix.sh"
-```
-
-Only the operator restarts production services after reviewing exit status. On a failure, inspect the recorded workspace ID before restarting workers; never blindly rerun the harness to erase evidence or release an unresolved effect.
+Only the operator restarts production services after reviewing exit status. On a failure, the case JSON remains. Do not delete evidence or rerun the harness to erase a report.
 
 ## Boundaries and assertions
 
