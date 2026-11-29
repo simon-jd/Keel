@@ -12,5 +12,5 @@ export type { ServerConfig } from './clientPool.js';
 export { PREFERRED_PROTOCOL_VERSION, FALLBACK_PROTOCOL_VERSION, sdkSupportsPreferredProtocol } from './negotiate.js';
 export { createTaskServer, registerTaskTool } from './tasks/server.js';
 export type { TaskServer, TaskToolSpec, TaskCreate, TaskRunContext, TaskServerDeps } from './tasks/server.js';
-export { bindTaskClient, callToolAsTask, cancelRunTasks, setTaskClock, updateTask } from './tasks/client.js';
+export { bindTaskClient, callToolAsTask, cancelRunTasks, cancelSessionTasks, setTaskClock, updateTask } from './tasks/client.js';
 export { taskHandleSchema, taskStatusSchema, updateTaskParamsSchema, cancelTaskParamsSchema, emptyResultSchema } from './tasks/protocol.js';

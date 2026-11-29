@@ -186,6 +186,18 @@ function syncUsed(used: { modelCalls: number; toolCalls: number }, row: { modelC
   return { modelCalls: Math.max(used.modelCalls, row.modelCalls), toolCalls: Math.max(used.toolCalls, row.toolCalls) };
 }
 
+/** Call only when no tool call is pending: the queued human input then follows the group's last tool result.
+ * The next save persists the moved messages and the cleared queue in one checkpoint write. */
+function flushQueuedInput(checkpoint: Checkpoint): void {
+  const queued = checkpoint.queuedInput;
+  if (queued === undefined) return;
+  delete checkpoint.queuedInput;
+  if (!Array.isArray(queued)) return;
+  for (const content of queued) {
+    if (typeof content === 'string' && content !== '') checkpoint.messages.push({ role: 'user', content });
+  }
+}
+
 async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | undefined): Promise<RunResult> {
   const extensions = cfg.extensions ?? [];
   const resume = rawTask === undefined;
@@ -425,6 +437,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
           if (signal.aborted) return finish('FAILED', 'CANCELLED');
           } finally { settlePrecondition(armKey); }
         }
+        flushQueuedInput(checkpoint);
         if (!(await admit('modelCalls'))) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
         let prepInternal: Tool[];
         try { prepInternal = internalToolsFor(extensions, view()); }
@@ -638,6 +651,7 @@ export async function runLegacy(rawRunId: string, rawTask: Task, deps: Deps): Pr
           await writer.save(state, 'RUNNING', { seq: pending.seq, kind: 'tool', payload: { id: pending.id, name: pending.name, args: pending.args, result }, status: 'SUCCEEDED' });
           if (signal.aborted) return finish('FAILED', 'CANCELLED');
         }
+        flushQueuedInput(state);
         if (!available(state.used, state.limits, 'modelCalls')) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
         const seq = state.nextSeq++;
         const callId = `${runId}:${seq}`;

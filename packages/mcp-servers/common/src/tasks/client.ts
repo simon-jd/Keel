@@ -1,4 +1,4 @@
-import type { Pool, PoolClient } from 'pg';
+import { Client, type Pool, type PoolClient } from 'pg';
 import { canonical, hash } from 'runtime/actions';
 import type { ToolContext } from 'runtime/tools';
 import type { Approval } from 'runtime/types';
@@ -166,6 +166,23 @@ export async function cancelRunTasks(pool: McpClientPool, runId: string, signal:
   );
   for (const row of rows.rows) {
     await pool.rpc(row.server, 'tasks/cancel', { taskId: row.task_id }, emptyResultSchema, signal);
+  }
+}
+
+/** Session cancel uses its own connection so it does not depend on the process-wide task binding. */
+export async function cancelSessionTasks(connectionString: string, pool: McpClientPool, runId: string, signal: AbortSignal): Promise<void> {
+  const client = new Client({ connectionString });
+  await client.connect();
+  try {
+    const rows = await client.query<{ server: string; task_id: string }>(
+      `SELECT server, task_id FROM mcp_tasks WHERE run_id = $1 AND status IN ('working','input_required')`,
+      [runId],
+    );
+    for (const row of rows.rows) {
+      await pool.rpc(row.server, 'tasks/cancel', { taskId: row.task_id }, emptyResultSchema, signal);
+    }
+  } finally {
+    await client.end().catch(() => undefined);
   }
 }
 

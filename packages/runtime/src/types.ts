@@ -23,5 +23,7 @@ export type Checkpoint = {
   version: 1; fingerprint: string; limits: Budget; used: Budget; messages: Message[];
   nextSeq: number; corrections: number; pending: PendingCall[];
   deliveries: { callId: string; observerStatus?: ObserverStatus; accounting?: CallAccounting }[];
+  /** Human input accepted while tool calls were pending. The kernel appends it as user messages after the last tool result of that group, before the next model request. */
+  queuedInput?: string[];
   result?: RunResult;
 };
