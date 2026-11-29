@@ -151,3 +151,49 @@ export class RunSession {
     finally { this.txDepth = 0; }
   }
 }
+
+export type RunView = { status: string; tenantId: string; budgetJson: Checkpoint; profile: string | null; agent: string | null };
+
+async function withSql<T>(connectionString: string, work: (client: Client) => Promise<T>): Promise<T> {
+  const client = new Client({ connectionString });
+  await client.connect();
+  try { return await work(client); }
+  finally { await client.end().catch(() => {}); }
+}
+
+export async function readRunView(connectionString: string, runId: string): Promise<RunView | undefined> {
+  return withSql(connectionString, async client => {
+    const found = await client.query<{ status: string; tenant_id: string; budget_json: Checkpoint; profile: string | null; agent: string | null }>('SELECT status, tenant_id, budget_json, profile, agent FROM runs WHERE id=$1', [runId]);
+    const row = found.rows[0];
+    return row ? { status: row.status, tenantId: row.tenant_id, budgetJson: row.budget_json, profile: row.profile, agent: row.agent } : undefined;
+  });
+}
+
+export async function listEventsAfter(connectionString: string, runId: string, afterSeq: number): Promise<StoredEvent[]> {
+  return withSql(connectionString, async client => {
+    const found = await client.query<{ seq: string; type: string; payload_json: unknown }>('SELECT seq, type, payload_json FROM run_events WHERE run_id=$1 AND seq > $2 ORDER BY seq', [runId, afterSeq]);
+    return found.rows.map(row => {
+      const seq = Number(row.seq);
+      if (!Number.isSafeInteger(seq)) throw new Error('STORE_ERROR');
+      return { seq, type: row.type, payload: row.payload_json };
+    });
+  });
+}
+
+export async function appendRunEvent(connectionString: string, runId: string, type: string, payload: unknown): Promise<number> {
+  return withSql(connectionString, async client => {
+    await client.query('BEGIN');
+    try {
+      const seq = await insertRunEvents(client, runId, [{ type, payload }]);
+      await client.query('COMMIT');
+      return seq;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    }
+  });
+}
+
+export async function stampRunAgent(connectionString: string, runId: string, agent: string): Promise<void> {
+  await withSql(connectionString, client => client.query('UPDATE runs SET agent=$2 WHERE id=$1 AND agent IS NULL', [runId, agent]));
+}
