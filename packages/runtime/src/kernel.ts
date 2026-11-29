@@ -429,8 +429,12 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
         let prepInternal: Tool[];
         try { prepInternal = internalToolsFor(extensions, view()); }
         catch { return finish('FAILED', 'INVALID_INPUT'); }
-        const prepExternal = cfg.profile.toolLoading === 'on_demand' ? cfg.tools.filter(tool => checkpoint.session.activeTools.includes(tool.name)) : cfg.tools;
-        const prepDefs = [...prepExternal, ...prepInternal].map(tool => tool.definition);
+        // Recomputed after each extension, so a later extension sees tools an earlier one activated in this pass.
+        const currentPrepDefs = () => {
+          const prepExternal = cfg.profile.toolLoading === 'on_demand' ? cfg.tools.filter(tool => checkpoint.session.activeTools.includes(tool.name)) : cfg.tools;
+          return [...prepExternal, ...prepInternal].map(tool => tool.definition);
+        };
+        let prepDefs = currentPrepDefs();
         try {
           for (const extension of extensions) {
             if (!extension.prepareContext) continue;
@@ -454,6 +458,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
             }
             if (!sink.meta) {
               if (!applyContextPreparation(checkpoint, next)) return finish('FAILED', 'MODEL_ERROR');
+              prepDefs = currentPrepDefs();
               continue;
             }
             applyOverlay(checkpoint, sink);
@@ -462,6 +467,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
             try { await writer.commitContext(post, compactionEvents(sink.meta), sink.beforeSwap); }
             catch { return finish('FAILED', 'MODEL_ERROR'); }
             installCheckpoint(checkpoint, post);
+            prepDefs = currentPrepDefs();
             try {
               const observed = await runHooks(hooksFor('PostCompact'), { runId, tenantId: activeTask.tenantId, seq: checkpoint.nextSeq, event: 'PostCompact', state: view() }, {
                 compactionId: sink.meta.compactionId, mode: sink.meta.mode, fallback: sink.meta.fallback, modelCall: sink.meta.modelCall,

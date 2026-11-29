@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { z } from 'zod';
-import type { ChatRequest, ModelClient } from 'models/types';
+import type { ChatRequest, ModelClient } from '../../models/src/types.js';
 import { createHarness, type HarnessExtension } from 'runtime/kernel';
 import type { Profile } from 'runtime/profiles';
 import { PostgresStore, type RunSession } from 'runtime/store';
@@ -192,6 +192,33 @@ test('the prompt estimate sees tools activated in the same prepare pass', async 
     profile, store: db.store, model, tools, extensions: [toolSearchExtension(cards), spy],
   }).step(id, { model: 'local', messages: [{ role: 'user', content: 'find the zephyr tool' }], tools: wire });
   expect(response.action.content).toBe('done');
+  expect(seen[0]).toEqual(['search_tools']);
+  expect(seen[1]).toEqual([...activated, 'search_tools']);
+});
+
+test('loop mode: the prompt estimate sees tools activated in the same prepare pass', async () => {
+  const { tools, cards } = externalTools();
+  const seen: string[][] = [];
+  const spy: HarnessExtension = {
+    name: 'defs-spy',
+    async prepareContext(state) {
+      const defs = (state as { toolDefs?: { name: string }[] }).toolDefs ?? [];
+      seen.push(defs.map(tool => tool.name));
+      return state;
+    },
+  };
+  let turn = 0;
+  const model: ModelClient = {
+    async *stream() {
+      turn += 1;
+      if (turn === 1) yield { toolCalls: [{ id: 'search-1', name: 'search_tools', args: { query: 'zephyr' } }] };
+      else yield { text: 'done' };
+    },
+  };
+  const result = await createHarness({
+    profile, store: db.store, model, tools, extensions: [toolSearchExtension(cards), spy],
+  }).run(randomUUID(), task);
+  expect(result.status).toBe('DONE');
   expect(seen[0]).toEqual(['search_tools']);
   expect(seen[1]).toEqual([...activated, 'search_tools']);
 });

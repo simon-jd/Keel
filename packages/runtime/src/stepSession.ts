@@ -505,7 +505,7 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
     else state.compactionId = checkpoint.session.compactionId;
   }
   async function prepareOffload(): Promise<void> {
-    let defs = modelRequest().tools;
+    let defs: ToolDef[] = modelRequest().tools ?? [];
     for (const extension of cfg.extensions ?? []) {
       if (!extension.prepareContext) continue;
       const sink: ContextSink = {};
@@ -526,7 +526,7 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
       if (!sink.meta) {
         if (!applyContextPreparation(checkpoint, next)) fail('MODEL_ERROR');
         refreshState();
-        defs = modelRequest().tools;
+        defs = modelRequest().tools ?? [];
         continue;
       }
       applyOverlay(checkpoint, sink);
@@ -540,7 +540,7 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
       }
       installCheckpoint(checkpoint, post);
       refreshState();
-      defs = modelRequest().tools;
+      defs = modelRequest().tools ?? [];
       try {
         await settle('PostCompact', checkpoint.nextSeq, {
           compactionId: sink.meta.compactionId, mode: sink.meta.mode, fallback: sink.meta.fallback, modelCall: sink.meta.modelCall,

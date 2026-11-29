@@ -800,3 +800,65 @@ test('C4 step prompts keep the skill index first and a fresh state message last'
   expect(stored.some(message => message.content.startsWith(STATE_PREFIX) && message.content.includes('scan zephyr'))).toBe(false);
   expect(body.action).toEqual({ role: 'assistant', content: 'done', toolCalls: [] });
 });
+
+test('C4 activation survives a compaction or reset that drops the search exchange', async () => {
+  const activated = ['alpha-1', 'alpha-2', 'alpha-3', 'alpha-4', 'alpha-5'];
+  const tools = [...activated, 'alpha-6', 'alpha-7', 'beta-1'].map(name => ({
+    name,
+    description: name.startsWith('beta') ? 'quartz ledger' : 'zephyr lookup',
+    parameters: { type: 'object', properties: { q: { type: 'string' } }, additionalProperties: false },
+  }));
+  for (const profileName of ['C4-compact', 'C4-reset']) {
+    const requests: { step: number; req: ChatRequest }[] = [];
+    let step = 0;
+    let use = 0;
+    const model: ModelClient = {
+      async *stream(req) {
+        requests.push({ step, req: structuredClone(req) });
+        const offered = (req.tools ?? []).map(tool => tool.name);
+        if (!offered.includes('load_skill')) {
+          yield { text: '{"task":"find","constraints":[],"decisions":[],"unresolvedItems":[],"artifactRefs":[],"evidenceIds":[]}' };
+          return;
+        }
+        if (!offered.includes('alpha-1')) {
+          yield { toolCalls: [{ id: `search-${requests.length}`, name: 'search_tools', args: { query: 'zephyr' } }] };
+          return;
+        }
+        use += 1;
+        yield { text: 'use alpha-1', toolCalls: [{ id: `use-${use}`, name: 'alpha-1', args: { q: 'x' } }] };
+      },
+    };
+    const app = createAgentApp({ model, token, maxRequests: 16, store: db.store });
+    const sessionId = randomUUID();
+    const upstream: { role: 'user' | 'assistant' | 'tool'; content: string; toolCalls?: { id: string; name: string; args: unknown }[]; toolCallId?: string }[] = [user('find the zephyr tool')];
+    const send = async () => {
+      step += 1;
+      const response = await app.fetch(request({ model: 'local', profile: profileName, session_id: sessionId, messages: upstream, tools }));
+      const body = await response.json() as { error?: string; action?: { content: string; toolCalls: { id: string; name: string; args: unknown }[] } };
+      expect(response.status, `${profileName} step ${step} ${JSON.stringify(body)}`).toBe(200);
+      return body.action!;
+    };
+    const first = await send();
+    expect(first.toolCalls[0]?.name).toBe('alpha-1');
+    upstream.push({ role: 'assistant', content: first.content, toolCalls: first.toolCalls });
+    upstream.push({ role: 'tool', content: 'ok', toolCallId: first.toolCalls[0]!.id });
+    const pad = 'm'.repeat(10_000);
+    for (let n = 0; n < 8; n += 1) {
+      upstream.push({ role: 'assistant', content: pad, toolCalls: [{ id: `r${n}`, name: 'alpha-2', args: { q: String(n) } }] });
+      upstream.push({ role: 'tool', content: 'ok', toolCallId: `r${n}` });
+    }
+    upstream.push(user('the last word'));
+    const second = await send();
+    const swapped = await db.checkpointOf(sessionId) as { messages?: { toolCalls?: { name: string }[] }[]; session?: { activeTools?: string[]; compactionId?: string } };
+    expect(swapped.session?.compactionId, profileName).toMatch(/^[0-9a-f]{64}$/);
+    expect((swapped.messages ?? []).some(message => message.toolCalls?.some(call => call.name === 'search_tools')), profileName).toBe(false);
+    expect(swapped.session?.activeTools, profileName).toEqual(activated);
+    expect(second.toolCalls[0]?.name).toBe('alpha-1');
+    upstream.push({ role: 'assistant', content: second.content, toolCalls: second.toolCalls });
+    upstream.push({ role: 'tool', content: 'ok', toolCallId: second.toolCalls[0]!.id });
+    await send();
+    const third = requests.filter(item => item.step === 3 && (item.req.tools ?? []).some(tool => tool.name === 'load_skill'));
+    expect((third[0]?.req.tools ?? []).map(tool => tool.name).slice(0, 5), profileName).toEqual(activated);
+    expect(third.every(item => (item.req.tools ?? []).some(tool => tool.name === 'alpha-1')), profileName).toBe(true);
+  }
+}, 120_000);

@@ -142,7 +142,7 @@ function stepHost(host: z.infer<typeof hostInput>): StepHost {
   };
 }
 
-async function openStepHarness(options: {model:ModelClient; store?:PostgresStore; tools?:Tool[]; harness?:Harness}, name: string, requestTools: readonly { name: string; description?: string; parameters: Record<string, unknown> }[]): Promise<Harness> {
+async function openStepHarness(options: {model:ModelClient; store?:PostgresStore; tools?:Tool[]; harness?:Harness}, name: string, requestTools: readonly { name: string; description?: string | undefined; parameters: Record<string, unknown> }[]): Promise<Harness> {
   if (options.harness) return options.harness;
   if (!options.store) throw Object.assign(new Error('PROFILE_UNAVAILABLE'), { code: 'PROFILE_UNAVAILABLE' });
   const profile = await loadProfile(name);
