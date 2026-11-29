@@ -1,6 +1,6 @@
 {
   "name": "C2r",
-  "hooks": ["all-prov"],
+  "hooks": ["all-prov", "evidence-stale-view", "evidence-precondition"],
   "context": "reset",
   "offload": true,
   "subagents": false,

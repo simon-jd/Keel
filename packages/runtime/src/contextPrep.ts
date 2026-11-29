@@ -25,6 +25,7 @@ export type PreparedSessionState = SessionState & {
   abortSignal?: AbortSignal;
   toolDefs?: ToolDef[];
   preCompact?: PreCompactGate;
+  enabledHooks?: readonly string[];
 };
 
 /** In-memory un-compacted state: offloaded messages, lifted plan, and the summary call if one started. */

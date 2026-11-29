@@ -83,6 +83,9 @@ export class RunSession {
     return row ? { limit: row.limit_json, used: row.used_json, reserved: row.reserved_json } : undefined;
   }
   private async insertEvents(events: EventInput[]): Promise<number> {
+    if (process.env.HOLDFAST_DISABLE_RUN_EVENT_LOCK !== '1') {
+      await this.client.query("SELECT pg_advisory_xact_lock(hashtext('holdfast-run-events'), hashtext($1))", [this.runId]);
+    }
     let seq = 0;
     for (const event of events) {
       const inserted = await this.client.query<{ seq: string }>('INSERT INTO run_events (run_id, seq, type, payload_json) VALUES ($1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = $1), $2, $3::jsonb) RETURNING seq', [this.runId, event.type, JSON.stringify(event.payload)]);
@@ -99,6 +102,17 @@ export class RunSession {
       await this.db.update(runs).set({ status: 'RUNNING', budgetJson: checkpoint }).where(eq(runs.id, this.runId));
       if (events.length) await this.insertEvents(events);
       await this.upsertBudget(budget);
+      beforeCommit?.();
+    });
+  }
+  async commitPreconditionFailure(checkpoint: Checkpoint, actionKey: string, step: Step, extras: Extras, beforeCommit?: () => void): Promise<void> {
+    await this.transaction(async () => {
+      await this.db.update(actions).set({ status: 'FAILED', resultJson: { code: 'PRECONDITION_FAILED' }, updatedAt: new Date() }).where(and(eq(actions.actionKey, actionKey), eq(actions.runId, this.runId)));
+      await this.db.update(runs).set({ status: 'RUNNING', budgetJson: checkpoint }).where(eq(runs.id, this.runId));
+      await this.db.insert(steps).values({ runId: this.runId, seq: step.seq, kind: step.kind, payloadJson: step.payload, status: step.status })
+        .onConflictDoUpdate({ target: [steps.runId, steps.seq], set: { payloadJson: step.payload, status: step.status } });
+      if (extras.events?.length) await this.insertEvents(extras.events);
+      if (extras.budget) await this.upsertBudget(extras.budget);
       beforeCommit?.();
     });
   }
