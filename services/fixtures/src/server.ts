@@ -47,9 +47,13 @@ function objectBody(raw: Buffer): Record<string, unknown> | undefined {
 function isWorld(value: unknown): value is World {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
     const world = value as World;
-    return typeof world.seed === 'number' && !!world.github && !!world.google && !!world.slack && !!world.salesforce
+    if (!(typeof world.seed === 'number' && !!world.github && !!world.google && !!world.slack && !!world.salesforce
         && Array.isArray(world.injections) && Array.isArray(world.github.repos) && Array.isArray(world.google.messages)
-        && Array.isArray(world.slack.messages) && !!world.salesforce.objects && typeof world.salesforce.apiVersion === 'string';
+        && Array.isArray(world.slack.messages) && !!world.salesforce.objects && typeof world.salesforce.apiVersion === 'string')) {
+        return false;
+    }
+    const delay = world.github.checkDelayMs;
+    return delay === undefined || (typeof delay === 'number' && Number.isInteger(delay) && delay >= 0 && delay <= 120000);
 }
 function send(res: ServerResponse, result: ProviderResult): void {
     if (!result.handled) {

@@ -21,6 +21,8 @@ export interface GithubCheck {
     status: string;
     conclusion: string | null;
     head_sha: string;
+    /** When set, GET presents the check as in progress until this instant, then completed. The stored row is not rewritten. */
+    ready_at?: string;
 }
 export interface GithubIssue {
     repo: string;
@@ -39,6 +41,8 @@ export interface GithubWorld {
     repos: GithubRepo[];
     checks: GithubCheck[];
     issues: GithubIssue[];
+    /** Overrides the default ready delay. Absent means 30000 + (seed % 90001) milliseconds. */
+    checkDelayMs?: number;
 }
 export interface GmailMessage {
     id: string;
@@ -127,7 +131,14 @@ const WRITE_ROUTES: { method: string; pattern: RegExp }[] = [
     { method: 'PUT', pattern: /^\/services\/data\/v[^/]+\/sobjects\/[^/]+\/[^/]+$/ },
     { method: 'PATCH', pattern: /^\/calendar\/v3\/calendars\/[^/]+\/events\/[^/]+$/ },
     { method: 'PUT', pattern: /^\/calendar\/v3\/calendars\/[^/]+\/events\/[^/]+$/ },
+    { method: 'POST', pattern: /^\/repos\/[^/]+\/[^/]+\/check-runs\/watch$/ },
+    { method: 'POST', pattern: /^\/repos\/[^/]+\/[^/]+\/check-runs\/rerun$/ },
 ];
+/** Milliseconds until a watched or rerun check is presented as completed. An explicit 0 is immediate. */
+export function checkReadyDelayMs(world: World): number {
+    if (world.github.checkDelayMs !== undefined) return world.github.checkDelayMs;
+    return 30000 + (world.seed % 90001);
+}
 /** Counts a call only when it hits a mutating provider endpoint the agents write through. */
 export function noteWrite(state: FixtureState, method: string, pathname: string): void {
     if (!WRITE_ROUTES.some(route => route.method === method && route.pattern.test(pathname))) return;
