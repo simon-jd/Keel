@@ -2,6 +2,7 @@ import { z } from 'zod';
 import type { OAuthService } from 'oauth';
 import type { ToolSpec } from 'mcp-common/server';
 import { providerJson, trustedUrl } from 'mcp-common/http';
+import { attachEvidence, httpDate } from 'mcp-common/evidenceMeta';
 import { providerAuthorization, type ConsentHandler } from 'mcp-common/provider-auth';
 import { assertAllowedSoql } from './soql.js';
 export const querySchema = z.object({
@@ -39,16 +40,18 @@ export function salesforceTools(oauth: OAuthService, options: SalesforceOptions)
         user_id: z.string().regex(/^005[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/), organization_id: z.string().regex(/^00D[A-Za-z0-9]{12}(?:[A-Za-z0-9]{3})?$/)
     });
     const identityCaps = [['api', 'full'], ['id', 'full']];
-    async function request(instance: string, path: string, token: string, signal: AbortSignal, body?: unknown) {
+    async function request(instance: string, path: string, token: string, signal: AbortSignal, body?: unknown, extra?: Record<string, string>) {
         const response = await providerJson(instance + path, {
             method: body === undefined ? 'GET' : 'PATCH', headers: {
                 Authorization: `Bearer ${token}`, ...(body === undefined ? {} : {
                     'Content-Type': 'application/json'
-                })
+                }), ...(extra ?? {})
             }, ...(body === undefined ? {} : {
                 body: JSON.stringify(body)
             })
         }, signal, options.timeoutMs);
+        if (response.status === 412)
+            throw Error('PRECONDITION_FAILED');
         if (body !== undefined && response.status >= 200 && response.status < 300 && response.status !== 204)
             throw Error('PROVIDER_REJECTED');
         return response;
@@ -56,7 +59,7 @@ export function salesforceTools(oauth: OAuthService, options: SalesforceOptions)
     async function who(tenant: string, signal: AbortSignal) {
         return writerSchema.parse(await authorized(tenant, identityCaps, signal, token => request(config(tenant).instanceUrl, '/services/oauth2/userinfo', token, signal)));
     }
-    async function call(tenant: string, path: string, signal: AbortSignal, body?: unknown, writer?: z.infer<typeof writerSchema>) {
+    async function call(tenant: string, path: string, signal: AbortSignal, body?: unknown, writer?: z.infer<typeof writerSchema>, extra?: Record<string, string>) {
         const settings = config(tenant);
         return authorized(tenant, writer ? identityCaps : [['api', 'full']], signal, async (token) => {
             if (writer) {
@@ -69,7 +72,7 @@ export function salesforceTools(oauth: OAuthService, options: SalesforceOptions)
                 if (current.user_id !== writer.user_id || current.organization_id !== writer.organization_id)
                     throw Error('IDENTITY_MISMATCH');
             }
-            return request(settings.instanceUrl, path, token, signal, body);
+            return request(settings.instanceUrl, path, token, signal, body, extra);
         });
     }
     const root = `/services/data/${version}`;
@@ -89,9 +92,17 @@ export function salesforceTools(oauth: OAuthService, options: SalesforceOptions)
         {
             name: 'query', schema: querySchema, scopes: ['api'], write: false, description: 'Read-only SOQL: simple fields on one allowlisted object, scalar WHERE comparisons with AND/OR, ORDER BY and LIMIT. Relationships, functions, subqueries and all other grammar are rejected. Maximum ten pages.', execute: async (raw, tenant, signal) => {
                 const args = querySchema.parse(raw);
-                assertAllowedSoql(args.soql, config(tenant).objects);
+                const allowed = config(tenant).objects;
+                const parsed = assertAllowedSoql(args.soql, allowed);
+                const have = new Set(parsed.fields.map(field => field.toLowerCase()));
+                const added: string[] = [];
+                if (!have.has('id')) added.push('Id');
+                if (!have.has('systemmodstamp')) added.push('SystemModstamp');
+                const soql = added.length === 0 ? args.soql : args.soql.replace(/^(\s*select\s+)/i, `$1${added.join(', ')}, `);
+                if (added.length > 0) assertAllowedSoql(soql, allowed);
+                const objectName = allowed.find(name => name.toLowerCase() === parsed.object.toLowerCase()) ?? parsed.object;
                 let path = `${root}/query?${new URLSearchParams({
-                    q: args.soql
+                    q: soql
                 })}`;
                 const seen = new Set<string>();
                 const records: unknown[] = [];
@@ -101,43 +112,65 @@ export function salesforceTools(oauth: OAuthService, options: SalesforceOptions)
                     }).parse(await call(tenant, path, signal));
                     records.push(...result.records);
                     if (result.done)
-                        return {
-                            records, truncated: false
-                        };
+                        return finish(records, false);
                     const next = result.nextRecordsUrl;
                     if (!next || !next.startsWith(root + '/query/') || !/^[A-Za-z0-9_-]+$/.test(next.slice((root + '/query/').length)) || seen.has(next))
                         throw Error('PROVIDER_REJECTED');
                     seen.add(next);
                     path = next;
                 }
-                return {
-                    records, truncated: true
-                };
+                return finish(records, true);
+                function finish(rows: unknown[], truncated: boolean) {
+                    const stripped = rows.map(row => {
+                        if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+                        const copy = { ...(row as Record<string, unknown>) };
+                        for (const key of Object.keys(copy)) if (added.some(field => field.toLowerCase() === key.toLowerCase())) delete copy[key];
+                        return copy;
+                    });
+                    const body = { records: stripped, truncated };
+                    const items: { resourceUri: string; version: string }[] = [];
+                    for (const row of rows) {
+                        if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+                        const record = row as Record<string, unknown>;
+                        const id = record.Id ?? record.id;
+                        const stamp = record.SystemModstamp ?? record.systemmodstamp;
+                        if (typeof id !== 'string' || id.length === 0 || id.includes('/') || typeof stamp !== 'string' || stamp.length === 0) continue;
+                        items.push({ resourceUri: `sfdc://${objectName}/${id}`, version: stamp });
+                    }
+                    attachEvidence(body, items);
+                    return body;
+                }
             }
         },
         {
-            name: 'update_case_status', schema: updateCaseStatusSchema, scopes: ['api', 'id'], write: true, description: 'Updates only Case.Status to a configured allowed value. Any uncertain dispatch remains UNKNOWN for operator reconciliation; matching current status is not proof of this action.',
+            name: 'update_case_status', schema: updateCaseStatusSchema, scopes: ['api', 'id'], write: true, precondition: true, description: 'Updates only Case.Status to a configured allowed value. Any uncertain dispatch remains UNKNOWN for operator reconciliation; matching current status is not proof of this action.',
             prepare: async (raw, tenant, signal) => {
                 const { args, settings } = writable(raw, tenant);
                 return {
                     version: 1, instance: settings.instanceUrl, apiVersion: version, writer: await who(tenant, signal), caseId: args.case_id, status: args.status
                 };
             },
-            execute: async (raw, tenant, signal, binding, evidence) => {
+            execute: async (raw, tenant, signal, binding, evidence, precondition) => {
                 if (!binding)
                     throw Error('APPROVAL_REQUIRED');
                 const { args, settings } = writable(raw, tenant);
                 const saved = evidenceSchema.parse(evidence);
                 if (saved.instance !== settings.instanceUrl || saved.apiVersion !== version || saved.caseId !== args.case_id || saved.status !== args.status)
                     throw Error('IDENTITY_MISMATCH');
+                const target = `sfdc://Case/${args.case_id}`;
+                let headers: Record<string, string> | undefined;
+                if (precondition) {
+                    if (precondition.resourceUri !== target) throw Error('PRECONDITION_FAILED');
+                    headers = { 'If-Unmodified-Since': httpDate(precondition.version) };
+                }
                 const result = await call(tenant, `${root}/sobjects/Case/${args.case_id}`, signal, {
                     Status: args.status
-                }, saved.writer);
+                }, saved.writer, headers);
                 if (result !== null)
                     throw Error('PROVIDER_REJECTED');
-                return {
-                    case_id: args.case_id, status: args.status
-                };
+                const body = { case_id: args.case_id, status: args.status };
+                attachEvidence(body, [], [target]);
+                return body;
             },
             // No provider audit correlation exists. Neither current Status nor new deployment credentials prove this action.
             lookup: async () => undefined,

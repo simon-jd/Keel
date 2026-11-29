@@ -1,0 +1,102 @@
+{
+  "duplicateSideEffects": 0,
+  "automaticRecoveryRatio": 0.75,
+  "manualReviews": {
+    "EFFECT_UNKNOWN": 2
+  },
+  "recoveryTimeMs": {
+    "p50": 1054,
+    "p95": 4598
+  },
+  "command": "HOLDFAST_WRITE_TASK_EVIDENCE=1 .tools/pnpm/node_modules/.bin/pnpm --filter mcp-common exec vitest run test/tasks.test.ts",
+  "gitSha": "db756e8f402610ff2a7fcd7e3ab10922f95f4c84",
+  "gitDirty": true,
+  "cases": [
+    {
+      "name": "client_kill_poll",
+      "tool": "github.rerun_checks",
+      "failpoint": "while_polling",
+      "rerunCount": 1,
+      "watchCount": 0,
+      "duplicateRuns": 0,
+      "manualReason": null,
+      "recoveryMs": 3543
+    },
+    {
+      "name": "reply_drop_rerun",
+      "tool": "github.rerun_checks",
+      "failpoint": "task_reply_drop",
+      "rerunCount": 1,
+      "watchCount": 0,
+      "duplicateRuns": 0,
+      "manualReason": null,
+      "recoveryMs": 536
+    },
+    {
+      "name": "reply_drop_watch",
+      "tool": "github.wait_for_checks",
+      "failpoint": "task_reply_drop",
+      "rerunCount": 0,
+      "watchCount": 2,
+      "duplicateRuns": 1,
+      "manualReason": null,
+      "recoveryMs": 552
+    },
+    {
+      "name": "before_fixture",
+      "tool": "github.rerun_checks",
+      "failpoint": "before_fixture",
+      "rerunCount": 0,
+      "watchCount": 0,
+      "duplicateRuns": 0,
+      "manualReason": "EFFECT_UNKNOWN",
+      "recoveryMs": 1054
+    },
+    {
+      "name": "after_fixture",
+      "tool": "github.rerun_checks",
+      "failpoint": "after_fixture",
+      "rerunCount": 1,
+      "watchCount": 0,
+      "duplicateRuns": 0,
+      "manualReason": "EFFECT_UNKNOWN",
+      "recoveryMs": 1473
+    },
+    {
+      "name": "after_posted",
+      "tool": "github.rerun_checks",
+      "failpoint": "after_posted",
+      "rerunCount": 1,
+      "watchCount": 0,
+      "duplicateRuns": 0,
+      "manualReason": null,
+      "recoveryMs": 4598
+    },
+    {
+      "name": "after_reserve",
+      "tool": "github.rerun_checks",
+      "failpoint": "after_reserve",
+      "rerunCount": 1,
+      "watchCount": 0,
+      "duplicateRuns": 0,
+      "manualReason": null,
+      "recoveryMs": 974
+    },
+    {
+      "name": "input_restart",
+      "tool": "github.note_rerun",
+      "failpoint": "input_restart",
+      "rerunCount": 1,
+      "watchCount": 0,
+      "duplicateRuns": 0,
+      "manualReason": null,
+      "recoveryMs": 2567
+    }
+  ],
+  "parameters": {
+    "effectUnknownMs": 1000,
+    "poll": "min(5000, max(500 * 2^n, pollIntervalMs))",
+    "image": "pgvector/pgvector:0.8.1-pg17",
+    "HOLDFAST_TASK_TEST": "1"
+  }
+}

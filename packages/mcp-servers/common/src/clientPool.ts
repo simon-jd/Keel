@@ -3,8 +3,10 @@ import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/client/validators/ajv';
 import { z } from 'zod';
 import { hash } from 'runtime/actions';
+import { currentToolCall, evidenceFailpoint, notifyEvidence, PRECONDITION_WRITE_TOOLS, takePrecondition, writeTargetFor } from 'runtime/evidenceChannel';
 import type { Approval } from 'runtime/types';
 import type { Tool, ToolContext } from 'runtime/tools';
+import { readEvidenceMeta } from './evidenceMeta.js';
 import type { ApprovalAuthority, Guard } from './approval.js';
 import { boundedBody, trustedUrl } from './http.js';
 import { negotiatedVersion, negotiationOptions } from './negotiate.js';
@@ -92,22 +94,102 @@ export class McpClientPool {
     const name = `${slot.config.name}.${listed.name}`;
     if (!/^[A-Za-z][\w.-]{0,127}$/.test(name)) throw new Error('INVALID_TOOL');
     const sideEffect = listed.annotations?.readOnlyHint !== true;
+    const marked = (listed as { _meta?: Record<string, unknown> })._meta?.['holdfast/precondition'] === true;
+    if (marked !== (PRECONDITION_WRITE_TOOLS as readonly string[]).includes(name)) throw new Error('INVALID_TOOL');
     const description = listed.description ?? '';
     const parameters = parametersOf(listed.inputSchema);
     const schema = zodFromJsonSchema(parameters);
     const approval = slot.config.approval;
+    const task = listed._meta?.['holdfast/task'] === true;
+    const lookup = task
+      ? async () => 'absent' as const
+      : approval && slot.config.transport.kind === 'http' ? (actionKey: string) => this.lookup(slot, name, actionKey) : undefined;
     return {
       name,
       schema,
       sideEffect,
       definition: { name, description, parameters },
-      run: (args, ctx) => this.call(slot, listed.name, name, schema, args, ctx, sideEffect),
-      ...(approval && slot.config.transport.kind === 'http' ? { lookup: (actionKey: string) => this.lookup(slot, name, actionKey) } : {}),
+      run: (args, ctx) => task
+        ? this.runTask(slot, name, schema, args, ctx, sideEffect)
+        : this.call(slot, listed.name, name, schema, args, ctx, sideEffect),
+      ...(lookup ? { lookup } : {}),
     };
+  }
+
+  /** Listed-tool facts for callToolAsTask. Task tools are recognized from holdfast/task, not from a prior tools() call. */
+  async describe(serverName: string, mcpName: string): Promise<{ sideEffect: boolean; approval?: NonNullable<ServerConfig['approval']> }> {
+    const slot = this.slot(serverName);
+    const listed = await this.withClient(slot, (client) => client.listTools(undefined, requestOptions()), true);
+    const tool = listed.tools.find((item) => item.name === mcpName);
+    if (!tool) throw new Error('MCP_CALL_FAILED');
+    return {
+      sideEffect: tool.annotations?.readOnlyHint !== true,
+      ...(slot.config.approval ? { approval: slot.config.approval } : {}),
+    };
+  }
+
+  async invoke(
+    serverName: string, mcpName: string, args: Record<string, unknown>, meta: Record<string, unknown> | undefined, signal: AbortSignal, retry: boolean,
+  ): Promise<{ text: string; structured: unknown }> {
+    const slot = this.slot(serverName);
+    const result = await this.withClient(slot, (client) => client.callTool({
+      name: mcpName,
+      arguments: args,
+      ...(meta ? { _meta: meta } : {}),
+    }, { ...requestOptions(), signal }), retry);
+    const content = result.content[0];
+    const text = content && content.type === 'text' ? content.text : '';
+    if (result.isError) throw new Error(text || 'MCP_CALL_FAILED');
+    if (!content || content.type !== 'text') throw new Error('MCP_CALL_FAILED');
+    return { text, structured: result.structuredContent };
+  }
+
+  async rpc<T>(serverName: string, method: string, params: Record<string, unknown>, schema: z.ZodType<T>, signal: AbortSignal): Promise<T> {
+    const slot = this.slot(serverName);
+    const parsed = await this.withClient(
+      slot,
+      (client) => client.request({ method, params }, withResultMeta(schema), { ...requestOptions(), signal }),
+      true,
+    );
+    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) && '_meta' in parsed) {
+      const copy = { ...(parsed as Record<string, unknown>) };
+      delete copy['_meta'];
+      return copy as T;
+    }
+    return parsed;
+  }
+
+  private slot(serverName: string): Slot {
+    const slot = this.slots.get(serverName);
+    if (!slot) throw new Error('MCP_CALL_FAILED');
+    return slot;
+  }
+
+  private async runTask(slot: Slot, toolName: string, schema: z.ZodType, args: unknown, ctx: ToolContext, sideEffect: boolean): Promise<unknown> {
+    if (this.shuttingDown) throw new Error('POOL_CLOSED');
+    const approval = slot.config.approval;
+    if (approval && sideEffect) {
+      const parsed = schema.parse(args);
+      if (ctx.tenantId !== approval.tenantId || ctx.tool !== toolName || ctx.argsHash !== hash(parsed)) throw new Error('BINDING_MISMATCH');
+      ctx.signal.throwIfAborted();
+    } else {
+      ctx.signal.throwIfAborted();
+    }
+    const { runToolAsTask } = await import('./tasks/client.js');
+    return runToolAsTask(this, ctx, ctx.runId, ctx.actionKey, toolName, args, ctx.signal);
   }
 
   private async call(slot: Slot, mcpName: string, toolName: string, schema: z.ZodType, args: unknown, ctx: ToolContext, sideEffect: boolean): Promise<unknown> {
     if (this.shuttingDown) throw new Error('POOL_CLOSED');
+    const scope = currentToolCall();
+    const preconditionTool = (PRECONDITION_WRITE_TOOLS as readonly string[]).includes(toolName);
+    let arm: { resourceUri: string; version: string } | undefined;
+    if (scope && preconditionTool) {
+      arm = takePrecondition(scope);
+      const target = writeTargetFor(toolName, args);
+      if (arm && arm.resourceUri !== target) throw new Error('PRECONDITION_FAILED');
+      if (!arm && scope.enabledHooks.includes('evidence-precondition')) throw new Error('PRECONDITION_FAILED');
+    }
     const approval = slot.config.approval;
     let arguments_: Record<string, unknown>;
     let proof: string | undefined;
@@ -122,19 +204,40 @@ export class McpClientPool {
       ctx.signal.throwIfAborted();
       arguments_ = argumentsOf(args);
     }
+    if (scope && sideEffect) evidenceFailpoint('evidence_before_call');
+    const meta: Record<string, unknown> = {};
+    if (proof) meta['holdfast/approval'] = proof;
+    if (arm) meta['holdfast/precondition'] = arm;
     // A side-effect call is not retried. Resending it could repeat a write the journal already reserved.
     const result = await this.withClient(slot, client => client.callTool(
-      { name: mcpName, arguments: arguments_, ...(proof ? { _meta: { 'holdfast/approval': proof } } : {}) },
+      { name: mcpName, arguments: arguments_, ...(Object.keys(meta).length ? { _meta: meta } : {}) },
       { ...requestOptions(), signal: ctx.signal },
     ), !sideEffect);
-    if (result.isError) throw new Error('MCP_CALL_FAILED');
+    if (result.isError) {
+      const content = result.content[0];
+      const text = content && content.type === 'text' ? content.text : '';
+      if (text === 'PRECONDITION_FAILED' && preconditionTool && arm && scope) {
+        try {
+          await notifyEvidence({ runId: scope.runId, seq: scope.seq, toolCallId: scope.toolCallId, tool: toolName, contentHash: hash(null), items: [], writes: [], failure: { reason: 'precondition_failed', resourceUri: arm.resourceUri } });
+        } catch { /* The provider wrote nothing; a sink error still returns PRECONDITION_FAILED. */ }
+        throw new Error('PRECONDITION_FAILED');
+      }
+      throw new Error('MCP_CALL_FAILED');
+    }
     const content = result.content[0];
     if (!content || content.type !== 'text') throw new Error('MCP_CALL_FAILED');
+    let body: unknown;
     try {
-      return JSON.parse(content.text) as unknown;
+      body = JSON.parse(content.text) as unknown;
     } catch {
       throw new Error('MCP_CALL_FAILED');
     }
+    const evidence = readEvidenceMeta((result as { _meta?: unknown })._meta);
+    if (scope && sideEffect) evidenceFailpoint('evidence_after_provider');
+    if (scope && (evidence.items.length > 0 || evidence.writes.length > 0)) {
+      await notifyEvidence({ runId: scope.runId, seq: scope.seq, toolCallId: scope.toolCallId, tool: toolName, contentHash: hash(body), items: evidence.items, writes: evidence.writes });
+    }
+    return body;
   }
 
   /** Same contract as bridge.ts: POST /actions/lookup, bearer, 12s, 8 KiB, no redirects. */
@@ -164,6 +267,7 @@ export class McpClientPool {
     try {
       return await op(client);
     } catch (error) {
+      if (error instanceof Error && error.message === 'PRECONDITION_FAILED') throw error;
       if (!reconnectable(error)) throw fail(error, 'MCP_CALL_FAILED');
       await this.retireFailed(slot, client);
       if (!retry || this.shuttingDown) throw fail(error, 'MCP_CALL_FAILED');
@@ -251,6 +355,12 @@ export class McpClientPool {
     await inflight.transport.close().catch(() => undefined);
     await inflight.client.close().catch(() => undefined);
   }
+}
+
+/** The 2026 codec stamps `_meta` on every result after the handler returns. Callers' schemas stay strict. */
+function withResultMeta<T>(schema: z.ZodType<T>): z.ZodType<T> {
+  if (!(schema instanceof z.ZodObject)) return schema;
+  return schema.extend({ _meta: z.unknown().optional() }) as unknown as z.ZodType<T>;
 }
 
 function requestOptions(): { timeout: number; maxTotalTimeout: number } {

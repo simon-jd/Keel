@@ -4,7 +4,8 @@
   "type": "module",
   "exports": {
     "./loader": "./src/loader.ts",
-    "./tools": "./src/tools.ts"
+    "./tools": "./src/tools.ts",
+    "./toolSearch": "./src/toolSearch.ts"
   },
   "scripts": {
     "test": "vitest run",
@@ -12,6 +13,7 @@
   },
   "dependencies": {
     "pg": "8.23.1",
+    "rag": "workspace:*",
     "runtime": "workspace:*",
     "yaml": "2.9.1",
     "zod": "4.1.12"

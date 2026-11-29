@@ -7,6 +7,7 @@ import type { ContextSink, PreparedSessionState } from '../../runtime/src/contex
 import type { SessionState } from '../../runtime/src/kernel.js';
 import { stateBlock } from '../../runtime/src/systemPrompt.js';
 import { identifiers } from '../../guard/src/provenance.js';
+import { evidenceIndexText, evidenceRowsOf, messageMatchesEvidence, type EvidenceRow } from './evidence.js';
 import { failpoint } from './failpoints.js';
 import { NOTES_PREFIX, parseCarriedSummary, segments, SUMMARY_PREFIX, type Segment } from './exchanges.js';
 
@@ -132,7 +133,7 @@ function asSummary(value: NonNullable<ReturnType<typeof parseCarriedSummary>>): 
     decisions,
     unresolvedItems: unresolved,
     artifactRefs: Array.isArray(value.artifactRefs) ? value.artifactRefs.filter((item): item is string => typeof item === 'string') : [],
-    evidenceIds: [],
+    evidenceIds: Array.isArray(value.evidenceIds) ? value.evidenceIds.filter((item): item is string => typeof item === 'string') : [],
   };
 }
 
@@ -155,7 +156,8 @@ function sameMessages(left: readonly Message[], right: readonly Message[]): bool
 }
 
 function notesMessage(state: SessionState): Message {
-  return { role: 'user', content: `${NOTES_PREFIX}${stateBlock(state.plan, state.progress, '')}\n</holdfast-notes>` };
+  const rows = evidenceRowsOf(state);
+  return { role: 'user', content: `${NOTES_PREFIX}${stateBlock(state.plan, state.progress, rows ? evidenceIndexText(rows) : '')}\n</holdfast-notes>` };
 }
 
 export function buildPlan(state: SessionState, mode: 'compact' | 'reset'): ContextPlan | undefined {
@@ -301,19 +303,37 @@ function deterministicDecisions(plan: ContextPlan): Cited[] {
   });
 }
 
-function assemble(plan: ContextPlan, fresh: { decisions: Cited[]; unresolvedItems: Cited[] } | undefined): CompactionSummary {
+function matchedEvidence(message: Message, rows: readonly EvidenceRow[]): string[] {
+  if (message.role !== 'tool') return [];
+  return rows.filter(row => messageMatchesEvidence(message, row)).map(row => row.evidenceId);
+}
+
+function expandCites(cites: readonly string[], dropped: readonly Message[], rows: readonly EvidenceRow[]): string[] {
+  const extra: string[] = [];
+  for (const cite of cites) for (const message of dropped) if (cite === messageHash(message)) extra.push(...matchedEvidence(message, rows));
+  return extra;
+}
+
+function withEvidence(item: Cited, dropped: readonly Message[], rows: readonly EvidenceRow[]): Cited {
+  return { text: item.text, cites: [...new Set([...item.cites, ...expandCites(item.cites, dropped, rows)])] };
+}
+
+function assemble(plan: ContextPlan, fresh: { decisions: Cited[]; unresolvedItems: Cited[] } | undefined, rows: readonly EvidenceRow[]): CompactionSummary {
   const tools = toolSources(plan.dropped);
-  const decisions = fresh ? fresh.decisions.map(item => ({ text: wrap(item.text, tools), cites: [...item.cites] })) : deterministicDecisions(plan);
-  const unresolved = fresh ? fresh.unresolvedItems.map(item => ({ text: wrap(item.text, tools), cites: [...item.cites] })) : [];
-  const carriedDecisions = plan.carried.flatMap(item => item.summary.decisions.map(decision => ({ text: decision.text, cites: [messageHash(item.message)] })));
-  const carriedUnresolved = plan.carried.flatMap(carried => carried.summary.unresolvedItems.map(item => ({ text: item.text, cites: [messageHash(carried.message)] })));
+  const decisions = (fresh ? fresh.decisions.map(item => ({ text: wrap(item.text, tools), cites: [...item.cites] })) : deterministicDecisions(plan)).map(item => withEvidence(item, plan.dropped, rows));
+  const unresolved = (fresh ? fresh.unresolvedItems.map(item => ({ text: wrap(item.text, tools), cites: [...item.cites] })) : []).map(item => withEvidence(item, plan.dropped, rows));
+  const carriedDecisions = plan.carried.flatMap(item => item.summary.decisions.map(decision => ({ text: decision.text, cites: [...new Set([...decision.cites.filter(cite => item.summary.evidenceIds.includes(cite)), messageHash(item.message)])] })));
+  const carriedUnresolved = plan.carried.flatMap(carried => carried.summary.unresolvedItems.map(item => ({ text: item.text, cites: [...new Set([...item.cites.filter(cite => carried.summary.evidenceIds.includes(cite)), messageHash(carried.message)])] })));
+  const known = new Set(rows.map(row => row.evidenceId));
+  const evidenceIds = new Set<string>(plan.carried.flatMap(item => item.summary.evidenceIds));
+  for (const item of [...decisions, ...unresolved, ...carriedDecisions, ...carriedUnresolved]) for (const cite of item.cites) if (known.has(cite)) evidenceIds.add(cite);
   return {
     task: plan.taskText,
     constraints: [...plan.carried.flatMap(item => item.summary.constraints), ...plan.dropped.filter(message => message.role === 'user').map(message => message.content)],
     decisions: [...carriedDecisions, ...decisions].slice(-64),
     unresolvedItems: [...carriedUnresolved, ...unresolved].slice(-64),
     artifactRefs: [...new Set([...plan.carried.flatMap(item => item.summary.artifactRefs), ...markerShas(plan.dropped)])].sort(),
-    evidenceIds: [],
+    evidenceIds: [...evidenceIds].sort(),
   };
 }
 
@@ -359,7 +379,7 @@ function emptySummary(state: SessionState): CompactionSummary {
     return { task: taskTextOf(state, state.checkpoint.messages, taskIndex(state.checkpoint.messages)), constraints: [], decisions: [], unresolvedItems: [], artifactRefs: [], evidenceIds: [] };
   }
   const last = carried[carried.length - 1]!.summary;
-  return { ...last, evidenceIds: [] };
+  return { ...last, evidenceIds: [...last.evidenceIds] };
 }
 
 function compactTimeout(): number {
@@ -420,7 +440,7 @@ export async function compact(state: SessionState, model: ModelClient): Promise<
   } catch (error) {
     deliver(sink, captureDelivery(error));
     if (prepared.abortSignal?.aborted) throw Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' });
-    const summary = assemble(plan, undefined);
+    const summary = assemble(plan, undefined, evidenceRowsOf(state) ?? []);
     if (sink?.meta) sink.meta.fallback = true;
     failpoint('after_summary', 'compact');
     const messages = plan.kept.slice();
@@ -428,8 +448,10 @@ export async function compact(state: SessionState, model: ModelClient): Promise<
     return { state: withMessages(state, messages, plan.compactionId), summary, compactionId: plan.compactionId, fallback: true };
   }
   deliver(sink, delivery);
-  const accepted = acceptModel(text, new Set(state.checkpoint.messages.map(messageHash)));
-  const summary = assemble(plan, accepted);
+  const allowed = new Set(state.checkpoint.messages.map(messageHash));
+  for (const row of evidenceRowsOf(state) ?? []) allowed.add(row.evidenceId);
+  const accepted = acceptModel(text, allowed);
+  const summary = assemble(plan, accepted, evidenceRowsOf(state) ?? []);
   if (sink?.meta) sink.meta.fallback = !accepted;
   failpoint('after_summary', 'compact');
   const messages = plan.kept.slice();

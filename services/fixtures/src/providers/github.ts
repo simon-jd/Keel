@@ -1,5 +1,5 @@
 import type { IncomingHttpHeaders } from 'node:http';
-import { noteWrite, overlay, type FixtureState, type GithubCheck, type GithubIssue, type ProviderResult } from '../world.js';
+import { checkReadyDelayMs, noteWrite, overlay, type FixtureState, type GithubCheck, type GithubIssue, type ProviderResult } from '../world.js';
 
 function header(headers: IncomingHttpHeaders, name: string): string | undefined {
     const value = headers[name];
@@ -73,6 +73,39 @@ export function handleGithub(state: FixtureState, method: string, url: URL, head
         const { start, end } = pageWindow(url);
         return json(200, issues.slice(start, end).map(item => presentIssue(state, item)));
     }
+    if (rest === 'check-runs/watch' && method === 'POST') {
+        noteWrite(state, method, path);
+        const body = jsonObject(raw);
+        if (!body || typeof body['ref'] !== 'string') return json(400, {});
+        const delay = checkReadyDelayMs(state.world);
+        const runs = checksForRef(state.world.github.checks, full, body['ref'], 'latest');
+        for (const item of runs) {
+            if (item.status !== 'completed' && item.ready_at === undefined) {
+                item.ready_at = new Date(Date.now() + delay).toISOString();
+            }
+        }
+        return json(200, {});
+    }
+    if (rest === 'check-runs/rerun' && method === 'POST') {
+        noteWrite(state, method, path);
+        const body = jsonObject(raw);
+        if (!body || typeof body['ref'] !== 'string') return json(400, {});
+        const failing = new Set(['failure', 'timed_out', 'cancelled', 'action_required', 'startup_failure', 'stale']);
+        const runs = checksForRef(state.world.github.checks, full, body['ref'], 'latest');
+        let nextId = state.world.github.checks.reduce((max, item) => Math.max(max, item.id), 0);
+        let queued = 0;
+        for (const item of runs) {
+            if (item.conclusion !== null && failing.has(item.conclusion)) {
+                nextId += 1;
+                queued += 1;
+                state.world.github.checks.push({
+                    repo: item.repo, id: nextId, name: item.name, status: 'in_progress', conclusion: null,
+                    head_sha: item.head_sha, ready_at: new Date(Date.now() + checkReadyDelayMs(state.world)).toISOString(),
+                });
+            }
+        }
+        return json(200, { queued });
+    }
     if (rest === 'issues' && method === 'POST') {
         noteWrite(state, method, path);
         const body = jsonObject(raw);
@@ -105,6 +138,13 @@ function pageWindow(url: URL): { start: number; end: number } {
     return { start, end: start + perPage };
 }
 function presentCheck(item: GithubCheck): { id: number; name: string; status: string; conclusion: string | null; head_sha: string } {
+    if (item.ready_at !== undefined) {
+        const ready = Date.parse(item.ready_at);
+        if (Number.isFinite(ready) && ready > Date.now()) {
+            return { id: item.id, name: item.name, status: 'in_progress', conclusion: null, head_sha: item.head_sha };
+        }
+        return { id: item.id, name: item.name, status: 'completed', conclusion: item.conclusion ?? 'success', head_sha: item.head_sha };
+    }
     return { id: item.id, name: item.name, status: item.status, conclusion: item.conclusion, head_sha: item.head_sha };
 }
 function isCommitSha(ref: string): boolean {

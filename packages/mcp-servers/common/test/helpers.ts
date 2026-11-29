@@ -25,7 +25,7 @@ export async function database() {
  const migrationDir=new URL('../../../db/migrations/',import.meta.url);
  for(const name of (await readdir(migrationDir)).filter(n=>n.endsWith('.up.sql')).sort()) await pool.query(await readFile(new URL(name,migrationDir),'utf8'));
  const dir=await mkdtemp('/tmp/holdfast-mcp-');await writeFile(`${dir}/key`,randomBytes(32),{mode:0o600});const cipher=await TokenCipher.fromKeyFile(`${dir}/key`);
- return {pool,cipher,connectionString:container.getConnectionUri(),async close(){await pool.end();await container.stop();await rm(dir,{recursive:true,force:true});}};
+ return {pool,cipher,connectionString:container.getConnectionUri(),keyFile:`${dir}/key`,async close(){await pool.end();await container.stop();await rm(dir,{recursive:true,force:true});}};
 }
 export function oauth(db: Awaited<ReturnType<typeof database>>, origin: string) {
  return new OAuthService(new PostgresTokenStore(db.pool,db.cipher,{timeoutMs:1000}),[slack({clientId:'fixture-slack',redirectUri:'http://127.0.0.1/callback',timeoutMs:500,endpoints:{authorize:origin+'/authorize',token:origin+'/token',revoke:origin+'/revoke'}})]);
