@@ -11,6 +11,7 @@ import { runHooks, type Hook, type HookContext, type HookDecision, type HookEven
 import { internalToolsFor, runInternalTool } from './internalTools.js';
 import type { HarnessConfig, SessionState, StepDecision, StepHost, StepRequest, StepResponse } from './kernel.js';
 import { profileIdentity } from './profiles.js';
+import { buildModelRequest, buildStableSystem } from './systemPrompt.js';
 import type { BudgetRow, EventInput, RunSession } from './store.js';
 import type { Tool } from './tools.js';
 import type { Checkpoint } from './types.js';
@@ -201,6 +202,17 @@ export async function runStep(cfg: HarnessConfig, sessionId: string, req: StepRe
           upstreamHash, upstreamCount: incoming.length, effectEpoch: 0,
           ...(req.host ? { host: req.host } : {}),
         };
+        if (cfg.profile.systemPrompt) {
+          try {
+            checkpoint.stableSystem = buildStableSystem(cfg.extensions ?? [], {
+              checkpoint, plan: checkpoint.session.plan, progress: checkpoint.session.progress,
+              activeTools: checkpoint.session.activeTools, provenanceIndex: checkpoint.session.provenanceIndex,
+            });
+          } catch (error) {
+            if (error instanceof Error && error.message === 'INVALID_INPUT') fail('INVALID_INPUT');
+            throw error;
+          }
+        }
         await session.createHarnessRun('step', checkpoint, { mode: 'step', profile: cfg.profile.name, profileSha256: identity.profileSha256 }, 'RUNNING', { events: [], budget: budgetRow(checkpoint) });
       } else {
         if (!isStepCheckpoint(loaded.budgetJson)) fail('RUN_INPUT_MISMATCH');
@@ -406,11 +418,22 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
       sessionId, decisions,
     };
   }
+  function offeredExternal(): ToolDef[] {
+    const tools = req.tools ?? [];
+    if (cfg.profile.toolLoading !== 'on_demand') return tools.map(wireTool);
+    const active = new Set(checkpoint.session.activeTools);
+    return tools.filter(tool => active.has(tool.name)).map(tool => ({
+      name: tool.name, description: tool.description ?? '', parameters: tool.parameters,
+    }));
+  }
   function modelRequest(): ChatRequest {
-    const tools = cfg.profile.toolLoading === 'on_demand'
-      ? internal.map(tool => tool.definition)
-      : [...(req.tools ?? []).map(wireTool), ...internal.map(tool => tool.definition)];
-    return { model: req.model ?? 'local', messages: structuredClone(checkpoint.messages), tools, temperature: sampling.temperature, seed: sampling.seed, maxTokens: sampling.maxTokens };
+    const laid = buildModelRequest({
+      task: { tenantId: checkpoint.task.tenantId, input: checkpoint.task.input, model: req.model ?? 'local', capabilities: checkpoint.task.capabilities },
+      profile: cfg.profile, stableSystem: checkpoint.stableSystem, history: checkpoint.messages,
+      plan: checkpoint.session.plan, progress: checkpoint.session.progress, evidenceIndex: '',
+      externalTools: [], internalTools: [], sampling,
+    });
+    return { ...laid, tools: [...offeredExternal(), ...internal.map(tool => tool.definition)] };
   }
   function delegateUnknown(turn: ModelTurn): ToolCall[] | undefined {
     if (!req.benchmarkUnknownTools) return undefined;
@@ -482,7 +505,7 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
     else state.compactionId = checkpoint.session.compactionId;
   }
   async function prepareOffload(): Promise<void> {
-    const defs = modelRequest().tools;
+    let defs = modelRequest().tools;
     for (const extension of cfg.extensions ?? []) {
       if (!extension.prepareContext) continue;
       const sink: ContextSink = {};
@@ -491,7 +514,7 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
       prepared.compactionSink = sink;
       prepared.abortSignal = signal;
       prepared.enabledHooks = cfg.profile.hooks;
-      if (defs !== undefined) prepared.toolDefs = defs;
+      prepared.toolDefs = defs;
       prepared.preCompact = async payload => (await settle('PreCompact', checkpoint.nextSeq, payload)).decision.kind === 'allow';
       let next: SessionState;
       try { next = await extension.prepareContext(prepared); }
@@ -503,6 +526,7 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
       if (!sink.meta) {
         if (!applyContextPreparation(checkpoint, next)) fail('MODEL_ERROR');
         refreshState();
+        defs = modelRequest().tools;
         continue;
       }
       applyOverlay(checkpoint, sink);
@@ -516,6 +540,7 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
       }
       installCheckpoint(checkpoint, post);
       refreshState();
+      defs = modelRequest().tools;
       try {
         await settle('PostCompact', checkpoint.nextSeq, {
           compactionId: sink.meta.compactionId, mode: sink.meta.mode, fallback: sink.meta.fallback, modelCall: sink.meta.modelCall,

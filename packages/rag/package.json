@@ -16,6 +16,7 @@
     "@types/pg": "8.23.1"
   },
   "exports": {
+    "./bm25": "./src/bm25.ts",
     "./ingest": "./src/ingest.ts",
     "./retrieve": "./src/retrieve.ts",
     "./rerank": "./src/rerank.ts",

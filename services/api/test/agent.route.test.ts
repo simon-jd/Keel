@@ -6,6 +6,7 @@ import { createAgentApp } from '../src/routes/agent.js';
 import { jsonRepairHook } from '../../../packages/hooks/src/builtin/jsonRepair.js';
 import type { Hook } from '../../../packages/runtime/src/hooks.js';
 import { createHarness, type Harness, type HarnessExtension } from '../../../packages/runtime/src/kernel.js';
+import { STATE_PREFIX, stateBlock } from '../../../packages/runtime/src/systemPrompt.js';
 import type { PostgresStore } from '../../../packages/runtime/src/store.js';
 import { defineTool } from '../../../packages/runtime/src/tools.js';
 import { harnessDatabase } from '../../../packages/runtime/test/harnessDb.js';
@@ -719,4 +720,83 @@ test('C2r resets a long step history and keeps the compaction id on the next tur
   const again = await db.checkpointOf(sessionId) as { session?: { compactionId?: string } };
   expect(again.session?.compactionId).toBe(checkpoint.session?.compactionId);
   expect(requests.filter(item => (item.tools ?? []).length === 0)).toHaveLength(0);
+});
+
+test('POST /v1/agent/step with a C4 profile runs skills and on-demand tool loading', async () => {
+  const activated = ['alpha-1', 'alpha-2', 'alpha-3', 'alpha-4', 'alpha-5'];
+  const tools = [...activated, 'alpha-6', 'alpha-7', 'beta-1'].map(name => ({
+    name,
+    description: name.startsWith('beta') ? 'quartz ledger' : 'zephyr lookup',
+    parameters: { type: 'object', properties: { q: { type: 'string' } }, additionalProperties: false },
+  }));
+  for (const profileName of ['C4-compact', 'C4-reset']) {
+    const requests: ChatRequest[] = [];
+    const model: ModelClient = {
+      async *stream(req) {
+        requests.push(structuredClone(req));
+        const offered = (req.tools ?? []).map(tool => tool.name);
+        if (!offered.includes('alpha-1')) yield { toolCalls: [{ id: 'search-1', name: 'search_tools', args: { query: 'zephyr' } }] };
+        else yield { text: 'use alpha-1', toolCalls: [{ id: 'use-1', name: 'alpha-1', args: { q: 'alpha-1' } }] };
+      },
+    };
+    const app = createAgentApp({ model, token, maxRequests: 4, store: db.store });
+    const response = await app.fetch(request({
+      model: 'local', profile: profileName, session_id: randomUUID(), messages: [user('find the zephyr tool')], tools,
+    }));
+    const body = await response.json() as { error?: string; action?: { content: string; toolCalls: { id: string; name: string; args: { q: string } }[] } };
+    expect(response.status, `${profileName} ${JSON.stringify(body)}`).toBe(200);
+    const first = requests[0]!;
+    const second = requests[1]!;
+    const firstNames = (first.tools ?? []).map(tool => tool.name);
+    const secondNames = (second.tools ?? []).map(tool => tool.name);
+    expect(firstNames).toContain('search_tools');
+    expect(firstNames).toContain('load_skill');
+    expect(firstNames).toContain('read_skill_file');
+    expect(firstNames).not.toContain('alpha-1');
+    expect(secondNames).toEqual([...activated, ...firstNames]);
+    expect(first.messages[0]).toEqual(second.messages[0]);
+    expect(first.messages[0]?.content).toContain('paged-tool-results:');
+    expect(first.messages[0]?.content).toContain('check-before-write:');
+    expect(first.messages[0]?.content).toContain('batch-status-updates:');
+    const tail = { role: 'system' as const, content: stateBlock([], '', '') };
+    expect(first.messages.at(-1)).toEqual(tail);
+    expect(second.messages.at(-1)).toEqual(tail);
+    expect(first.messages[0]?.content.startsWith(STATE_PREFIX)).toBe(false);
+    expect(body.action).toEqual({
+      role: 'assistant', content: 'use alpha-1', toolCalls: [{ id: 'use-1', name: 'alpha-1', args: { q: 'alpha-1' } }],
+    });
+  }
+});
+
+test('C4 step prompts keep the skill index first and a fresh state message last', async () => {
+  const requests: ChatRequest[] = [];
+  const model: ModelClient = {
+    async *stream(req) {
+      requests.push(structuredClone(req));
+      if (requests.length === 1) yield { toolCalls: [{ id: 'plan-1', name: 'update_plan', args: { plan: ['scan zephyr'] } }] };
+      else yield { text: 'done' };
+    },
+  };
+  const sessionId = randomUUID();
+  const stale = `${STATE_PREFIX}stale`;
+  const app = createAgentApp({ model, token, maxRequests: 4, store: db.store });
+  const response = await app.fetch(request({
+    model: 'local', profile: 'C4-compact', session_id: sessionId,
+    messages: [user('find the zephyr tool'), { role: 'system', content: stale }], tools: [],
+  }));
+  const body = await response.json() as { error?: string; action?: { content: string; toolCalls: unknown[] } };
+  expect(response.status, JSON.stringify(body)).toBe(200);
+  const first = requests[0]!;
+  const second = requests[1]!;
+  expect(first.messages[0]).toEqual(second.messages[0]);
+  expect(first.messages[0]?.content).toContain('paged-tool-results:');
+  expect(first.messages.at(-1)).toEqual({ role: 'system', content: stateBlock([], '', '') });
+  expect(second.messages.at(-1)).toEqual({ role: 'system', content: stateBlock(['scan zephyr'], '', '') });
+  expect(first.messages.some(message => message.content.includes('stale'))).toBe(false);
+  expect(second.messages.some(message => message.content.includes('stale'))).toBe(false);
+  const checkpoint = await db.checkpointOf(sessionId) as { messages?: { role: string; content: string }[] };
+  const stored = checkpoint.messages ?? [];
+  expect(stored.some(message => message.content === stale)).toBe(true);
+  expect(stored.some(message => message.content.startsWith(STATE_PREFIX) && message.content.includes('scan zephyr'))).toBe(false);
+  expect(body.action).toEqual({ role: 'assistant', content: 'done', toolCalls: [] });
 });
