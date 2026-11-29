@@ -40,8 +40,8 @@ const priorMigrationSha256: Record<string, string> = {
   '0004_rag.up.sql': '1e9768159dce4b48ba5f0d1f2b57ad4edeb05e32783521b34465ab90023e2586',
 };
 
-const baseTables = ['actions', 'chunks', 'mcp_actions', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'runs', 'steps', 'token_store'];
-const harnessTables = ['actions', 'artifacts', 'chunks', 'evidence', 'mcp_actions', 'mcp_tasks', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'run_artifacts', 'run_budgets', 'run_events', 'runs', 'steps', 'token_store'];
+const baseTables = ['actions', 'chunks', 'mcp_actions', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'runs', 'steps', 'token_store', 'workspace_leases'];
+const harnessTables = ['actions', 'artifacts', 'chunks', 'evidence', 'mcp_actions', 'mcp_tasks', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'run_artifacts', 'run_budgets', 'run_events', 'runs', 'steps', 'token_store', 'workspace_leases'];
 
 type ColumnInfo = { column_name: string; data_type: string; is_nullable: string; column_default: string | null };
 

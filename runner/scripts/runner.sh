@@ -103,10 +103,13 @@ cmd_start() {
   echo "---- $(date -u +%Y-%m-%dT%H:%M:%SZ) start ----" >>"$LOG"
   rm -rf "$STATE_DIR"
   rm -f "$PIDFILE"
+  # Close the inherited pool.lock fd before exec. The lock is on that open-file
+  # description, so the detached runner must not keep a reference or it holds
+  # pool.lock until it exits and blocks every later flock.
   env -u HOLDFAST_PROC_TAG -u OTEL_EXPORTER_OTLP_TRACES_ENDPOINT \
     XDG_RUNTIME_DIR=/run/user/1000 \
     FORGE_METRICS_LISTEN=127.0.0.1:18199 \
-    setsid -f nohup /bin/bash -c 'echo $$ > "$1"; shift; exec "$@"' \
+    setsid -f nohup /bin/bash -c 'exec 8>&-; echo $$ > "$1"; shift; exec "$@"' \
       holdfast-runner-launcher "$PIDFILE" \
       /usr/bin/rootlesskit --net=host --propagation=rslave --state-dir="$STATE_DIR" \
       "$BIN" -config "$CONFIG" \

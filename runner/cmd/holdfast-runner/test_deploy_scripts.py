@@ -172,7 +172,10 @@ def hold_lock_across_rootlesskit():
                 except OSError:
                     time.sleep(0.05)
                     continue
-                if b"rootlesskit" in command and held_fd:
+                # Match argv[0], not any argument: bash's own cmdline carries the
+                # -c script, which names rootlesskit, so a substring match let the
+                # probe take the lock before bash's `flock -n 9` (exit 3).
+                if command.split(b"\0", 1)[0] == b"/usr/bin/rootlesskit" and held_fd:
                     probe = subprocess.run(["/usr/bin/flock", "-n", lock, "-c", "true"], capture_output=True)
                     if probe.returncode != 0:
                         break
@@ -188,9 +191,18 @@ def hold_lock_across_rootlesskit():
                 proc.kill()
                 proc.wait(timeout=5)
             proc.stderr.close()
-        probe = subprocess.run(["/usr/bin/flock", "-n", lock, "-c", "true"], capture_output=True, timeout=5)
-        if probe.returncode != 0:
-            raise AssertionError(probe.stderr)
+        # The parent wait() returns before rootlesskit's child closes the
+        # inherited flock fd. Measured release is under 20ms; a leaked child
+        # would keep the lock for the rest of `sleep 30`.
+        deadline = time.time() + 1
+        probe = None
+        while time.time() < deadline:
+            probe = subprocess.run(["/usr/bin/flock", "-n", lock, "-c", "true"], capture_output=True, timeout=5)
+            if probe.returncode == 0:
+                break
+            time.sleep(0.01)
+        if probe is None or probe.returncode != 0:
+            raise AssertionError(probe.stderr if probe is not None and probe.stderr else b"pool lock still held after rootlesskit exited")
     return True
 
 

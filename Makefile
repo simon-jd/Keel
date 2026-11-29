@@ -1,4 +1,4 @@
-.PHONY: test check typecheck test-ts test-resources test-bench test-pii test-runner-py measure-pii-overhead test-real-vllm tools-check azure-down azure-down-preview resource-check bfcl-prepare bfcl-run matrix-prepare matrix-run gate security-prepare security-run security-full-prepare security-full-run rag-beir rag-beir-gpu judge-run judge-summary faithfulness-prepare faithfulness-prepare-runs faithfulness-samples faithfulness-answer faithfulness-judge faithfulness-summary
+.PHONY: test check typecheck test-ts test-resources test-bench test-pii test-runner-py measure-pii-overhead test-real-vllm test-real tools-check azure-down azure-down-preview resource-check bfcl-prepare bfcl-run matrix-prepare matrix-run gate security-prepare security-run security-full-prepare security-full-run rag-beir rag-beir-gpu judge-run judge-summary faithfulness-prepare faithfulness-prepare-runs faithfulness-samples faithfulness-answer faithfulness-judge faithfulness-summary
 
 # Offline test entry point. Uses only project toolchains under .tools/ (pnpm, bench-venv)
 # and the workspace node_modules. Docker is needed for testcontainers (Postgres, OTel
@@ -26,6 +26,8 @@ export PYTHONDONTWRITEBYTECODE := 1
 unexport HOLDFAST_PII_ENDPOINT
 # Plain make test never contacts a GPU-backed vLLM; only test-real-vllm sets this.
 unexport HOLDFAST_REAL_VLLM
+# Plain make test never contacts the deployment runner; only test-real sets this.
+unexport HOLDFAST_REAL_RUNNER
 
 test: tools-check test-resources test-bench test-pii test-runner-py test-ts
 	@echo "make test: all offline suites passed"
@@ -63,6 +65,12 @@ measure-pii-overhead:
 # Needs a vLLM already serving on 127.0.0.1:18000 (started under scripts/gpu_run.py); skips otherwise.
 test-real-vllm:
 	cd $(ROOT) && HOLDFAST_REAL_VLLM=1 $(PNPM) --filter context exec vitest run --reporter=verbose test/tokens.test.ts
+
+# Real runner proof for B1.1. Rootless Docker and the deployment runner must already
+# be up. with-pool-lock.sh holds pool.lock unless an ancestor already holds it, so
+# `flock pool.lock make test-real` does not deadlock. Not part of `make test`.
+test-real: tools-check
+	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 $(ROOT)/runner/scripts/with-pool-lock.sh $(PNPM) --filter executor exec vitest run --reporter=verbose test/runnerExecutor.real.test.ts
 
 typecheck:
 	cd $(ROOT) && $(PNPM) -r typecheck

@@ -39,7 +39,7 @@ test('migrations apply and roll back cleanly', async () => {
   const tables = await client.query<{ name: string }>(
     "SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
   );
-  expect(tables.rows.map(({ name }) => name)).toEqual(['actions', 'artifacts', 'chunks', 'evidence', 'mcp_actions', 'mcp_tasks', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'run_artifacts', 'run_budgets', 'run_events', 'runs', 'steps', 'token_store']);
+  expect(tables.rows.map(({ name }) => name)).toEqual(['actions', 'artifacts', 'chunks', 'evidence', 'mcp_actions', 'mcp_tasks', 'oauth_states', 'rag_corpora', 'rag_embedding_profiles', 'run_artifacts', 'run_budgets', 'run_events', 'runs', 'steps', 'token_store', 'workspace_leases']);
 
   await applyMigrations('down');
   const remainingObjects = await client.query<{ name: string }>(`
@@ -118,6 +118,23 @@ describe('migrated database', () => {
     for (const { sql, args, code } of cases) {
       await expect(client.query(sql, args), sql).rejects.toMatchObject({ code });
     }
+  });
+
+  test('workspace_leases records the control-plane epoch and rejects a non-positive epoch', async () => {
+    if (!client) throw new Error('Postgres client was not started');
+    const columns = await client.query<{ column_name: string; data_type: string; is_nullable: string }>(
+      `SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'workspace_leases' ORDER BY ordinal_position`,
+    );
+    expect(columns.rows).toEqual([
+      { column_name: 'workspace_id', data_type: 'text', is_nullable: 'NO' },
+      { column_name: 'tenant_id', data_type: 'text', is_nullable: 'NO' },
+      { column_name: 'run_id', data_type: 'text', is_nullable: 'NO' },
+      { column_name: 'runner', data_type: 'text', is_nullable: 'NO' },
+      { column_name: 'epoch', data_type: 'integer', is_nullable: 'NO' },
+      { column_name: 'lease_until', data_type: 'timestamp with time zone', is_nullable: 'NO' },
+    ]);
+    await client.query(`INSERT INTO workspace_leases (workspace_id, tenant_id, run_id, runner, epoch, lease_until) VALUES ('ws', 'tenant', 'run', 'control', 1, now() + interval '2 minutes')`);
+    await expect(client.query(`INSERT INTO workspace_leases (workspace_id, tenant_id, run_id, runner, epoch, lease_until) VALUES ('other', 'tenant', 'run', 'control', 0, now() + interval '2 minutes')`)).rejects.toThrow(/workspace_leases_epoch_positive|check/i);
   });
 
 });
