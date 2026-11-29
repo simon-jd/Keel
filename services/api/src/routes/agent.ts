@@ -1,4 +1,5 @@
 import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
@@ -10,6 +11,9 @@ import { contextExtension } from '../../../../packages/context/src/tools.js';
 import { createHarness, harnessProfile, loadProfile, type Harness, type HarnessExtension, type StepHost, type StepRequest } from '../../../../packages/runtime/src/kernel.js';
 import type { PostgresStore } from '../../../../packages/runtime/src/store.js';
 import type { Tool } from '../../../../packages/runtime/src/tools.js';
+import { loadSkills } from '../../../../packages/skills/src/loader.js';
+import { skillsExtension } from '../../../../packages/skills/src/tools.js';
+import { toolSearchExtension } from '../../../../packages/skills/src/toolSearch.js';
 
 const call = z.object({id:z.string().min(1).max(256),name:z.string().min(1).max(128),args:z.unknown()}).strict();
 const message = z.object({role:z.enum(['system','user','assistant','tool']),content:z.string().max(8388608),toolCalls:z.array(call).max(64).optional(),toolCallId:z.string().min(1).max(256).optional()}).strict().refine(m=>m.role!=='tool'||!!m.toolCallId);
@@ -98,7 +102,7 @@ export function createAgentApp(options: {model:ModelClient; token:string; maxReq
     const metadata=()=>({call_id,run_id,latency_ms:performance.now()-start,prompt_hash:createHash('sha256').update(JSON.stringify({messages:data.messages,tools:data.tools})).digest('hex'),...(localJudgeProfile===undefined?{}:{localJudgeProfile})});
     try {
       if(profileName!=='C0'){
-        const harness=options.harness??await openStepHarness(options,profileName);
+        const harness=options.harness??await openStepHarness(options,profileName,data.tools);
         const response=await harness.step(data.session_id??run_id,{model:data.model,messages:data.messages.map(m=>({role:m.role,content:m.content,...(m.toolCalls?{toolCalls:m.toolCalls}:{}),...(m.toolCallId?{toolCallId:m.toolCallId}:{})})),tools:data.tools.map(t=>({name:t.name,parameters:t.parameters,...(t.description===undefined?{}:{description:t.description})})) as NonNullable<StepRequest['tools']>,seed:data.seed,temperature:data.temperature,maxTokens:data.maxTokens,run_id,call_id,...(data.session_id!==undefined?{sessionId:data.session_id}:{}),...(data.profile!==undefined?{profile:data.profile}:{}),...(data.host?{host:stepHost(data.host)}:{}),...(options.benchmarkUnknownTools?{benchmarkUnknownTools:true}:{})});
         return c.json({action:response.action,invalidToolCalls:response.invalidToolCalls,accounting:response.accounting,usage:response.usage,run_id:response.run_id,call_id:response.call_id,latency_ms:response.latency_ms,prompt_hash:response.prompt_hash,decisions:response.decisions??[],...(localJudgeProfile===undefined?{}:{localJudgeProfile})});
       }
@@ -138,11 +142,16 @@ function stepHost(host: z.infer<typeof hostInput>): StepHost {
   };
 }
 
-async function openStepHarness(options: {model:ModelClient; store?:PostgresStore; tools?:Tool[]; harness?:Harness}, name: string): Promise<Harness> {
+async function openStepHarness(options: {model:ModelClient; store?:PostgresStore; tools?:Tool[]; harness?:Harness}, name: string, requestTools: readonly { name: string; description?: string; parameters: Record<string, unknown> }[]): Promise<Harness> {
   if (options.harness) return options.harness;
   if (!options.store) throw Object.assign(new Error('PROFILE_UNAVAILABLE'), { code: 'PROFILE_UNAVAILABLE' });
   const profile = await loadProfile(name);
   const extensions: HarnessExtension[] = [];
+  if (profile.toolLoading === 'on_demand') {
+    extensions.push(toolSearchExtension(requestTools.map(tool => ({
+      name: tool.name, description: tool.description ?? '', parameters: tool.parameters,
+    }))));
+  }
   if (profile.hooks.includes(JSON_REPAIR_HOOK)) extensions.push({ name: 'json-repair', hooks: [jsonRepairHook()] });
   if (profile.offload || profile.context !== 'none') {
     extensions.push(contextExtension({
@@ -150,6 +159,10 @@ async function openStepHarness(options: {model:ModelClient; store?:PostgresStore
       mode: profile.context,
       offload: profile.offload,
     }, options.model));
+  }
+  if (profile.skills) {
+    const root = fileURLToPath(new URL('../../../../skills/', import.meta.url));
+    extensions.push(skillsExtension(await loadSkills([root])));
   }
   return createHarness({ profile, store: options.store, model: options.model, tools: options.tools ?? [], extensions });
 }

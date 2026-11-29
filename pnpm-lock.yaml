@@ -335,6 +335,9 @@ importers:
       pg:
         specifier: 8.23.1
         version: 8.23.1
+      rag:
+        specifier: workspace:*
+        version: link:../rag
       runtime:
         specifier: workspace:*
         version: link:../runtime

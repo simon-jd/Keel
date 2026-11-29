@@ -1,4 +1,5 @@
 import type { ChatRequest, Message, ToolCall } from 'models/types';
+import type { HarnessExtension, SessionState } from './kernel.js';
 import type { Tool } from './tools.js';
 import type { Task } from './types.js';
 import type { Profile, Sampling } from './profiles.js';
@@ -30,5 +31,15 @@ export function buildModelRequest(input: {
   const state: Message = modelFamily(input.task.model) === 'qwen' ? { role: 'system', content: block } : { role: 'user', content: REMINDER_PREFIX + block };
   const messages: Message[] = [...(input.stableSystem !== '' ? [{ role: 'system' as const, content: input.stableSystem }] : []), ...history, state];
   return { model: input.task.model, messages, tools, ...sampling };
+}
+export function buildStableSystem(extensions: readonly HarnessExtension[], state: SessionState): string {
+  const parts: string[] = [];
+  for (const extension of extensions) {
+    if (!extension.systemPromptSection) continue;
+    const text = extension.systemPromptSection(structuredClone(state));
+    if (typeof text !== 'string') throw new Error('INVALID_INPUT');
+    if (text !== '') parts.push(text);
+  }
+  return parts.join('\n\n');
 }
 export type { ToolCall };

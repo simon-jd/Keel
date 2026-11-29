@@ -9,7 +9,7 @@ import type { Executor } from './executorTypes.js';
 import { HOOK_EVENTS, runHooks, type Hook, type HookDecision, type HookEvent, type HookTrailEntry } from './hooks.js';
 import { internalToolsFor, runInternalTool } from './internalTools.js';
 import { DEFAULT_SAMPLING, loadProfile, profileIdentity, samplingSchema, type Profile, type Sampling } from './profiles.js';
-import { buildModelRequest } from './systemPrompt.js';
+import { buildModelRequest, buildStableSystem } from './systemPrompt.js';
 import type { BudgetRow, EventInput, HarnessRunInfo, PostgresStore, RunSession } from './store.js';
 import { authorizeCall, observeSecurity, requiresApproval, type Tool } from './tools.js';
 import type { Approval, Checkpoint, Deps, ErrorCode, RunResult, Task } from './types.js';
@@ -173,23 +173,13 @@ export function createHarness(cfg: HarnessConfig): Harness {
   return harness;
 }
 
+export { buildStableSystem };
 export function harnessFingerprint(task: Task, profile: Profile, tools: Tool[], sampling: Sampling, identity: { profileSha256: string; profileFieldsSha256: string }, cap: { modelCalls: number; toolCalls: number }): string {
   return hash({
     harness: 1, task, limits: cap,
     tools: tools.map(tool => ({ definition: tool.definition, sideEffect: tool.sideEffect })).sort((a, b) => a.definition.name.localeCompare(b.definition.name)),
     profile: profile.name, profileSha256: identity.profileSha256, profileFieldsSha256: identity.profileFieldsSha256, sampling,
   });
-}
-
-export function buildStableSystem(extensions: readonly HarnessExtension[], state: SessionState): string {
-  const parts: string[] = [];
-  for (const extension of extensions) {
-    if (!extension.systemPromptSection) continue;
-    const text = extension.systemPromptSection(structuredClone(state));
-    if (typeof text !== 'string') throw new Error('INVALID_INPUT');
-    if (text !== '') parts.push(text);
-  }
-  return parts.join('\n\n');
 }
 
 function syncUsed(used: { modelCalls: number; toolCalls: number }, row: { modelCalls: number; toolCalls: number }): { modelCalls: number; toolCalls: number } {
