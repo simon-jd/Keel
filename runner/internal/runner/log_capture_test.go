@@ -9,9 +9,11 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"holdfast/runner/internal/domain"
 	"holdfast/runner/internal/sandbox"
@@ -145,6 +147,188 @@ func TestStrictLogReceiptCrashReusesCapturedBytesAndReservation(t *testing.T) {
 	if launches.Load() != 1 || count != 1 || !result.Log.Complete || string(result.Output) != "complete stderr" {
 		t.Fatal("crash replay duplicated sampling or lost completed capture")
 	}
+}
+
+func TestUnsealedExitZeroWithWorkspaceEffectStaysSucceeded(t *testing.T) {
+	recovered, launches := recoverUnsealedExit(t, true)
+	var result sandbox.Job
+	if err := json.Unmarshal(recovered.Result, &result); err != nil {
+		t.Fatal(err)
+	}
+	if recovered.Status != Succeeded || launches != 1 || result.Log == nil || result.Log.Complete || result.Log.DroppedKnown || result.Log.Reason != "capture_gap" || !result.Log.Truncated || result.Log.DroppedBytes != 0 {
+		t.Fatalf("unsealed exit-0 effect was not kept incomplete: status=%s launches=%d log=%+v", recovered.Status, launches, result.Log)
+	}
+	if sandbox.VerificationLogValid(result) {
+		t.Fatal("unsealed capture became a verification log")
+	}
+}
+
+func TestUnsealedExitWithoutWorkspaceEffectStaysFailed(t *testing.T) {
+	recovered, launches := recoverUnsealedExit(t, false)
+	var result sandbox.Job
+	if err := json.Unmarshal(recovered.Result, &result); err != nil {
+		t.Fatal(err)
+	}
+	if recovered.Status != Failed || launches != 1 || result.Log == nil || result.Log.Complete || result.Log.Reason != "capture_gap" {
+		t.Fatalf("unchanged unsealed exit was accepted: status=%s launches=%d log=%+v", recovered.Status, launches, result.Log)
+	}
+}
+
+func TestSealedCaptureGapRecoveryStaysFailed(t *testing.T) {
+	var launches atomic.Int64
+	var stopped atomic.Bool
+	started := make(chan struct{})
+	backend := &sandbox.TestBackend{
+		StartFunc: func(_ context.Context, s sandbox.JobSpec) (sandbox.Job, error) {
+			launches.Add(1)
+			if err := os.WriteFile(filepath.Join(s.Workspace, "fault-count.txt"), []byte("1\n"), 0600); err != nil {
+				return sandbox.Job{}, err
+			}
+			if err := s.Capture.Write(1, []byte("durable-prefix")); err != nil {
+				return sandbox.Job{}, err
+			}
+			if err := s.Capture.Finish(false, "capture_gap", false, false); err != nil {
+				return sandbox.Job{}, err
+			}
+			close(started)
+			return sandbox.Job{ID: s.ID, Started: true, Running: true}, nil
+		},
+		InspectFunc: func(_ context.Context, id string) (sandbox.Job, error) {
+			return sandbox.Job{ID: id, Started: true, Running: !stopped.Load(), ExitCode: 0}, nil
+		},
+	}
+	e, cfg, r := fixture(t, nil, backend)
+	p, _ := (sandbox.LogPolicy{}).Normalize()
+	e.config.Logs = &p
+	cfg.Logs = &p
+	req := request(r, "sealed-gap", "run_command", CommandArgs{Command: []string{"fixture"}}, 1)
+	if _, err := e.StartOperation(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("fixture backend did not start")
+	}
+	e.BeginShutdown()
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	meta := filepath.Join(cfg.RootDir, "logs", string(r.WorkspaceID), string(req.OperationID)+".spool.meta")
+	if _, err := os.Stat(meta); err != nil {
+		t.Fatal(err)
+	}
+	stopped.Store(true)
+	successor, err := Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer successor.Close()
+	recovered := waitOperation(t, successor, r, req.OperationID, true)
+	var result sandbox.Job
+	if err := json.Unmarshal(recovered.Result, &result); err != nil {
+		t.Fatal(err)
+	}
+	if recovered.Status != Failed || launches.Load() != 1 || result.Log == nil || result.Log.Complete || result.Log.Reason != "capture_gap" {
+		t.Fatalf("sealed capture_gap was not failed closed: status=%s launches=%d log=%+v", recovered.Status, launches.Load(), result.Log)
+	}
+}
+
+func TestSealedOutputLimitStillFailsClosed(t *testing.T) {
+	var launches atomic.Int64
+	backend := &sandbox.TestBackend{
+		StartFunc: func(_ context.Context, s sandbox.JobSpec) (sandbox.Job, error) {
+			launches.Add(1)
+			if err := os.WriteFile(filepath.Join(s.Workspace, "fault-count.txt"), []byte("1\n"), 0600); err != nil {
+				return sandbox.Job{}, err
+			}
+			if !errors.Is(s.Capture.Write(1, bytes.Repeat([]byte{0xff}, 1<<20)), sandbox.ErrLogLimit) {
+				return sandbox.Job{}, errors.New("expected sealed output limit")
+			}
+			if err := s.Capture.Finish(true, "output_limit", true, true); err != nil {
+				return sandbox.Job{}, err
+			}
+			return sandbox.Job{ID: s.ID, Started: true, Running: false, ExitCode: 0}, nil
+		},
+		InspectFunc: func(_ context.Context, id string) (sandbox.Job, error) {
+			return sandbox.Job{ID: id, Started: true, Running: false, ExitCode: 0}, nil
+		},
+	}
+	e, cfg, r := fixture(t, nil, backend)
+	p, _ := (sandbox.LogPolicy{}).Normalize()
+	e.config.Logs = &p
+	cfg.Logs = &p
+	req := request(r, "sealed-limit", "run_command", CommandArgs{Command: []string{"fixture"}}, 1)
+	if _, err := e.StartOperation(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	op := waitOperation(t, e, r, req.OperationID, true)
+	var result sandbox.Job
+	if err := json.Unmarshal(op.Result, &result); err != nil {
+		t.Fatal(err)
+	}
+	if op.Status != Failed || launches.Load() != 1 || result.Log == nil || !result.Log.Complete || result.Log.Reason != "output_limit" || sandbox.VerificationLogValid(result) {
+		t.Fatalf("sealed invalid log was accepted: status=%s log=%+v", op.Status, result.Log)
+	}
+}
+
+// recoverUnsealedExit kills the runner while a started container is still
+// running, then removes capture metadata so the successor sees the bytes a
+// process death before Finish would have left.
+func recoverUnsealedExit(t *testing.T, writeEffect bool) (Operation, int64) {
+	t.Helper()
+	var launches atomic.Int64
+	var stopped atomic.Bool
+	started := make(chan struct{})
+	backend := &sandbox.TestBackend{
+		StartFunc: func(_ context.Context, s sandbox.JobSpec) (sandbox.Job, error) {
+			launches.Add(1)
+			if writeEffect {
+				if err := os.WriteFile(filepath.Join(s.Workspace, "fault-count.txt"), []byte("1\n"), 0600); err != nil {
+					return sandbox.Job{}, err
+				}
+			}
+			if err := s.Capture.Write(1, []byte("durable-prefix")); err != nil {
+				return sandbox.Job{}, err
+			}
+			close(started)
+			return sandbox.Job{ID: s.ID, Started: true, Running: true}, nil
+		},
+		InspectFunc: func(_ context.Context, id string) (sandbox.Job, error) {
+			return sandbox.Job{ID: id, Started: true, Running: !stopped.Load(), ExitCode: 0}, nil
+		},
+	}
+	e, cfg, r := fixture(t, nil, backend)
+	p, _ := (sandbox.LogPolicy{}).Normalize()
+	e.config.Logs = &p
+	cfg.Logs = &p
+	req := request(r, "unsealed-exit", "run_command", CommandArgs{Command: []string{"fixture"}}, 1)
+	if _, err := e.StartOperation(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("fixture backend did not start")
+	}
+	e.BeginShutdown()
+	if err := e.Close(); err != nil {
+		t.Fatal(err)
+	}
+	meta := filepath.Join(cfg.RootDir, "logs", string(r.WorkspaceID), string(req.OperationID)+".spool.meta")
+	if err := os.Remove(meta); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(strings.TrimSuffix(meta, ".meta")); err != nil {
+		t.Fatal(err)
+	}
+	stopped.Store(true)
+	successor, err := Open(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer successor.Close()
+	return waitOperation(t, successor, r, req.OperationID, true), launches.Load()
 }
 
 func TestStrictLogFramesBoundedAndBinaryStreamsPreserved(t *testing.T) {

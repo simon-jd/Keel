@@ -16,7 +16,7 @@ import { failpoint } from 'runtime/failpoints';
 import type { AgentDefinition } from './definitions.js';
 import { reserveStrategy, settleChild } from './budget.js';
 
-export type SpawnArgs = { agent: string; task: string; evidence?: string[]; tools?: string[]; maxSteps?: number; mode?: 'isolated' | 'fork' };
+export type SpawnArgs = { agent: string; task: string; evidence?: string[] | undefined; tools?: string[] | undefined; maxSteps?: number | undefined; mode?: 'isolated' | 'fork' | undefined };
 export type SpawnResult = { status: 'succeeded' | 'failed' | 'budget_exhausted'; result: string; artifacts: string[]; usage: Usage };
 export interface SpawnCall { args: unknown; frame: { runId: string; seq: number; toolCallId: string }; tenantId: string; signal: AbortSignal }
 export class SpawnPending extends Error {
@@ -69,7 +69,7 @@ type CheckpointJson = {
   deliveries?: { accounting?: { usage?: { input?: number; output?: number } } }[];
   result?: RunResult;
   used?: Budget;
-  session?: { provenanceIndex?: ProvenanceIndex };
+  session?: { plan?: string[]; progress?: string; activeTools?: string[]; provenanceIndex?: ProvenanceIndex };
   security?: SecurityState;
   subagent?: { spawnKey: string; parentRunId: string; agent: string; grant: Budget; depth: number; rootTrustedText: string };
 };

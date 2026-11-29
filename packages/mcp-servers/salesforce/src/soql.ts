@@ -1,6 +1,6 @@
 /** Deliberately small SOQL grammar. No relationships, subqueries, functions, aliases or locks.
  * Parsing the entire input is essential: checking only the first FROM is not authorization. */
-export function assertAllowedSoql(query: string, allowed: readonly string[]): void {
+export function assertAllowedSoql(query: string, allowed: readonly string[]): { object: string; fields: string[] } {
     const tokens: string[] = [];
     const lexer = /\s+|[A-Za-z_][A-Za-z0-9_]*|'(?:[^'\\\r\n]|\\['\\])*'|(?:0|[1-9][0-9]*)(?:\.[0-9]+)?|!=|<>|<=|>=|[=<>,-]/gy;
     let offset = 0;
@@ -28,10 +28,10 @@ export function assertAllowedSoql(query: string, allowed: readonly string[]): vo
         return value;
     }
     take('SELECT');
-    identifier();
+    const fields = [identifier()];
     while (peek() === ',') {
         cursor++;
-        identifier();
+        fields.push(identifier());
     }
     take('FROM');
     const object = identifier();
@@ -76,4 +76,5 @@ export function assertAllowedSoql(query: string, allowed: readonly string[]): vo
     }
     if (cursor !== tokens.length)
         throw Error('QUERY_DENIED');
+    return { object, fields };
 }

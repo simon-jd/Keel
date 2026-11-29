@@ -177,9 +177,11 @@ func (d *Docker) startCaptured(ctx context.Context, s JobSpec) (job Job, returne
 	if _, err = d.run(ctx, "start", s.ID); err != nil {
 		return Job{}, err
 	}
+	// os.Exit in the crash hook skips the defer, so this path must not wait for
+	// the container or write capture metadata. Recovery reads the unsealed spool.
 	if d.Fault != nil {
 		if err = d.Fault("after_docker_start", s); err != nil {
-			return Job{}, err
+			return job, err
 		}
 	}
 	cancelChannel := ctx.Done()

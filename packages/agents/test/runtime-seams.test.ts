@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Client } from 'pg';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { z } from 'zod';
 import { createHarness } from 'runtime/kernel';
 import { cancelFrame, toolFrame } from 'runtime/frames';
+import { insertRunEvents } from 'runtime/store';
 import { defineTool } from 'runtime/tools';
 import type { Profile } from 'runtime/profiles';
 import { harnessDatabase } from '../../runtime/test/harnessDb.js';
@@ -93,4 +95,40 @@ test('cancelFrame aborts a running harness', async () => {
   const result = await pending;
   expect(Date.now() - started).toBeLessThan(2_000);
   expect(result).toMatchObject({ status: 'FAILED', errorCode: 'CANCELLED' });
+});
+
+test('spawn and settle event inserts wait for the per-run event lock the evidence store holds', async () => {
+  const runId = randomUUID();
+  await db.client.query(`INSERT INTO runs (id, tenant_id, status, budget_json, mode) VALUES ($1, $2, 'RUNNING', '{}'::jsonb, 'loop')`, [runId, TENANT]);
+  const holder = new Client({ connectionString: db.url });
+  const writer = new Client({ connectionString: db.url });
+  await holder.connect();
+  await writer.connect();
+  try {
+    const pid = (await writer.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
+    await holder.query('BEGIN');
+    await holder.query("SELECT pg_advisory_xact_lock(hashtext('holdfast-run-events'), hashtext($1))", [runId]);
+    await holder.query(`INSERT INTO run_events (run_id, seq, type, payload_json) VALUES ($1, 1, 'evidence', '{}'::jsonb)`, [runId]);
+    await writer.query('BEGIN');
+    let settled = false;
+    const inserting = insertRunEvents(writer, runId, [{ type: 'subagent_settled', payload: {} }]).finally(() => { settled = true; });
+    inserting.catch(() => {});
+    let waitEvent: string | undefined;
+    for (let i = 0; i < 100 && waitEvent !== 'advisory'; i++) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+      waitEvent = (await db.client.query<{ wait_event: string | null }>("SELECT wait_event FROM pg_stat_activity WHERE pid = $1 AND wait_event_type = 'Lock'", [pid])).rows[0]?.wait_event ?? undefined;
+    }
+    // Without the lock the insert computes seq 1 from the committed rows and waits on the holder's row instead.
+    expect(waitEvent).toBe('advisory');
+    expect(settled).toBe(false);
+    await holder.query('COMMIT');
+    expect(await inserting).toBe(2);
+    await writer.query('COMMIT');
+    expect((await db.events(runId)).map(row => [row.seq, row.type])).toEqual([[1, 'evidence'], [2, 'subagent_settled']]);
+  } finally {
+    await holder.query('ROLLBACK').catch(() => {});
+    await writer.query('ROLLBACK').catch(() => {});
+    await holder.end();
+    await writer.end();
+  }
 });

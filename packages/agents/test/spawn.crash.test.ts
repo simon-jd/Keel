@@ -10,7 +10,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { canonical } from 'runtime/actions';
 import { startFixtures, type World } from 'fixtures';
 import { harnessDatabase } from '../../runtime/test/harnessDb.js';
-import { agent, budgetOf, execute, fixtureCount, installInvariant, postIssue, profile, runStatus, spawnWorker, TENANT, type CaseConfig } from './support.js';
+import { agent, budgetOf, fixtureCount, installInvariant, postIssue, profile, runStatus, spawnWorker, TENANT, type CaseConfig } from './support.js';
 
 const golden = JSON.parse(await readFile(new URL('./golden/spawn-reattach.json', import.meta.url), 'utf8'));
 const repoRoot = fileURLToPath(new URL('../../..', import.meta.url));

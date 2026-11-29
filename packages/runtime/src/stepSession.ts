@@ -490,6 +490,7 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
       (prepared.checkpoint as { artifactIds?: { tenantId: string; runId: string } }).artifactIds = { tenantId: 'step', runId: storageId };
       prepared.compactionSink = sink;
       prepared.abortSignal = signal;
+      prepared.enabledHooks = cfg.profile.hooks;
       if (defs !== undefined) prepared.toolDefs = defs;
       prepared.preCompact = async payload => (await settle('PreCompact', checkpoint.nextSeq, payload)).decision.kind === 'allow';
       let next: SessionState;

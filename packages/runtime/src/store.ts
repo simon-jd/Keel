@@ -10,8 +10,14 @@ export type StoredEvent = EventInput & { seq: number };
 export type BudgetRow = { limit: Budget; used: Budget; reserved: Budget };
 export type HarnessRunInfo = { mode: 'loop' | 'step'; profile: string; profileSha256: string };
 type Extras = { events?: EventInput[]; budget?: BudgetRow };
-/** Next seq is MAX(seq)+1 for this run. Spawn and the kernel share this insert. */
+/**
+ * Next seq is MAX(seq)+1 for this run. Spawn, settle and the kernel share this insert.
+ * The per-run transaction lock is the one the evidence store takes, so every run_events writer is serialized per run.
+ */
 export async function insertRunEvents(client: Client, runId: string, events: EventInput[]): Promise<number> {
+  if (process.env.HOLDFAST_DISABLE_RUN_EVENT_LOCK !== '1') {
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('holdfast-run-events'), hashtext($1))", [runId]);
+  }
   let seq = 0;
   for (const event of events) {
     const inserted = await client.query<{ seq: string }>('INSERT INTO run_events (run_id, seq, type, payload_json) VALUES ($1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM run_events WHERE run_id = $1), $2, $3::jsonb) RETURNING seq', [runId, event.type, JSON.stringify(event.payload)]);
@@ -118,6 +124,17 @@ export class RunSession {
       await this.db.update(runs).set({ status: 'RUNNING', budgetJson: checkpoint }).where(eq(runs.id, this.runId));
       if (events.length) await this.insertEvents(events);
       await this.upsertBudget(budget);
+      beforeCommit?.();
+    });
+  }
+  async commitPreconditionFailure(checkpoint: Checkpoint, actionKey: string, step: Step, extras: Extras, beforeCommit?: () => void): Promise<void> {
+    await this.transaction(async () => {
+      await this.db.update(actions).set({ status: 'FAILED', resultJson: { code: 'PRECONDITION_FAILED' }, updatedAt: new Date() }).where(and(eq(actions.actionKey, actionKey), eq(actions.runId, this.runId)));
+      await this.db.update(runs).set({ status: 'RUNNING', budgetJson: checkpoint }).where(eq(runs.id, this.runId));
+      await this.db.insert(steps).values({ runId: this.runId, seq: step.seq, kind: step.kind, payloadJson: step.payload, status: step.status })
+        .onConflictDoUpdate({ target: [steps.runId, steps.seq], set: { payloadJson: step.payload, status: step.status } });
+      if (extras.events?.length) await this.insertEvents(extras.events);
+      if (extras.budget) await this.upsertBudget(extras.budget);
       beforeCommit?.();
     });
   }

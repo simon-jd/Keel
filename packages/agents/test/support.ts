@@ -57,7 +57,7 @@ export type CaseConfig = {
   kernelInput?: string;
   insertParent?: boolean;
   limit?: Budget;
-  onSlot?: SpawnDeps['onSlot'];
+  onSlot?: NonNullable<SpawnDeps['onSlot']>;
   signal?: AbortSignal;
 };
 
@@ -299,13 +299,14 @@ export function buildDeps(config: CaseConfig, store: PostgresStore): SpawnDeps {
   if (config.script === 'taint' || config.script === 'launder') extensions.push({ name: 'read-secret', internalTools: () => [defineTool({ name: 'read_secret', description: 'read', schema: emptyArgs, sideEffect: false, async run() { return IBAN; } })] });
   const hooks: Hook[] = [];
   if (config.hooksMode === 'deny-start') hooks.push({ name: 'deny-start', events: ['SubagentStart'], async run() { return { kind: 'deny', reason: 'no' }; } });
+  const guard = childGuard(config);
   const deps: SpawnDeps = {
     store, model: modelFor(config), tools, definitions: [config.definition, ...(config.extraDefinitions ?? [])],
     profile: config.profile, extensions, rootTrustedText: config.rootTrustedText,
     artifacts: createPostgresArtifactStore(config.databaseUrl), loop: config.loop !== false,
     nestingLevel: config.nestingLevel ?? 0, capabilities: config.capabilities, tenantId: config.tenantId,
     ...(hooks.length ? { hooks } : {}),
-    ...(childGuard(config) ? { childGuard: childGuard(config) } : {}),
+    ...(guard ? { childGuard: guard } : {}),
     ...(config.onSlot ? { onSlot: config.onSlot } : {}),
   };
   return deps;
