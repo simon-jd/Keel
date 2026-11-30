@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +27,7 @@ type faultPlan struct {
 	Epoch       uint64    `json:"epoch"`
 	ExpiresAt   time.Time `json:"expires_at"`
 	DelayMillis int       `json:"delay_millis,omitempty"`
+	Rendezvous  string    `json:"rendezvous,omitempty"`
 }
 type faultController struct {
 	plan faultPlan
@@ -33,7 +35,7 @@ type faultController struct {
 	mu   sync.Mutex
 }
 
-var allowedFaultPoints = map[string]bool{"after_volume_lease": true, "after_import_file": true, "after_import_before_workspace": true, "after_prepared": true, "after_docker_create": true, "after_docker_start": true, "after_job_start": true, "after_job_exit": true, "before_receipt": true, "after_receipt_before_commit": true, "after_patch_file": true, "after_start_acceptance": true}
+var allowedFaultPoints = map[string]bool{"after_volume_lease": true, "after_import_file": true, "after_import_before_workspace": true, "after_prepared": true, "after_start_intent": true, "after_terminal_commit": true, "after_docker_create": true, "after_docker_start": true, "after_job_start": true, "after_job_exit": true, "before_receipt": true, "after_receipt_before_commit": true, "after_patch_file": true, "after_start_acceptance": true}
 
 func loadFaultController(filename, root string) (*faultController, error) {
 	if !filepath.IsAbs(filename) || filepath.Dir(filename) != filepath.Join(root, "operator-faults") {
@@ -98,9 +100,19 @@ func loadFaultController(filename, root string) (*faultController, error) {
 	if p.Action == "exit" && p.DelayMillis != 0 {
 		return nil, errors.New("exit action must not carry a delay")
 	}
+	if p.Rendezvous != "" && (p.Point != "after_docker_start" || p.Action != "exit" || !digestString(p.Rendezvous)) {
+		return nil, errors.New("rendezvous requires a scoped docker start exit and a 32-byte nonce")
+	}
 	return &faultController{plan: p, file: filename}, nil
 }
 func (c *faultController) hit(point string, r runner.OperationRequest) error {
+	return c.hitContainer(point, r, "")
+}
+func digestString(s string) bool {
+	b, err := hex.DecodeString(s)
+	return err == nil && len(b) == 32 && hex.EncodeToString(b) == s
+}
+func (c *faultController) hitContainer(point string, r runner.OperationRequest, containerID string) error {
 	p := c.plan
 	if point != p.Point || r.TenantID != p.TenantID || r.RunID != p.RunID || r.WorkspaceID != p.WorkspaceID || r.OperationID != p.OperationID || r.Epoch != p.Epoch {
 		return nil
@@ -111,6 +123,16 @@ func (c *faultController) hit(point string, r runner.OperationRequest) error {
 		return nil
 	}
 	marker := c.file + ".used"
+	if _, err := os.Lstat(marker); err == nil {
+		return nil
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if p.Rendezvous != "" {
+		if err := c.waitReady(containerID); err != nil {
+			return err
+		}
+	}
 	f, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if errors.Is(err, os.ErrExist) {
 		return nil
@@ -152,4 +174,42 @@ func (c *faultController) hit(point string, r runner.OperationRequest) error {
 }
 func (c *faultController) String() string {
 	return fmt.Sprintf("%s for workspace %s", c.plan.Point, c.plan.WorkspaceID)
+}
+
+// The private coordinator acknowledges only an fsynced workload marker on the
+// still-running, journal-bound container. Docker Running alone cannot arm exit.
+func (c *faultController) waitReady(containerID string) error {
+	if !digestString(containerID) {
+		return errors.New("missing docker container identity")
+	}
+	for time.Now().Before(c.plan.ExpiresAt) {
+		path := c.file + ".ready"
+		fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK|syscall.O_CLOEXEC, 0)
+		if errors.Is(err, os.ErrNotExist) {
+			time.Sleep(20 * time.Millisecond)
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		f := os.NewFile(uintptr(fd), path)
+		defer f.Close()
+		info, err := f.Stat()
+		if err != nil || !info.Mode().IsRegular() || !privateOwned(info) || info.Size() > 2048 {
+			return errors.New("invalid workload acknowledgement file")
+		}
+		var ack struct {
+			Nonce     string    `json:"nonce"`
+			Operation domain.ID `json:"operation_id"`
+			Container string    `json:"container_id"`
+		}
+		decoder := json.NewDecoder(io.LimitReader(f, 2049))
+		decoder.DisallowUnknownFields()
+		if decoder.Decode(&ack) != nil || decoder.Decode(new(any)) != io.EOF ||
+			ack.Nonce != c.plan.Rendezvous || ack.Operation != c.plan.OperationID || ack.Container != containerID {
+			return errors.New("workload acknowledgement does not match this fault")
+		}
+		return nil
+	}
+	return errors.New("workload acknowledgement expired")
 }

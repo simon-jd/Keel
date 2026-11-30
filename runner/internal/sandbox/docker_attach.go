@@ -169,12 +169,7 @@ func (d *Docker) startCaptured(ctx context.Context, s JobSpec) (job Job, returne
 		job.Truncated = summary.Truncated
 		job.StrictLogs = true
 	}()
-	if s.BeforeStart != nil {
-		if err = s.BeforeStart(ctx); err != nil {
-			return Job{}, err
-		}
-	}
-	if _, err = d.run(ctx, "start", s.ID); err != nil {
+	if err := d.startContainer(ctx, s); err != nil {
 		return Job{}, err
 	}
 	// os.Exit in the crash hook skips the defer, so this path must not wait for

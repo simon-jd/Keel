@@ -1,0 +1,172 @@
+{
+  "manifest": [
+    [
+      "slot-002",
+      "b11wsb0b78a1961ca0d20",
+      "b11late952041fdf415"
+    ],
+    [
+      "slot-003",
+      "b11ws074839ce9f33cdd6",
+      "b11stale4c57153dc71f"
+    ],
+    [
+      "slot-004",
+      "b11ws8bd37ebbe3fb76d7",
+      "b11late5eb8d04bf22e"
+    ]
+  ],
+  "before": {
+    "journal": "16d87cf7cffc75b410b43982a4fca4aa44391538561807eda2f109502d6f0668",
+    "capacity": 4,
+    "free": 0,
+    "occupied": {
+      "slot-001": "fault-e1ab50cc49c7",
+      "slot-002": "b11wsb0b78a1961ca0d20",
+      "slot-003": "b11ws074839ce9f33cdd6",
+      "slot-004": "b11ws8bd37ebbe3fb76d7"
+    },
+    "rows": [
+      {
+        "slot_id": "slot-001",
+        "workspace_id": "fault-e1ab50cc49c7",
+        "released": 0,
+        "tenant_id": "runner-fault-acceptance",
+        "run_id": "fault-e1ab50cc49c7",
+        "epoch": 1,
+        "stopped": 1,
+        "active_operation": "fault-e1ab50cc49c7-op",
+        "operation_id": "fault-e1ab50cc49c7-op",
+        "status": "unknown",
+        "error": "sandbox_job_not_found",
+        "job_id": "hf-8b098577d86f85abf6ee4b7d31294e25dff20627",
+        "dispatch_started": 1,
+        "docker_start_intent": 1,
+        "cancel_requested": 1,
+        "result": {},
+        "receipt": {}
+      },
+      {
+        "slot_id": "slot-002",
+        "workspace_id": "b11wsb0b78a1961ca0d20",
+        "released": 0,
+        "tenant_id": "b11tenant",
+        "run_id": "b11runb0b78a1961ca0d20",
+        "epoch": 2,
+        "stopped": 0,
+        "active_operation": "b11late952041fdf415",
+        "operation_id": "b11late952041fdf415",
+        "status": "unknown",
+        "error": "sandbox_job_not_found",
+        "job_id": "hf-3b06aba27e24ae2e88ffdce7214e45dfc19e0211",
+        "dispatch_started": 1,
+        "docker_start_intent": 0,
+        "cancel_requested": 1,
+        "result": {},
+        "receipt": {}
+      },
+      {
+        "slot_id": "slot-003",
+        "workspace_id": "b11ws074839ce9f33cdd6",
+        "released": 0,
+        "tenant_id": "b11tenant",
+        "run_id": "b11run074839ce9f33cdd6",
+        "epoch": 2,
+        "stopped": 1,
+        "active_operation": "b11stale4c57153dc71f",
+        "operation_id": "b11stale4c57153dc71f",
+        "status": "unknown",
+        "error": "sandbox_job_not_found",
+        "job_id": "hf-25db75ab4858336f7e852e57a7685afaedb9a4d0",
+        "dispatch_started": 1,
+        "docker_start_intent": 0,
+        "cancel_requested": 1,
+        "result": {},
+        "receipt": {}
+      },
+      {
+        "slot_id": "slot-004",
+        "workspace_id": "b11ws8bd37ebbe3fb76d7",
+        "released": 0,
+        "tenant_id": "b11tenant",
+        "run_id": "b11run8bd37ebbe3fb76d7",
+        "epoch": 1,
+        "stopped": 1,
+        "active_operation": "b11late5eb8d04bf22e",
+        "operation_id": "b11late5eb8d04bf22e",
+        "status": "unknown",
+        "error": "sandbox_job_not_found",
+        "job_id": "hf-7ed2b69953a0fca3ff61707a938f6e5f62006011",
+        "dispatch_started": 1,
+        "docker_start_intent": 0,
+        "cancel_requested": 1,
+        "result": {},
+        "receipt": {}
+      }
+    ]
+  },
+  "items": {
+    "b11late952041fdf415": {
+      "phase": "released",
+      "receipt": {
+        "tenantId": "b11tenant",
+        "runId": "b11runb0b78a1961ca0d20",
+        "kind": "operation_receipt",
+        "objectKey": "b11tenant/b11runb0b78a1961ca0d20/0ba5890a3e4dda8666d8a1f6459d32ba1920670d57b12457cb5fd52ec9ca34a0",
+        "sha256": "0ba5890a3e4dda8666d8a1f6459d32ba1920670d57b12457cb5fd52ec9ca34a0",
+        "byteSize": 1795
+      }
+    },
+    "b11stale4c57153dc71f": {
+      "phase": "released",
+      "receipt": {
+        "tenantId": "b11tenant",
+        "runId": "b11run074839ce9f33cdd6",
+        "kind": "operation_receipt",
+        "objectKey": "b11tenant/b11run074839ce9f33cdd6/9db6d336b8f9feef149d38fecd48383b7ec84b4a12e56a7d37a6a5ce6b0422b9",
+        "sha256": "9db6d336b8f9feef149d38fecd48383b7ec84b4a12e56a7d37a6a5ce6b0422b9",
+        "byteSize": 1798
+      }
+    },
+    "b11late5eb8d04bf22e": {
+      "phase": "released",
+      "receipt": {
+        "tenantId": "b11tenant",
+        "runId": "b11run8bd37ebbe3fb76d7",
+        "kind": "operation_receipt",
+        "objectKey": "b11tenant/b11run8bd37ebbe3fb76d7/c601890d834036f38f1934776308ca4ce0891b8964b8dbb7d9d0bf3753b5f91f",
+        "sha256": "c601890d834036f38f1934776308ca4ce0891b8964b8dbb7d9d0bf3753b5f91f",
+        "byteSize": 1794
+      }
+    }
+  },
+  "after": {
+    "journal": "16d87cf7cffc75b410b43982a4fca4aa44391538561807eda2f109502d6f0668",
+    "capacity": 4,
+    "free": 3,
+    "occupied": {
+      "slot-001": "fault-e1ab50cc49c7"
+    },
+    "rows": [
+      {
+        "slot_id": "slot-001",
+        "workspace_id": "fault-e1ab50cc49c7",
+        "released": 0,
+        "tenant_id": "runner-fault-acceptance",
+        "run_id": "fault-e1ab50cc49c7",
+        "epoch": 1,
+        "stopped": 1,
+        "active_operation": "fault-e1ab50cc49c7-op",
+        "operation_id": "fault-e1ab50cc49c7-op",
+        "status": "unknown",
+        "error": "sandbox_job_not_found",
+        "job_id": "hf-8b098577d86f85abf6ee4b7d31294e25dff20627",
+        "dispatch_started": 1,
+        "docker_start_intent": 1,
+        "cancel_requested": 1,
+        "result": {},
+        "receipt": {}
+      }
+    ]
+  }
+}

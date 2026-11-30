@@ -38,3 +38,14 @@ test('mintGrant matches Go tokens', () => {
     expect(mintGrant(row.claims, Buffer.from(row.keyHex, 'hex'))).toBe(row.token);
   }
 });
+
+test('scoped supervisor grants match the complete Go signer vectors', () => {
+  const rows = JSON.parse(readFileSync(new URL('../testdata/scoped-grants.json', import.meta.url), 'utf8')) as
+    {claims: Record<string, unknown>; token: string}[];
+  expect(rows.map(row => row.claims.purpose)).toEqual(['legacy_successor', 'evidence']);
+  for (const row of rows) {
+    const claims = Object.fromEntries(Object.entries(row.claims).map(([k,v]) =>
+      [k.replace(/_([a-z])/g, (_, letter: string) => letter.toUpperCase()), v])) as unknown as GrantClaims;
+    expect(mintGrant(claims, Uint8Array.from({length:32}, (_,i) => i))).toBe(row.token);
+  }
+});

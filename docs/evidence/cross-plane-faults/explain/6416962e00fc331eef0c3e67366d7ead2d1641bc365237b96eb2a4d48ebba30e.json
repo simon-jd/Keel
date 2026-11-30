@@ -1,0 +1,56 @@
+{
+  "outcome": "resent",
+  "timeline": [
+    {
+      "at": "2026-11-30T00:30:11.983Z",
+      "detail": {
+        "actionKey": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e",
+        "epoch": 1,
+        "operationId": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e"
+      },
+      "event": "attempt_reserved",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:30:14.019Z",
+      "detail": {
+        "actionKey": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e",
+        "epoch": 1,
+        "operationId": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e-a2"
+      },
+      "event": "attempt_reserved",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:30:18.099Z",
+      "detail": {
+        "actionKey": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e",
+        "operationId": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e-a2",
+        "outcome": "resent",
+        "status": "SUCCEEDED"
+      },
+      "event": "action",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:30:19.225Z",
+      "detail": {
+        "operationId": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e",
+        "receipt": "{\"byteSize\":2113,\"kind\":\"operation_receipt\",\"objectKey\":\"hf-b12/b12-83f6bd15-d9c0-5a26-8450-fbe7945e87a4/92710dfa2e4de0f23951c355a9b19cb4734c6ba90bf27f3709e0a5d7b7683ea1\",\"runId\":\"b12-83f6bd15-d9c0-5a26-8450-fbe7945e87a4\",\"sha256\":\"92710dfa2e4de0f23951c355a9b19cb4734c6ba90bf27f3709e0a5d7b7683ea1\",\"tenantId\":\"hf-b12\"}",
+        "status": "CANCELLED"
+      },
+      "event": "inspect",
+      "plane": "runner"
+    },
+    {
+      "at": "2026-11-30T00:30:19.243Z",
+      "detail": {
+        "operationId": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e-a2",
+        "receipt": "{\"byteSize\":2233,\"kind\":\"operation_receipt\",\"objectKey\":\"hf-b12/b12-83f6bd15-d9c0-5a26-8450-fbe7945e87a4/f3331197378542b7323c0acacd4a3f6e92701ce801247c1006085df13350b407\",\"runId\":\"b12-83f6bd15-d9c0-5a26-8450-fbe7945e87a4\",\"sha256\":\"f3331197378542b7323c0acacd4a3f6e92701ce801247c1006085df13350b407\",\"tenantId\":\"hf-b12\"}",
+        "status": "SUCCEEDED"
+      },
+      "event": "inspect",
+      "plane": "runner"
+    }
+  ]
+}

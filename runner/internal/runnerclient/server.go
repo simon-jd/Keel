@@ -75,6 +75,11 @@ func (s *rpcServer) InspectOperation(ctx context.Context, v *pb.InspectOperation
 	if err != nil {
 		return nil, err
 	}
+	if s.fault != nil && o.Status.Terminal() && o.Receipt.SHA256 != "" {
+		if err = s.fault("after_terminal_commit", o.Request); err != nil {
+			return nil, err
+		}
+	}
 	return operation(o)
 }
 func (s *rpcServer) CancelOperation(ctx context.Context, v *pb.InspectOperationRequest) (*pb.Operation, error) {

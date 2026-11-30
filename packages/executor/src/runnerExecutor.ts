@@ -7,7 +7,7 @@ import type { LeaseStore } from './leases.js';
 
 // Go time.MarshalJSON is RFC3339Nano UTC with trailing fractional zeros removed.
 // Date.toISOString always emits three millisecond digits, including .000.
-function formatGoTime(d: Date): string {
+export function formatGoTime(d: Date): string {
   return d.toISOString().replace(/\.(\d*?)0+Z$/, (_all, frac: string) => (frac.length === 0 ? 'Z' : `.${frac}Z`));
 }
 
@@ -56,7 +56,7 @@ function receiptRef(ref: RunnerArtifactRef): string | undefined {
   });
 }
 
-function toOperation(op: RunnerOperation): Operation {
+export function toOperation(op: RunnerOperation): Operation {
   const out: Operation = { operationId: op.operationId, status: op.status };
   if (op.afterRevision > 0) out.afterRevision = op.afterRevision;
   if (op.beforeSha256.length > 0) out.beforeSha256 = op.beforeSha256;
@@ -79,6 +79,9 @@ export class RunnerExecutor implements Executor {
   }
 
   async prepareWorkspace(b: WorkspaceBinding, sourceId: string, profileId: string): Promise<{ revision: number; baselineSha256: string }> {
+    if (!Number.isInteger(b.epoch) || b.epoch < 1 || b.epoch > 2_147_483_647) {
+      throw new ExecutorError('invalid_argument', 'workspace epoch exceeds the control-plane range');
+    }
     const until = this.leaseUntil();
     let row = await this.options.leases.get(b.workspaceId);
     if (!row) {

@@ -70,6 +70,8 @@ func TestV3MigrationCreatesIdentityWithoutChangingLegacyDispatchEvidence(t *test
 	}
 	// Reconstruct the previous schema exactly for the fields the v4 migration owns.
 	_, err = j.db.Exec(`DROP TABLE operation_logs; DROP TABLE log_runs; DROP TABLE journal_identity; DROP TABLE runner_artifacts;
+ DROP TABLE workspace_transfers;
+ ALTER TABLE workspaces DROP COLUMN transfer_birth_epoch;
  ALTER TABLE operations DROP COLUMN dispatch_started;
  ALTER TABLE operations DROP COLUMN docker_start_intent;
  ALTER TABLE volume_leases DROP COLUMN epoch;
@@ -109,5 +111,56 @@ func TestV3MigrationCreatesIdentityWithoutChangingLegacyDispatchEvidence(t *test
 	}
 	if found != 2 {
 		t.Fatal("migration lacks dispatch proof fields")
+	}
+}
+
+func TestVersionSixMigrationRollsBackPartialDDLAndPreservesLegacyBirth(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "upgrade.sqlite")
+	j, err := openJournal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := j.identity(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = j.db.Exec("DROP TABLE workspace_transfers; ALTER TABLE workspaces DROP COLUMN transfer_birth_epoch; CREATE TABLE workspace_transfers(dummy INTEGER); PRAGMA user_version=5;")
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.db.Close()
+	if j, err = openJournal(file); err == nil {
+		j.db.Close()
+		t.Fatal("conflicting transfer table was accepted")
+	}
+	raw, err := sql.Open("sqlite", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	var schema, columns int
+	if err = raw.QueryRow("PRAGMA user_version").Scan(&schema); err != nil {
+		t.Fatal(err)
+	}
+	if err = raw.QueryRow("SELECT count(*) FROM pragma_table_info('workspaces') WHERE name='transfer_birth_epoch'").Scan(&columns); err != nil {
+		t.Fatal(err)
+	}
+	if schema != 5 || columns != 0 {
+		t.Fatalf("partial DDL leaked version=%d columns=%d", schema, columns)
+	}
+	if _, err = raw.Exec("DROP TABLE workspace_transfers"); err != nil {
+		t.Fatal(err)
+	}
+	j, err = openJournal(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer j.db.Close()
+	after, err := j.identity(context.Background())
+	if err != nil || after != identity {
+		t.Fatal("journal lineage changed after migration")
+	}
+	if err = j.db.QueryRow("PRAGMA user_version").Scan(&schema); err != nil || schema != 6 {
+		t.Fatalf("migration did not finish: %d %v", schema, err)
 	}
 }

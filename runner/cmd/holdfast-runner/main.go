@@ -44,6 +44,10 @@ func main() {
 }
 func run(args []string) error {
 	flags := flag.NewFlagSet("holdfast-runner", flag.ContinueOnError)
+	operatorClose := flags.Bool("operator-close", false, "close a locally proven fault incident without starting the RPC server")
+	operation := flags.String("operation", "", "operation named by the private consumed marker")
+	reason := flags.String("reason", "", "operator resolution reason")
+	marker := flags.String("fault-marker", "", "absolute consumed marker")
 	allowFaults := flags.Bool("allow-fault-injection", false, "explicitly allow a private one-shot operator fault plan")
 	faultFile := flags.String("fault-file", "", "absolute operator-only one-shot fault plan")
 	configPath := flags.String("config", "", "path to operator-owned runner JSON configuration")
@@ -67,6 +71,13 @@ func run(args []string) error {
 	var extra any
 	if err = decoder.Decode(&extra); err != io.EOF {
 		return errors.New("configuration must contain exactly one JSON object")
+	}
+	if *operatorClose {
+		if *allowFaults || *faultFile != "" || *operation == "" || *reason == "" || *marker == "" || c.AllowTestBackend || len(c.VolumeSlots) == 0 {
+			return errors.New("offline close requires a real pool and a scoped consumed marker")
+		}
+	} else if *operation != "" || *reason != "" || *marker != "" {
+		return errors.New("operation, reason and marker require offline close")
 	}
 	if *allowFaults != (*faultFile != "") {
 		return errors.New("fault injection requires both -allow-fault-injection and -fault-file")
@@ -111,7 +122,7 @@ func run(args []string) error {
 		operatorFault = faults.hit
 		c.Server.OperatorFault = faults.hit
 		docker.Fault = func(point string, s sandbox.JobSpec) error {
-			return faults.hit(point, runner.OperationRequest{WorkspaceRequest: runner.WorkspaceRequest{TenantID: s.TenantID, RunID: s.RunID, WorkspaceID: s.WorkspaceID, Epoch: s.Epoch}, OperationID: s.OperationID})
+			return faults.hitContainer(point, runner.OperationRequest{WorkspaceRequest: runner.WorkspaceRequest{TenantID: s.TenantID, RunID: s.RunID, WorkspaceID: s.WorkspaceID, Epoch: s.Epoch}, OperationID: s.OperationID}, s.CreatedContainerID)
 		}
 	}
 	if c.AllowTestBackend {
@@ -128,29 +139,32 @@ func run(args []string) error {
 		// process admission. The default Docker adapter refuses unbounded volumes.
 		slog.Info("process admission requires a verified fixed ext4 volume pool")
 	}
-	metrics, err := telemetry.Setup(context.Background(), "holdfast-runner", os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
-	if err != nil {
-		return err
+	var metrics *telemetry.Telemetry
+	if !*operatorClose {
+		metrics, err = telemetry.Setup(context.Background(), "holdfast-runner", os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
+		if err != nil {
+			return err
+		}
+		defer func() {
+			ctx, end := context.WithTimeout(context.Background(), 5*time.Second)
+			defer end()
+			_ = metrics.Shutdown(ctx)
+		}()
+		address := os.Getenv("FORGE_METRICS_LISTEN")
+		if address == "" {
+			address = "127.0.0.1:8099"
+		}
+		stopMetrics, err := metrics.ServeMetrics(address)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			ctx, end := context.WithTimeout(context.Background(), 3*time.Second)
+			defer end()
+			_ = stopMetrics(ctx)
+		}()
+		c.Server.Telemetry = metrics
 	}
-	defer func() {
-		ctx, end := context.WithTimeout(context.Background(), 5*time.Second)
-		defer end()
-		_ = metrics.Shutdown(ctx)
-	}()
-	address := os.Getenv("FORGE_METRICS_LISTEN")
-	if address == "" {
-		address = "127.0.0.1:8099"
-	}
-	stopMetrics, err := metrics.ServeMetrics(address)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		ctx, end := context.WithTimeout(context.Background(), 3*time.Second)
-		defer end()
-		_ = stopMetrics(ctx)
-	}()
-	c.Server.Telemetry = metrics
 	logPolicy, err := c.Logs.Normalize()
 	if err != nil {
 		return err
@@ -160,6 +174,9 @@ func run(args []string) error {
 		return err
 	}
 	defer engine.Close()
+	if *operatorClose {
+		return closeIncident(engine, c.RootDir, *marker, *operation, *reason)
+	}
 	server, err := runnerclient.Serve(c.Server, engine)
 	if err != nil {
 		return err

@@ -36,7 +36,7 @@ func openJournal(filename string) (*journal, error) {
 	if err = db.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
 		return fail(err)
 	}
-	if version < 0 || version > 5 {
+	if version < 0 || version > 6 {
 		return fail(fmt.Errorf("%w: unsupported runner journal schema %d", domain.ErrInvalid, version))
 	}
 	_, err = db.Exec(`CREATE TABLE IF NOT EXISTS workspaces (
@@ -106,6 +106,21 @@ func openJournal(filename string) (*journal, error) {
 			return fail(err)
 		}
 	}
+	if version < 6 {
+		if _, err = db.Exec(`BEGIN IMMEDIATE;
+		  ALTER TABLE workspaces ADD COLUMN transfer_birth_epoch INTEGER CHECK(transfer_birth_epoch > 0);
+		  CREATE TABLE workspace_transfers (
+             workspace TEXT NOT NULL REFERENCES workspaces(id),
+             epoch INTEGER NOT NULL,
+             prior_epoch INTEGER NOT NULL CHECK(prior_epoch > 0 AND prior_epoch <= epoch),
+             prior_op TEXT NOT NULL,
+             request_id TEXT NOT NULL DEFAULT '',
+             receipt BLOB,
+             PRIMARY KEY(workspace,epoch));
+		  PRAGMA user_version=6; COMMIT;`); err != nil {
+			return fail(err)
+		}
+	}
 	var mode string
 	var sync int
 	if err = db.QueryRow("PRAGMA journal_mode").Scan(&mode); err != nil {
@@ -161,7 +176,7 @@ func (j *journal) workspace(ctx context.Context, id domain.ID) (Workspace, error
 	return scanWorkspace(j.db.QueryRowContext(ctx, "SELECT "+workspaceColumns+" FROM workspaces WHERE id=?", id))
 }
 func (j *journal) createWorkspace(ctx context.Context, w Workspace) (Workspace, error) {
-	_, err := j.db.ExecContext(ctx, `INSERT INTO workspaces(id,tenant_id,run_id,source_id,profile_id,epoch,revision,baseline_hash)VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, w.ID, w.TenantID, w.RunID, w.SourceID, w.ProfileID, w.Epoch, w.Revision, w.BaselineHash)
+	_, err := j.db.ExecContext(ctx, `INSERT INTO workspaces(id,tenant_id,run_id,source_id,profile_id,epoch,revision,baseline_hash,transfer_birth_epoch)VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`, w.ID, w.TenantID, w.RunID, w.SourceID, w.ProfileID, w.Epoch, w.Revision, w.BaselineHash, w.Epoch)
 	if err != nil {
 		return Workspace{}, err
 	}

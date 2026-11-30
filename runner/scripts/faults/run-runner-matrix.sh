@@ -10,50 +10,58 @@ REPO=$(CDPATH= cd -- "$SCRIPT_DIR/../../.." && pwd)
 DEPLOY="/home/postedism/Desktop/holdfast-data/runner-deploy"
 LOCK="${DEPLOY}/pool.lock"
 STATE_DIR="/run/user/1000/holdfast-faults-kit"
-SUMMARY="${REPO}/docs/evidence/runner-import/crash-matrix.json"
-LOG="${REPO}/docs/evidence/runner-import/crash-matrix.txt"
+OUTPUT_DIR="${REPO}/docs/evidence/runner-import"
 
 if [[ "${1:-}" == "--help" ]]; then
-  echo "usage: run-runner-matrix.sh"
+  echo "usage: run-runner-matrix.sh [--output-dir DIR]"
   echo "Runs TestRealRunnerCrashMatrix inside rootlesskit while holding ${LOCK}."
   exit 0
 fi
+if [[ $# -eq 2 && "$1" == "--output-dir" ]]; then
+  OUTPUT_DIR=$(realpath -m -- "$2")
+  shift 2
+fi
+SUMMARY="$OUTPUT_DIR/crash-matrix.json"
+LOG="$OUTPUT_DIR/crash-matrix.txt"
 if [[ $# -ne 0 ]]; then
-  echo "usage: run-runner-matrix.sh" >&2
+  echo "usage: run-runner-matrix.sh [--output-dir DIR]" >&2
   exit 2
 fi
 
 if [[ -z "${HOLDFAST_MATRIX_INNER:-}" ]]; then
+  if [[ -z "${HOLDFAST_POOL_FD:-}" ]]; then
+    exec "$REPO/runner/scripts/with-pool-lock.sh" "$0" --output-dir "$OUTPUT_DIR"
+  fi
+  # Verify the actual delegated open description before changing the deployment.
+  /usr/bin/python3 -IB "$REPO/runner/scripts/pool_lock.py" --lock "$LOCK" -- /usr/bin/true
   "$REPO/runner/scripts/rootless-docker.sh" start
-  exec 9>"$LOCK"
-  flock -n 9 || { echo "pool.lock is busy: ${LOCK}" >&2; exit 1; }
-  "$REPO/runner/scripts/runner.sh" stop
-  /usr/bin/python3 -B "$REPO/runner/scripts/deploy-config.py"
-  mkdir -p "${DEPLOY}/bin" "${REPO}/docs/evidence/runner-import"
+  mkdir -p "${DEPLOY}/bin" "$OUTPUT_DIR" "${DEPLOY}/var/fault-evidence"
+  EVIDENCE=$(mktemp -d "${DEPLOY}/var/fault-evidence/suite-XXXXXXXX")
+  NORMAL="$EVIDENCE/normal-runner"
+  cp -- "${DEPLOY}/bin/holdfast-runner" "$NORMAL"
+  NORMAL_SHA=$(sha256sum "$NORMAL" | cut -d' ' -f1)
+  "$REPO/runner/scripts/runner.sh" start --restore-binary "$NORMAL" --sha256 "$NORMAL_SHA"
+  trap '"$REPO/runner/scripts/runner.sh" start --restore-binary "$NORMAL" --sha256 "$NORMAL_SHA"' EXIT
   (
     cd "$REPO/runner"
-    GOTOOLCHAIN=local go build -o "${DEPLOY}/bin/holdfast-runner" ./cmd/holdfast-runner
+    GOTOOLCHAIN=local go build -o "$EVIDENCE/fault-runner" ./cmd/holdfast-runner
     GOTOOLCHAIN=local go test -c -o "${DEPLOY}/bin/runner-faults.test" ./internal/runnerclient
   )
-  STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-  EVIDENCE="${DEPLOY}/var/fault-evidence/${STAMP}"
-  mkdir -p "${DEPLOY}/var/fault-evidence"
-  mkdir -m 0700 "$EVIDENCE"
-  chmod 0700 "$EVIDENCE"
   export FORGE_RUNNER_FAULT_CONFIG="${FORGE_RUNNER_FAULT_CONFIG:-${DEPLOY}/var/local/runner.json}"
-  export FORGE_RUNNER_FAULT_BINARY="${FORGE_RUNNER_FAULT_BINARY:-${DEPLOY}/bin/holdfast-runner}"
+  export FORGE_RUNNER_FAULT_BINARY="${FORGE_RUNNER_FAULT_BINARY:-$EVIDENCE/fault-runner}"
   export FORGE_RUNNER_FAULT_TEST_BINARY="${FORGE_RUNNER_FAULT_TEST_BINARY:-${DEPLOY}/bin/runner-faults.test}"
   export FORGE_RUNNER_FAULT_EVIDENCE="${FORGE_RUNNER_FAULT_EVIDENCE:-$EVIDENCE}"
   export HOLDFAST_MATRIX_SUMMARY="$SUMMARY"
   export HOLDFAST_MATRIX_LOG="$LOG"
   "$REPO/runner/scripts/runner.sh" stop
-  rm -rf "$STATE_DIR"
-  exec env -u HOLDFAST_PROC_TAG -u OTEL_EXPORTER_OTLP_TRACES_ENDPOINT \
+  STATE_DIR=$(mktemp -d "/run/user/1000/holdfast-faults-kit-XXXXXXXX")
+  env -u HOLDFAST_POOL_FD -u OTEL_EXPORTER_OTLP_TRACES_ENDPOINT \
     HOLDFAST_MATRIX_INNER=1 \
     XDG_RUNTIME_DIR=/run/user/1000 \
     FORGE_METRICS_LISTEN=127.0.0.1:18299 \
     /usr/bin/rootlesskit --net=host --propagation=rslave --state-dir="$STATE_DIR" \
     "$0"
+  exit $?
 fi
 
 : "${FORGE_RUNNER_FAULT_CONFIG:?absolute existing real runner JSON required}"

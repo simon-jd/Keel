@@ -1,0 +1,39 @@
+[
+  {
+    "claims": {
+      "transfer_id": "aa076155-95f4-47e4-9e46-c321844a8b61",
+      "journal_id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "source_id": "source<&>",
+      "profile_id": "profile",
+      "baseline": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "purpose": "legacy_successor",
+      "tenant_id": "tenant",
+      "run_id": "run",
+      "workspace_id": "ws",
+      "epoch": 3,
+      "permissions": [
+        "adopt_legacy_successor"
+      ],
+      "issued_at": "2026-01-02T15:35:15.001Z",
+      "expires_at": "2026-01-02T15:36:15.001Z"
+    },
+    "token": "eyJ0cmFuc2Zlcl9pZCI6ImFhMDc2MTU1LTk1ZjQtNDdlNC05ZTQ2LWMzMjE4NDRhOGI2MSIsImpvdXJuYWxfaWQiOiIxMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExIiwic291cmNlX2lkIjoic291cmNlXHUwMDNjXHUwMDI2XHUwMDNlIiwicHJvZmlsZV9pZCI6InByb2ZpbGUiLCJiYXNlbGluZSI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIiLCJwdXJwb3NlIjoibGVnYWN5X3N1Y2Nlc3NvciIsInRlbmFudF9pZCI6InRlbmFudCIsInJ1bl9pZCI6InJ1biIsIndvcmtzcGFjZV9pZCI6IndzIiwiZXBvY2giOjMsInBlcm1pc3Npb25zIjpbImFkb3B0X2xlZ2FjeV9zdWNjZXNzb3IiXSwiaXNzdWVkX2F0IjoiMjAyNi0wMS0wMlQxNTozNToxNS4wMDFaIiwiZXhwaXJlc19hdCI6IjIwMjYtMDEtMDJUMTU6MzY6MTUuMDAxWiJ9.nXh27QZ79ex3sP641xllte4lmfJPRc0Ehp1Xs9hwxGs"
+  },
+  {
+    "claims": {
+      "operation_id": "op_one",
+      "journal_id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "purpose": "evidence",
+      "tenant_id": "tenant",
+      "run_id": "run",
+      "workspace_id": "ws",
+      "epoch": 3,
+      "permissions": [
+        "observe_operation"
+      ],
+      "issued_at": "2026-01-02T15:35:15.001Z",
+      "expires_at": "2026-01-02T15:36:15.001Z"
+    },
+    "token": "eyJvcGVyYXRpb25faWQiOiJvcF9vbmUiLCJqb3VybmFsX2lkIjoiMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSIsInB1cnBvc2UiOiJldmlkZW5jZSIsInRlbmFudF9pZCI6InRlbmFudCIsInJ1bl9pZCI6InJ1biIsIndvcmtzcGFjZV9pZCI6IndzIiwiZXBvY2giOjMsInBlcm1pc3Npb25zIjpbIm9ic2VydmVfb3BlcmF0aW9uIl0sImlzc3VlZF9hdCI6IjIwMjYtMDEtMDJUMTU6MzU6MTUuMDAxWiIsImV4cGlyZXNfYXQiOiIyMDI2LTAxLTAyVDE1OjM2OjE1LjAwMVoifQ.4y2NflWjMijS07OkR2V6uEbGL23HcHL7VKwl7IKN0to"
+  }
+]

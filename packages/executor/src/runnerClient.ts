@@ -84,6 +84,8 @@ export interface RunnerWorkspace {
 }
 
 export interface RunnerOperation {
+  request?: {tenantId:string;runId:string;workspaceId:string;epoch:number;expectedRevision:number;toolKind:string;
+    argsSha256:string;canonicalArgsJson:Uint8Array;policyVersion:string;deadlineMs:number};
   operationId: string;
   status: OpStatus;
   jobId: string;
@@ -371,7 +373,15 @@ function mapWorkspace(v: unknown): RunnerWorkspace {
 function mapOperation(v: unknown): RunnerOperation {
   const rec = asRecord(v, 'operation');
   const request = asRecord(rec['request'] ?? {}, 'operation.request');
+  const binding = asRecord(request.binding ?? {}, 'operation.request.binding');
+  const deadline = asRecord(request.deadline ?? {}, 'operation.request.deadline');
+  const original = {tenantId:idValue(binding.tenantId),runId:idValue(binding.runId),workspaceId:idValue(binding.workspaceId),
+    epoch:asInt(binding.epoch),expectedRevision:asInt(request.expectedRevision),toolKind:Object.keys(TOOL_TO_PROTO)
+      .find(kind=>TOOL_TO_PROTO[kind as ToolKind]===request.toolKind) ?? '',argsSha256:str(request.argsSha256),
+    canonicalArgsJson:asBytes(request.canonicalArgsJson),policyVersion:str(request.policyVersion),
+    deadlineMs:asInt(deadline.seconds)*1000+asInt(deadline.nanos)/1e6};
   return {
+    ...(original.tenantId ? {request:original} : {}),
     operationId: idValue(request['operationId']),
     status: STATUS_NAME[String(rec['status'] ?? '')] ?? 'UNKNOWN',
     jobId: str(rec['jobId']),

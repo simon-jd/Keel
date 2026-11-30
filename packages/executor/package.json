@@ -9,16 +9,23 @@
     "./grant": "./src/grant.ts",
     "./runnerClient": "./src/runnerClient.ts",
     "./runnerExecutor": "./src/runnerExecutor.ts",
-    "./leases": "./src/leases.ts"
+    "./leases": "./src/leases.ts",
+    "./reconcile": "./src/reconcile.ts",
+    "./explain": "./src/explain.ts",
+    "./failpoints": "./src/failpoints.ts"
   },
   "dependencies": {
     "@grpc/grpc-js": "1.14.6",
-    "@grpc/proto-loader": "0.8.1"
+    "@grpc/proto-loader": "0.8.1",
+    "pg": "8.23.1",
+    "runtime": "workspace:*"
   },
   "devDependencies": {
     "@testcontainers/postgresql": "10.28.0",
     "@types/pg": "8.23.1",
-    "pg": "8.23.1"
+    "models": "workspace:*",
+    "tsx": "4.20.6",
+    "zod": "4.1.12"
   },
   "scripts": {
     "test": "vitest run",

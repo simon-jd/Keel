@@ -32,8 +32,10 @@ type Profile struct {
 }
 
 type JobSpec struct {
-	Capture   LogCapture
-	OnCreated func(context.Context, string) error
+	// CreatedContainerID is populated locally from docker create before any start fault.
+	CreatedContainerID string
+	Capture            LogCapture
+	OnCreated          func(context.Context, string) error
 	// DetachOnCancel distinguishes runner shutdown from business cancellation.
 	DetachOnCancel func() bool
 	// BeforeStart durably records Docker start intent before the CLI can send it.
@@ -53,6 +55,7 @@ type JobSpec struct {
 }
 
 type Job struct {
+	OperationID   domain.ID   `json:"-"` // Immutable Docker label, kept out of existing wire receipts.
 	ContainerID   string      `json:"container_id,omitempty"`
 	ContainerName string      `json:"container_name,omitempty"`
 	StrictLogs    bool        `json:"strict_logs,omitempty"`
@@ -67,8 +70,17 @@ type Job struct {
 	Interrupted   bool        `json:"interrupted,omitempty"`
 	// NeverStarted requires durable proof that no Start was dispatched, followed
 	// by removal of the still-unstarted container under exclusive writer ownership.
-	NeverStarted bool `json:"never_started,omitempty"`
+	NeverStarted    bool   `json:"never_started,omitempty"`
+	ContainerAbsent bool   `json:"container_absent,omitempty"`
+	OperatorMarker  string `json:"operator_marker,omitempty"`
+	OperatorClosed  bool   `json:"operator_closed,omitempty"`
+	OperatorReason  string `json:"operator_reason,omitempty"`
 }
+
+// StartIntentBackend promises that every process start, including retries, calls
+// JobSpec.BeforeStart successfully before it can reach the execution backend.
+// Older or third-party backends without that guarantee cannot certify absence.
+type StartIntentBackend interface{ EnforcesStartIntent() bool }
 
 type Backend interface {
 	Check(context.Context) error

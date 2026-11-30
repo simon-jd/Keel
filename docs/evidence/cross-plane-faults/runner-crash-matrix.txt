@@ -1,0 +1,25 @@
+=== RUN   TestRealRunnerCrashMatrix
+=== RUN   TestRealRunnerCrashMatrix/after_volume_lease
+=== RUN   TestRealRunnerCrashMatrix/after_import_file
+=== RUN   TestRealRunnerCrashMatrix/after_import_before_workspace
+=== RUN   TestRealRunnerCrashMatrix/after_prepared
+=== RUN   TestRealRunnerCrashMatrix/after_docker_create
+=== RUN   TestRealRunnerCrashMatrix/after_docker_start
+=== RUN   TestRealRunnerCrashMatrix/after_job_start
+=== RUN   TestRealRunnerCrashMatrix/after_job_exit
+=== RUN   TestRealRunnerCrashMatrix/after_receipt_before_commit
+=== RUN   TestRealRunnerCrashMatrix/after_start_acceptance
+=== RUN   TestRealRunnerCrashMatrix/takeover
+--- PASS: TestRealRunnerCrashMatrix (32.66s)
+    --- PASS: TestRealRunnerCrashMatrix/after_volume_lease (2.24s)
+    --- PASS: TestRealRunnerCrashMatrix/after_import_file (2.21s)
+    --- PASS: TestRealRunnerCrashMatrix/after_import_before_workspace (2.21s)
+    --- PASS: TestRealRunnerCrashMatrix/after_prepared (2.39s)
+    --- PASS: TestRealRunnerCrashMatrix/after_docker_create (2.70s)
+    --- PASS: TestRealRunnerCrashMatrix/after_docker_start (3.13s)
+    --- PASS: TestRealRunnerCrashMatrix/after_job_start (2.97s)
+    --- PASS: TestRealRunnerCrashMatrix/after_job_exit (2.94s)
+    --- PASS: TestRealRunnerCrashMatrix/after_receipt_before_commit (3.09s)
+    --- PASS: TestRealRunnerCrashMatrix/after_start_acceptance (3.33s)
+    --- PASS: TestRealRunnerCrashMatrix/takeover (5.46s)
+PASS

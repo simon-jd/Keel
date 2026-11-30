@@ -1,0 +1,62 @@
+{
+  "outcome": "manual",
+  "reason": "reconciliation_required",
+  "timeline": [
+    {
+      "at": "2026-11-30T00:31:16.127Z",
+      "detail": {
+        "actionKey": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+        "epoch": 1,
+        "operationId": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf"
+      },
+      "event": "attempt_reserved",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:31:18.248Z",
+      "detail": {
+        "actionKey": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+        "operationId": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+        "reason": "reconciliation_required",
+        "runnerError": "reconciliation_required",
+        "status": "UNKNOWN"
+      },
+      "event": "reconciliation",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:31:18.248Z",
+      "detail": {
+        "actionKey": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+        "errorCode": "ACTION_UNKNOWN",
+        "generation": "0f061c0e-94bb-4718-880c-a7e4518bb052",
+        "operationId": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+        "reason": "reconciliation_required",
+        "runnerError": "reconciliation_required",
+        "status": "UNKNOWN"
+      },
+      "event": "waiting_approval",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:31:18.249Z",
+      "detail": {
+        "actionKey": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+        "operationId": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+        "outcome": "manual",
+        "status": "UNKNOWN"
+      },
+      "event": "action",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:31:19.439Z",
+      "detail": {
+        "operationId": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+        "status": "UNKNOWN"
+      },
+      "event": "inspect",
+      "plane": "runner"
+    }
+  ]
+}

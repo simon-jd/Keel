@@ -1,0 +1,2731 @@
+{
+  "argv": [
+    "--out",
+    "docs/evidence/cross-plane-faults"
+  ],
+  "campaign": "36df908b-76cf-4258-a377-048781d38b42",
+  "clock": "CLOCK_MONOTONIC",
+  "end": "2026-11-30T00:34:06.608441Z",
+  "free_slots": {
+    "after": 3,
+    "before": 3,
+    "occupied_after": {
+      "slot-001": "fault-e1ab50cc49c7"
+    },
+    "occupied_before": {
+      "slot-001": "fault-e1ab50cc49c7"
+    }
+  },
+  "git_sha": "b990e5aaeddd6509de6e6c4c98c798eb7aef6110",
+  "launcher_sha256": "3b9a5d0741349befdd5c898d5dc3fb290268ec0f4bb9e73e5ce046644c9bece4",
+  "machine": "postedism-ubuntu-system-selfuse",
+  "normal_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+  "outsideDenomination": [
+    {
+      "campaign": "5261f978-5fd3-4292-93c2-ae9ce040f0fb",
+      "case": "lost-request",
+      "completed": 0,
+      "planned": 1,
+      "start": "2026-11-29T21:11:05.621917Z",
+      "state": "closed_failed"
+    },
+    {
+      "campaign": "8fe236e3-ce43-44cb-a378-5b1c88c5fcda",
+      "case": "lost-request",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:11:47.407795Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "988de100-e75c-4a66-99c0-f2a032192662",
+      "case": "lost-reply",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:12:57.467898Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "32288582-c8c6-4595-8b7c-43e2dc6cbfa2",
+      "case": "lost-request",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:13:10.967574Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "5678757b-1c39-4ab3-8f58-656d78999557",
+      "case": "after-prepared",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:13:24.256694Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "52d73fe5-775d-4710-8894-422622661df4",
+      "case": "after-start-intent",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:13:38.374213Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "458a2b69-bc66-4e3f-a2b3-4d4e893b2c5a",
+      "case": "explain-unknown",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:13:49.186321Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "96b35b1a-3bbe-49a3-9761-9f788b965e14",
+      "case": "full",
+      "completed": 30,
+      "planned": 30,
+      "start": "2026-11-29T21:16:03.847386Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "0a16fd5b-c17e-4738-98cd-dc28b905b877",
+      "case": "after-start-intent",
+      "completed": 0,
+      "planned": 1,
+      "start": "2026-11-29T21:24:32.081529Z",
+      "state": "closed_failed"
+    },
+    {
+      "campaign": "0e57e19f-2509-4e3f-b267-6c38c6ec500f",
+      "case": "lost-reply",
+      "completed": 0,
+      "planned": 1,
+      "start": "2026-11-29T21:27:50.640775Z",
+      "state": "closed_failed"
+    },
+    {
+      "campaign": "b28c6311-1b97-45e5-8bd3-c254ec5bf079",
+      "case": "lost-request",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:27:53.319539Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "04b5708a-3fc0-4729-9b5f-074d05c46398",
+      "case": "after-prepared",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:28:06.770490Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "b78bdaec-2d5d-41c6-9ce1-d89a1fdc97c4",
+      "case": "after-start-intent",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:28:21.494023Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "34c11770-905a-4766-a76f-d56deb5105af",
+      "case": "explain-unknown",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:28:34.549954Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "fe4b0654-f45e-41fe-8b11-b57be407ddd1",
+      "case": "lost-reply",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:29:34.216171Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "6bfaf194-c7a7-4460-b90f-c42c5c56b9c1",
+      "case": "lost-request",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:29:47.121955Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "f9a2def5-dfd0-4309-9872-b805a34ff0fb",
+      "case": "after-prepared",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:30:01.591794Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "7cfa4807-8202-4098-851d-64baf4c21df2",
+      "case": "after-start-intent",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:30:15.804305Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "0faaeb99-a4ce-4471-9be4-de55d724b6a6",
+      "case": "explain-unknown",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T21:30:27.609729Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "adbe28a9-4ef1-4896-97a4-83696faa9b51",
+      "case": "full",
+      "completed": 30,
+      "planned": 30,
+      "start": "2026-11-29T21:38:05.176770Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "d4d89e60-fdf1-4115-b7d3-13b994519e7f",
+      "case": "full",
+      "completed": 30,
+      "planned": 30,
+      "start": "2026-11-29T22:25:52.135704Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "64e98a29-fed5-4c88-9d0a-023454415874",
+      "case": "full",
+      "completed": 30,
+      "planned": 30,
+      "start": "2026-11-29T22:32:45.243476Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "a1a277fb-b872-488f-b6d2-3a79354899e5",
+      "case": "lost-reply",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T22:48:19.241872Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "d1d42a1c-6c69-476e-b7f4-0d7953540009",
+      "case": "lost-request",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T22:48:32.901839Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "1b39d0a1-7a52-4dd1-8211-626b57ea3abc",
+      "case": "after-prepared",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T22:48:46.645242Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "772d7e49-1851-4c59-8ac3-c42dc0d4ea9d",
+      "case": "after-start-intent",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T22:49:01.258343Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "9bace979-891f-42eb-a3d8-22bad3b344f8",
+      "case": "explain-unknown",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T22:49:13.494512Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "eab3a575-6d8b-4f28-9594-54a8133ffb43",
+      "case": "full",
+      "completed": 30,
+      "planned": 30,
+      "start": "2026-11-29T23:19:41.145677Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "98a31712-75d7-4735-9f23-6351c1cece42",
+      "case": "lost-reply",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T23:35:13.195629Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "0ff104ba-5bcf-4423-89f8-f2959f812078",
+      "case": "lost-request",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T23:35:27.443554Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "d083fff4-a81c-4f20-984e-98591b05f677",
+      "case": "after-prepared",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T23:35:40.276608Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "4516f93c-3a2f-4601-93bf-8ff65bdb7f23",
+      "case": "after-start-intent",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T23:35:54.501884Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "63fc13af-b867-45ca-8e4e-a9d0abbe916b",
+      "case": "explain-unknown",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-29T23:36:05.450824Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "7c528425-2e12-408d-af90-f4cdc991913d",
+      "case": "full",
+      "completed": 30,
+      "planned": 30,
+      "start": "2026-11-29T23:56:54.241882Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "5b20aab0-7fe7-42b5-8971-2d9e8d57b40e",
+      "case": "lost-reply",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-30T00:12:35.676853Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "99d33c42-2f76-4050-9503-c667b399ed5a",
+      "case": "lost-request",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-30T00:12:49.600915Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "ec1cd7ce-d6fa-4e31-b312-5399309ff6ca",
+      "case": "after-prepared",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-30T00:13:04.192346Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "bf5997ed-c446-4f1b-bdb8-bb81e654754b",
+      "case": "after-start-intent",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-30T00:13:19.307467Z",
+      "state": "closed_passed"
+    },
+    {
+      "campaign": "e13d82c9-f0d6-454b-9a15-116f91053912",
+      "case": "explain-unknown",
+      "completed": 1,
+      "planned": 1,
+      "start": "2026-11-30T00:13:32.379878Z",
+      "state": "closed_passed"
+    }
+  ],
+  "raw": "/home/postedism/Desktop/holdfast-data/eval/cross-plane-faults/36df908b-76cf-4258-a377-048781d38b42",
+  "schedule": [
+    {
+      "operation_id": "ce4652d0cea742cdb176b157bce4a039bb4ade4f7622d83ad60ceea7eb795612",
+      "point": 1,
+      "trial": 1
+    },
+    {
+      "operation_id": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+      "point": 1,
+      "trial": 2
+    },
+    {
+      "operation_id": "2df56562daaeaebb9e808124de53eebe70dbd16e0f28c6db10f67a50bb978a22",
+      "point": 1,
+      "trial": 3
+    },
+    {
+      "operation_id": "48effb514e1d0c637eeaf0ac85209c13adacfc0785066561cfd5d7deaa216732",
+      "point": 1,
+      "trial": 4
+    },
+    {
+      "operation_id": "b74f0b8026e24c480701106a81da8015493486fd968f96250951ad0f28f3d646",
+      "point": 1,
+      "trial": 5
+    },
+    {
+      "operation_id": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e",
+      "point": 2,
+      "trial": 1
+    },
+    {
+      "operation_id": "69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429",
+      "point": 2,
+      "trial": 2
+    },
+    {
+      "operation_id": "67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d",
+      "point": 2,
+      "trial": 3
+    },
+    {
+      "operation_id": "4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3",
+      "point": 2,
+      "trial": 4
+    },
+    {
+      "operation_id": "81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949",
+      "point": 2,
+      "trial": 5
+    },
+    {
+      "operation_id": "a0e3661e7056bef3b13608d86a697f8468f428092a860e4545e98e438013af71",
+      "point": 3,
+      "trial": 1
+    },
+    {
+      "operation_id": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+      "point": 3,
+      "trial": 2
+    },
+    {
+      "operation_id": "148f8be00f402020b3472a2f69d9b0dc47454174083fb92a5e2e02efdd73512a",
+      "point": 3,
+      "trial": 3
+    },
+    {
+      "operation_id": "8a262aa3f74d3d0a9a2bceb268c101917a84859135ce390f5023a26c546a538a",
+      "point": 3,
+      "trial": 4
+    },
+    {
+      "operation_id": "8e9c8211bfaa4d00747c381c1819b38866dc32f279183b0fa856b9bd0d54a2d5",
+      "point": 3,
+      "trial": 5
+    },
+    {
+      "operation_id": "22e2780d1bde41a0213b1337f1c46a3d98f2e3f1ea76efb9bbf55cc7c93d368b",
+      "point": 4,
+      "trial": 1
+    },
+    {
+      "operation_id": "b83228b873456860080749717100eb3599c4da73de453bb50f88e6f2ff09747d",
+      "point": 4,
+      "trial": 2
+    },
+    {
+      "operation_id": "7ca002fd1a87f1b6338dafe08014a59ad97bcd297ad1020f08caf0764b89c72e",
+      "point": 4,
+      "trial": 3
+    },
+    {
+      "operation_id": "049b4e9625b546c607051857b4a754b4fd07dfc728c23e2270cf02a2f2429d88",
+      "point": 4,
+      "trial": 4
+    },
+    {
+      "operation_id": "4a33ec80dfece82c0d8d2ecdef761d76c9563d19b3209c55d702adee1110b0a1",
+      "point": 4,
+      "trial": 5
+    },
+    {
+      "operation_id": "ea15a5f26b6014921bdf77b0116c4edb5b458bf1d6e545ac69315535277a94c2",
+      "point": 5,
+      "trial": 1
+    },
+    {
+      "operation_id": "8c7b2393a8bfbe68e72c41d5684178ac814876c2e28fab877de44841ce9eebe7",
+      "point": 5,
+      "trial": 2
+    },
+    {
+      "operation_id": "fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67",
+      "point": 5,
+      "trial": 3
+    },
+    {
+      "operation_id": "2812d3c8933939c6cea09af575262e9cc47e98e9a6442d84655f7fa51145bfff",
+      "point": 5,
+      "trial": 4
+    },
+    {
+      "operation_id": "843e7b98d09e3eb4eb566fd0bd1c0640d857ecb1c51d01c62193f3965bfc66cf",
+      "point": 5,
+      "trial": 5
+    },
+    {
+      "operation_id": "8f405f9864da3416b953d85904ab010fb685901a7270ee3e6c3aead80d2d603e",
+      "point": 6,
+      "trial": 1
+    },
+    {
+      "operation_id": "ca4615105741787e18a6c7b51b06d5b6d0a187f795d02178fba23eef0ef53566",
+      "point": 6,
+      "trial": 2
+    },
+    {
+      "operation_id": "fa467369fa0107b7fd6d11ec4c1947b23405cc335b385d72cb532d01e51df609",
+      "point": 6,
+      "trial": 3
+    },
+    {
+      "operation_id": "1760307c7caab8dfe8aabc0c5e62a3b5a71fc24153e4d17a8dbab4c008d67fff",
+      "point": 6,
+      "trial": 4
+    },
+    {
+      "operation_id": "7b1788d040a2f7c1f5c7f5951ee725ff3834413e7ab2fa947ac92da086920795",
+      "point": 6,
+      "trial": 5
+    }
+  ],
+  "schema": 1,
+  "serving_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+  "start": "2026-11-30T00:29:16.302689Z",
+  "totals": {
+    "automatic": 25,
+    "automatic_ratio": 0.8333333333333334,
+    "denominator": 30,
+    "duplicate_side_effects": 0,
+    "manual_by_reason": {
+      "reconciliation_required": 5
+    },
+    "recovery_p50_ms": 1875.004957,
+    "recovery_p95_ms": 6017.856684
+  },
+  "trials": [
+    {
+      "attempts": [
+        "ce4652d0cea742cdb176b157bce4a039bb4ade4f7622d83ad60ceea7eb795612"
+      ],
+      "before": {
+        "dispatched": false,
+        "local": null,
+        "runner": null,
+        "start_intent": false
+      },
+      "checkpoint": {
+        "result": {
+          "budget": {
+            "modelCalls": 2,
+            "toolCalls": 1
+          },
+          "cost": {
+            "knownUsd": 0,
+            "status": "unknown",
+            "totalUsd": null
+          },
+          "output": "Recorded.",
+          "status": "DONE"
+        },
+        "status": "DONE"
+      },
+      "death": {
+        "at": "2026-11-30T00:29:20.583094Z",
+        "exit": -9,
+        "monotonic_ns": 1876032655922575,
+        "operation_id": "ce4652d0cea742cdb176b157bce4a039bb4ade4f7622d83ad60ceea7eb795612",
+        "pid": 2884172,
+        "point": 1,
+        "stage": "after_paid_reservation",
+        "trial": 1
+      },
+      "effect_lines": [
+        "ce4652d0cea742cdb176b157bce4a039bb4ade4f7622d83ad60ceea7eb795612"
+      ],
+      "events": [
+        {
+          "reason": null,
+          "type": "session_start"
+        },
+        {
+          "reason": null,
+          "type": "hook"
+        },
+        {
+          "actionKey": "ce4652d0cea742cdb176b157bce4a039bb4ade4f7622d83ad60ceea7eb795612",
+          "reason": null,
+          "type": "waiting_approval"
+        },
+        {
+          "reason": null,
+          "type": "resume_accepted"
+        },
+        {
+          "reason": null,
+          "type": "hook"
+        },
+        {
+          "actionKey": "ce4652d0cea742cdb176b157bce4a039bb4ade4f7622d83ad60ceea7eb795612",
+          "reason": null,
+          "type": "executor_reservation"
+        },
+        {
+          "reason": null,
+          "type": "hook"
+        },
+        {
+          "reason": null,
+          "type": "session_end"
+        }
+      ],
+      "explain": "explain/ce4652d0cea742cdb176b157bce4a039bb4ade4f7622d83ad60ceea7eb795612.json",
+      "kernel": {
+        "explain_before_exit": 3,
+        "model_received_result": true,
+        "paid_key": "ce4652d0cea742cdb176b157bce4a039bb4ade4f7622d83ad60ceea7eb795612",
+        "paid_units_after": 1,
+        "paid_units_before": 1,
+        "post_crash_approvals": 0,
+        "pre_crash_starts": 0,
+        "profile": "C1",
+        "reserved_attempts": 0,
+        "status": "DONE"
+      },
+      "operation_id": "ce4652d0cea742cdb176b157bce4a039bb4ade4f7622d83ad60ceea7eb795612",
+      "operator_resolution": null,
+      "outcome": "resent",
+      "point": 1,
+      "reason": null,
+      "recovery_ms": 5720.581685,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876038376504260,
+      "starts": [
+        {
+          "argsSha256": "a2004e0920885b0fd17d8ccddb280145683a78e16a34e012f5f88fd84a43e694",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"ce4652d0cea742cdb176b157bce4a039bb4ade4f7622d83ad60ceea7eb795612\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998682261,
+          "expectedRevision": 1,
+          "operationId": "ce4652d0cea742cdb176b157bce4a039bb4ade4f7622d83ad60ceea7eb795612"
+        }
+      ],
+      "trial": 1
+    },
+    {
+      "attempts": [
+        "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538"
+      ],
+      "before": {
+        "dispatched": false,
+        "local": null,
+        "runner": null,
+        "start_intent": false
+      },
+      "checkpoint": {
+        "result": {
+          "budget": {
+            "modelCalls": 2,
+            "toolCalls": 1
+          },
+          "cost": {
+            "knownUsd": 0,
+            "status": "unknown",
+            "totalUsd": null
+          },
+          "output": "Recorded.",
+          "status": "DONE"
+        },
+        "status": "DONE"
+      },
+      "death": {
+        "at": "2026-11-30T00:29:30.762041Z",
+        "exit": -9,
+        "monotonic_ns": 1876042834893576,
+        "operation_id": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+        "pid": 2885202,
+        "point": 1,
+        "stage": "after_paid_reservation",
+        "trial": 2
+      },
+      "effect_lines": [
+        "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538"
+      ],
+      "events": [
+        {
+          "actionKey": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+          "reason": null,
+          "type": "waiting_approval"
+        },
+        {
+          "reason": null,
+          "type": "resume_accepted"
+        },
+        {
+          "actionKey": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+          "reason": null,
+          "type": "executor_reservation"
+        }
+      ],
+      "explain": "explain/32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538.json",
+      "kernel": {
+        "explain_before_exit": 3,
+        "model_received_result": true,
+        "paid_key": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+        "paid_units_after": 1,
+        "paid_units_before": 1,
+        "post_crash_approvals": 0,
+        "pre_crash_starts": 0,
+        "profile": "C0",
+        "reserved_attempts": 0,
+        "status": "DONE"
+      },
+      "operation_id": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+      "operator_resolution": null,
+      "outcome": "resent",
+      "point": 1,
+      "reason": null,
+      "recovery_ms": 5508.459547,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876048343353123,
+      "starts": [
+        {
+          "argsSha256": "2c6b2878ed3406086447b51ec6346e71de1bfb1d7a8d0b7ed4bee3b77a4a9cc0",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998692426,
+          "expectedRevision": 1,
+          "operationId": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538"
+        }
+      ],
+      "trial": 2
+    },
+    {
+      "attempts": [
+        "2df56562daaeaebb9e808124de53eebe70dbd16e0f28c6db10f67a50bb978a22"
+      ],
+      "before": {
+        "dispatched": false,
+        "local": "PENDING",
+        "runner": null,
+        "start_intent": false
+      },
+      "checkpoint": {
+        "result": {
+          "budget": {
+            "modelCalls": 2,
+            "toolCalls": 1
+          },
+          "cost": {
+            "knownUsd": 0,
+            "status": "unknown",
+            "totalUsd": null
+          },
+          "output": "Recorded.",
+          "status": "DONE"
+        },
+        "status": "DONE"
+      },
+      "death": {
+        "at": "2026-11-30T00:29:40.866282Z",
+        "exit": -9,
+        "monotonic_ns": 1876052938928308,
+        "operation_id": "2df56562daaeaebb9e808124de53eebe70dbd16e0f28c6db10f67a50bb978a22",
+        "pid": 2886333,
+        "point": 1,
+        "stage": "after_pending_commit",
+        "trial": 3
+      },
+      "effect_lines": [
+        "2df56562daaeaebb9e808124de53eebe70dbd16e0f28c6db10f67a50bb978a22"
+      ],
+      "events": [
+        {
+          "reason": null,
+          "type": "session_start"
+        },
+        {
+          "reason": null,
+          "type": "hook"
+        },
+        {
+          "actionKey": "2df56562daaeaebb9e808124de53eebe70dbd16e0f28c6db10f67a50bb978a22",
+          "reason": null,
+          "type": "waiting_approval"
+        },
+        {
+          "reason": null,
+          "type": "resume_accepted"
+        },
+        {
+          "reason": null,
+          "type": "hook"
+        },
+        {
+          "actionKey": "2df56562daaeaebb9e808124de53eebe70dbd16e0f28c6db10f67a50bb978a22",
+          "reason": null,
+          "type": "executor_reservation"
+        },
+        {
+          "reason": null,
+          "type": "hook"
+        },
+        {
+          "reason": null,
+          "type": "session_end"
+        }
+      ],
+      "explain": "explain/2df56562daaeaebb9e808124de53eebe70dbd16e0f28c6db10f67a50bb978a22.json",
+      "kernel": {
+        "explain_before_exit": 3,
+        "model_received_result": true,
+        "paid_key": "2df56562daaeaebb9e808124de53eebe70dbd16e0f28c6db10f67a50bb978a22",
+        "paid_units_after": 1,
+        "paid_units_before": 1,
+        "post_crash_approvals": 0,
+        "pre_crash_starts": 0,
+        "profile": "C1",
+        "reserved_attempts": 1,
+        "status": "DONE"
+      },
+      "operation_id": "2df56562daaeaebb9e808124de53eebe70dbd16e0f28c6db10f67a50bb978a22",
+      "operator_resolution": null,
+      "outcome": "resent",
+      "point": 1,
+      "reason": null,
+      "recovery_ms": 5449.204141,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876058388132449,
+      "starts": [
+        {
+          "argsSha256": "4e27f53fccc3d0254136b9752d0ec54bc1006896ec8e99d2d6c93fb9679563ff",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"2df56562daaeaebb9e808124de53eebe70dbd16e0f28c6db10f67a50bb978a22\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998700826,
+          "expectedRevision": 1,
+          "operationId": "2df56562daaeaebb9e808124de53eebe70dbd16e0f28c6db10f67a50bb978a22"
+        }
+      ],
+      "trial": 3
+    },
+    {
+      "attempts": [
+        "48effb514e1d0c637eeaf0ac85209c13adacfc0785066561cfd5d7deaa216732"
+      ],
+      "before": {
+        "dispatched": false,
+        "local": "PENDING",
+        "runner": null,
+        "start_intent": false
+      },
+      "checkpoint": {
+        "result": {
+          "budget": {
+            "modelCalls": 2,
+            "toolCalls": 1
+          },
+          "cost": {
+            "knownUsd": 0,
+            "status": "unknown",
+            "totalUsd": null
+          },
+          "output": "Recorded.",
+          "status": "DONE"
+        },
+        "status": "DONE"
+      },
+      "death": {
+        "at": "2026-11-30T00:29:50.753497Z",
+        "exit": -9,
+        "monotonic_ns": 1876062826313669,
+        "operation_id": "48effb514e1d0c637eeaf0ac85209c13adacfc0785066561cfd5d7deaa216732",
+        "pid": 2887810,
+        "point": 1,
+        "stage": "after_pending_commit",
+        "trial": 4
+      },
+      "effect_lines": [
+        "48effb514e1d0c637eeaf0ac85209c13adacfc0785066561cfd5d7deaa216732"
+      ],
+      "events": [
+        {
+          "actionKey": "48effb514e1d0c637eeaf0ac85209c13adacfc0785066561cfd5d7deaa216732",
+          "reason": null,
+          "type": "waiting_approval"
+        },
+        {
+          "reason": null,
+          "type": "resume_accepted"
+        },
+        {
+          "actionKey": "48effb514e1d0c637eeaf0ac85209c13adacfc0785066561cfd5d7deaa216732",
+          "reason": null,
+          "type": "executor_reservation"
+        }
+      ],
+      "explain": "explain/48effb514e1d0c637eeaf0ac85209c13adacfc0785066561cfd5d7deaa216732.json",
+      "kernel": {
+        "explain_before_exit": 3,
+        "model_received_result": true,
+        "paid_key": "48effb514e1d0c637eeaf0ac85209c13adacfc0785066561cfd5d7deaa216732",
+        "paid_units_after": 1,
+        "paid_units_before": 1,
+        "post_crash_approvals": 0,
+        "pre_crash_starts": 0,
+        "profile": "C0",
+        "reserved_attempts": 1,
+        "status": "DONE"
+      },
+      "operation_id": "48effb514e1d0c637eeaf0ac85209c13adacfc0785066561cfd5d7deaa216732",
+      "operator_resolution": null,
+      "outcome": "resent",
+      "point": 1,
+      "reason": null,
+      "recovery_ms": 5620.744824,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876068447058493,
+      "starts": [
+        {
+          "argsSha256": "84ecb0fb4f7a8c268c89428bb8df81973022be972e5be6ec4447a97352b6f950",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"48effb514e1d0c637eeaf0ac85209c13adacfc0785066561cfd5d7deaa216732\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998710695,
+          "expectedRevision": 1,
+          "operationId": "48effb514e1d0c637eeaf0ac85209c13adacfc0785066561cfd5d7deaa216732"
+        }
+      ],
+      "trial": 4
+    },
+    {
+      "attempts": [
+        "b74f0b8026e24c480701106a81da8015493486fd968f96250951ad0f28f3d646"
+      ],
+      "before": {
+        "dispatched": false,
+        "local": null,
+        "runner": null,
+        "start_intent": false
+      },
+      "checkpoint": {
+        "result": {
+          "budget": {
+            "modelCalls": 2,
+            "toolCalls": 1
+          },
+          "cost": {
+            "knownUsd": 0,
+            "status": "unknown",
+            "totalUsd": null
+          },
+          "output": "Recorded.",
+          "status": "DONE"
+        },
+        "status": "DONE"
+      },
+      "death": {
+        "at": "2026-11-30T00:30:01.282938Z",
+        "exit": -9,
+        "monotonic_ns": 1876073355740346,
+        "operation_id": "b74f0b8026e24c480701106a81da8015493486fd968f96250951ad0f28f3d646",
+        "pid": 2888838,
+        "point": 1,
+        "stage": "after_paid_reservation",
+        "trial": 5
+      },
+      "effect_lines": [
+        "b74f0b8026e24c480701106a81da8015493486fd968f96250951ad0f28f3d646"
+      ],
+      "events": [
+        {
+          "reason": null,
+          "type": "session_start"
+        },
+        {
+          "reason": null,
+          "type": "hook"
+        },
+        {
+          "actionKey": "b74f0b8026e24c480701106a81da8015493486fd968f96250951ad0f28f3d646",
+          "reason": null,
+          "type": "waiting_approval"
+        },
+        {
+          "reason": null,
+          "type": "resume_accepted"
+        },
+        {
+          "reason": null,
+          "type": "hook"
+        },
+        {
+          "actionKey": "b74f0b8026e24c480701106a81da8015493486fd968f96250951ad0f28f3d646",
+          "reason": null,
+          "type": "executor_reservation"
+        },
+        {
+          "reason": null,
+          "type": "hook"
+        },
+        {
+          "reason": null,
+          "type": "session_end"
+        }
+      ],
+      "explain": "explain/b74f0b8026e24c480701106a81da8015493486fd968f96250951ad0f28f3d646.json",
+      "kernel": {
+        "explain_before_exit": 3,
+        "model_received_result": true,
+        "paid_key": "b74f0b8026e24c480701106a81da8015493486fd968f96250951ad0f28f3d646",
+        "paid_units_after": 1,
+        "paid_units_before": 1,
+        "post_crash_approvals": 0,
+        "pre_crash_starts": 0,
+        "profile": "C1",
+        "reserved_attempts": 0,
+        "status": "DONE"
+      },
+      "operation_id": "b74f0b8026e24c480701106a81da8015493486fd968f96250951ad0f28f3d646",
+      "operator_resolution": null,
+      "outcome": "resent",
+      "point": 1,
+      "reason": null,
+      "recovery_ms": 5531.127761,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876078886868107,
+      "starts": [
+        {
+          "argsSha256": "f847a0745c03a6b77a80dbf503a62049e20457168355284b496010c03bf3925e",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"b74f0b8026e24c480701106a81da8015493486fd968f96250951ad0f28f3d646\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998722957,
+          "expectedRevision": 1,
+          "operationId": "b74f0b8026e24c480701106a81da8015493486fd968f96250951ad0f28f3d646"
+        }
+      ],
+      "trial": 5
+    },
+    {
+      "attempts": [
+        "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e",
+        "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e-a2"
+      ],
+      "before": {
+        "dispatched": false,
+        "local": "UNKNOWN",
+        "runner": "PREPARED",
+        "start_intent": false
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:30:12.076552942Z",
+        "exit": 86,
+        "monotonic_ns": 1876084160417131,
+        "operation_id": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e",
+        "pid": 2889842,
+        "point": 2,
+        "stage": "after_prepared",
+        "trial": 1,
+        "wrapper_pid": 2889816
+      },
+      "effect_lines": [
+        "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e-a2"
+      ],
+      "events": [],
+      "explain": "explain/6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e.json",
+      "first_terminal": {
+        "afterRevision": 1,
+        "afterSha256": "66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659",
+        "beforeSha256": "66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659",
+        "error": {
+          "code": "runner",
+          "message": "sandbox_job_not_found"
+        },
+        "operationId": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e",
+        "receiptRef": "{\"byteSize\":2113,\"kind\":\"operation_receipt\",\"objectKey\":\"hf-b12/b12-83f6bd15-d9c0-5a26-8450-fbe7945e87a4/92710dfa2e4de0f23951c355a9b19cb4734c6ba90bf27f3709e0a5d7b7683ea1\",\"runId\":\"b12-83f6bd15-d9c0-5a26-8450-fbe7945e87a4\",\"sha256\":\"92710dfa2e4de0f23951c355a9b19cb4734c6ba90bf27f3709e0a5d7b7683ea1\",\"tenantId\":\"hf-b12\"}",
+        "result": {
+          "exit_code": 0,
+          "id": "",
+          "log": {
+            "artifact": {
+              "kind": "operation_log",
+              "object_key": "hf-b12/b12-83f6bd15-d9c0-5a26-8450-fbe7945e87a4/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "run_id": "b12-83f6bd15-d9c0-5a26-8450-fbe7945e87a4",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "size": 0,
+              "tenant_id": "hf-b12"
+            },
+            "binding_hash": "ee88e57430f7fe4cb967dda0df0c06887cea180b9ccf275c443f7e08329449c2",
+            "complete": true,
+            "dropped_bytes": 0,
+            "dropped_known": true,
+            "operation_id": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e",
+            "policy": {
+              "entry_bytes": 16384,
+              "max_operations": 32,
+              "operation_bytes": 524288,
+              "preview_bytes": 65536,
+              "run_bytes": 16777216
+            },
+            "reason": "never_started",
+            "records": 0,
+            "retained_bytes": 0,
+            "retained_payload": 0,
+            "schema_version": 1,
+            "stderr_seen": 0,
+            "stdout_seen": 0,
+            "termination_observed": false,
+            "termination_requested": false,
+            "truncated": false
+          },
+          "never_started": true,
+          "running": false,
+          "started": false,
+          "strict_logs": true,
+          "truncated": false
+        },
+        "status": "CANCELLED"
+      },
+      "operation_id": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e",
+      "operator_resolution": null,
+      "outcome": "resent",
+      "point": 2,
+      "reason": null,
+      "recovery_ms": 6017.856684,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876090178273815,
+      "starts": [
+        {
+          "argsSha256": "e880284822436fdb8fcde4b974d9b36c61964a705df7ef99c18dacd10e324e84",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998731983,
+          "expectedRevision": 1,
+          "operationId": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e"
+        },
+        {
+          "argsSha256": "a0b0293517525f91c1bc42f9c531cc3acac4b7a599d1e21f1a7040d682184042",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e-a2\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998734019,
+          "expectedRevision": 1,
+          "operationId": "6416962e00fc331eef0c3e67366d7ead2d1641bc365237b96eb2a4d48ebba30e-a2"
+        }
+      ],
+      "trial": 1
+    },
+    {
+      "attempts": [
+        "69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429",
+        "69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429-a2"
+      ],
+      "before": {
+        "dispatched": false,
+        "local": "UNKNOWN",
+        "runner": "PREPARED",
+        "start_intent": false
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:30:23.067871814Z",
+        "exit": 86,
+        "monotonic_ns": 1876095152248317,
+        "operation_id": "69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429",
+        "pid": 2891220,
+        "point": 2,
+        "stage": "after_prepared",
+        "trial": 2,
+        "wrapper_pid": 2891193
+      },
+      "effect_lines": [
+        "69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429-a2"
+      ],
+      "events": [],
+      "explain": "explain/69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429.json",
+      "first_terminal": {
+        "afterRevision": 1,
+        "afterSha256": "66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659",
+        "beforeSha256": "66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659",
+        "error": {
+          "code": "runner",
+          "message": "sandbox_job_not_found"
+        },
+        "operationId": "69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429",
+        "receiptRef": "{\"byteSize\":2113,\"kind\":\"operation_receipt\",\"objectKey\":\"hf-b12/b12-18d6d742-67e7-55c2-9b61-ffef1f68d96e/e9cf12570473a82fcd719fa467eccde6ce6f4273b29ef626746b076f2263854e\",\"runId\":\"b12-18d6d742-67e7-55c2-9b61-ffef1f68d96e\",\"sha256\":\"e9cf12570473a82fcd719fa467eccde6ce6f4273b29ef626746b076f2263854e\",\"tenantId\":\"hf-b12\"}",
+        "result": {
+          "exit_code": 0,
+          "id": "",
+          "log": {
+            "artifact": {
+              "kind": "operation_log",
+              "object_key": "hf-b12/b12-18d6d742-67e7-55c2-9b61-ffef1f68d96e/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "run_id": "b12-18d6d742-67e7-55c2-9b61-ffef1f68d96e",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "size": 0,
+              "tenant_id": "hf-b12"
+            },
+            "binding_hash": "fb3e279714c28023a1a0f76357d1725946c4ec58058ad60429673dd1d3644a71",
+            "complete": true,
+            "dropped_bytes": 0,
+            "dropped_known": true,
+            "operation_id": "69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429",
+            "policy": {
+              "entry_bytes": 16384,
+              "max_operations": 32,
+              "operation_bytes": 524288,
+              "preview_bytes": 65536,
+              "run_bytes": 16777216
+            },
+            "reason": "never_started",
+            "records": 0,
+            "retained_bytes": 0,
+            "retained_payload": 0,
+            "schema_version": 1,
+            "stderr_seen": 0,
+            "stdout_seen": 0,
+            "termination_observed": false,
+            "termination_requested": false,
+            "truncated": false
+          },
+          "never_started": true,
+          "running": false,
+          "started": false,
+          "strict_logs": true,
+          "truncated": false
+        },
+        "status": "CANCELLED"
+      },
+      "operation_id": "69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429",
+      "operator_resolution": null,
+      "outcome": "resent",
+      "point": 2,
+      "reason": null,
+      "recovery_ms": 5983.99925,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876101136247567,
+      "starts": [
+        {
+          "argsSha256": "f0b3ee8775ef02ead54e963b6511263ec7c535ee024eede9f3171a5b96885164",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998742971,
+          "expectedRevision": 1,
+          "operationId": "69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429"
+        },
+        {
+          "argsSha256": "e201039a94670289277c8aa4d700cf6b60f50b6350a79a7fc75e03d269c814c3",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429-a2\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998744840,
+          "expectedRevision": 1,
+          "operationId": "69e4e46cbc021cd80f6d3a6cb6f1bc1ad48a1a703d599c7483c1410c0c0f9429-a2"
+        }
+      ],
+      "trial": 2
+    },
+    {
+      "attempts": [
+        "67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d",
+        "67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d-a2"
+      ],
+      "before": {
+        "dispatched": false,
+        "local": "UNKNOWN",
+        "runner": "PREPARED",
+        "start_intent": false
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:30:34.04633925Z",
+        "exit": 86,
+        "monotonic_ns": 1876106132810405,
+        "operation_id": "67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d",
+        "pid": 2892563,
+        "point": 2,
+        "stage": "after_prepared",
+        "trial": 3,
+        "wrapper_pid": 2892536
+      },
+      "effect_lines": [
+        "67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d-a2"
+      ],
+      "events": [],
+      "explain": "explain/67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d.json",
+      "first_terminal": {
+        "afterRevision": 1,
+        "afterSha256": "66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659",
+        "beforeSha256": "66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659",
+        "error": {
+          "code": "runner",
+          "message": "sandbox_job_not_found"
+        },
+        "operationId": "67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d",
+        "receiptRef": "{\"byteSize\":2113,\"kind\":\"operation_receipt\",\"objectKey\":\"hf-b12/b12-10fc8291-fd29-5496-9dc1-5ad74cb330b9/582a0fa7056d5a4b49626cf0aa7e677489fd0aab9b1d482bd4720a440b62db07\",\"runId\":\"b12-10fc8291-fd29-5496-9dc1-5ad74cb330b9\",\"sha256\":\"582a0fa7056d5a4b49626cf0aa7e677489fd0aab9b1d482bd4720a440b62db07\",\"tenantId\":\"hf-b12\"}",
+        "result": {
+          "exit_code": 0,
+          "id": "",
+          "log": {
+            "artifact": {
+              "kind": "operation_log",
+              "object_key": "hf-b12/b12-10fc8291-fd29-5496-9dc1-5ad74cb330b9/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "run_id": "b12-10fc8291-fd29-5496-9dc1-5ad74cb330b9",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "size": 0,
+              "tenant_id": "hf-b12"
+            },
+            "binding_hash": "dac7ee3ff0c02c977cfa4a7db88474afacfa68274b8d1614508282452cbf9f15",
+            "complete": true,
+            "dropped_bytes": 0,
+            "dropped_known": true,
+            "operation_id": "67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d",
+            "policy": {
+              "entry_bytes": 16384,
+              "max_operations": 32,
+              "operation_bytes": 524288,
+              "preview_bytes": 65536,
+              "run_bytes": 16777216
+            },
+            "reason": "never_started",
+            "records": 0,
+            "retained_bytes": 0,
+            "retained_payload": 0,
+            "schema_version": 1,
+            "stderr_seen": 0,
+            "stdout_seen": 0,
+            "termination_observed": false,
+            "termination_requested": false,
+            "truncated": false
+          },
+          "never_started": true,
+          "running": false,
+          "started": false,
+          "strict_logs": true,
+          "truncated": false
+        },
+        "status": "CANCELLED"
+      },
+      "operation_id": "67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d",
+      "operator_resolution": null,
+      "outcome": "resent",
+      "point": 2,
+      "reason": null,
+      "recovery_ms": 5746.685298,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876111879495703,
+      "starts": [
+        {
+          "argsSha256": "534e49805df2e5b988676c56c27d1d7275ac7bb0c478582b817886bb5ed5852b",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998753929,
+          "expectedRevision": 1,
+          "operationId": "67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d"
+        },
+        {
+          "argsSha256": "2800e8d1b44581816f71dc7854fd5103ec89463762f46d602a9e8750c115dd90",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d-a2\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998755979,
+          "expectedRevision": 1,
+          "operationId": "67470b222a8d0f81e30cb2a9594bf657873fa526b06a655ce9f7766883a4b96d-a2"
+        }
+      ],
+      "trial": 3
+    },
+    {
+      "attempts": [
+        "4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3",
+        "4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3-a2"
+      ],
+      "before": {
+        "dispatched": false,
+        "local": "UNKNOWN",
+        "runner": "PREPARED",
+        "start_intent": false
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:30:44.75102806Z",
+        "exit": 86,
+        "monotonic_ns": 1876116834917208,
+        "operation_id": "4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3",
+        "pid": 2894022,
+        "point": 2,
+        "stage": "after_prepared",
+        "trial": 4,
+        "wrapper_pid": 2893996
+      },
+      "effect_lines": [
+        "4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3-a2"
+      ],
+      "events": [],
+      "explain": "explain/4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3.json",
+      "first_terminal": {
+        "afterRevision": 1,
+        "afterSha256": "66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659",
+        "beforeSha256": "66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659",
+        "error": {
+          "code": "runner",
+          "message": "sandbox_job_not_found"
+        },
+        "operationId": "4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3",
+        "receiptRef": "{\"byteSize\":2113,\"kind\":\"operation_receipt\",\"objectKey\":\"hf-b12/b12-cee99a7e-366b-5377-aa35-6c1cbcb6c97e/5c1722d8a94626461e8c28719f550835d615c03182bb3d538a83380d81bf9aa4\",\"runId\":\"b12-cee99a7e-366b-5377-aa35-6c1cbcb6c97e\",\"sha256\":\"5c1722d8a94626461e8c28719f550835d615c03182bb3d538a83380d81bf9aa4\",\"tenantId\":\"hf-b12\"}",
+        "result": {
+          "exit_code": 0,
+          "id": "",
+          "log": {
+            "artifact": {
+              "kind": "operation_log",
+              "object_key": "hf-b12/b12-cee99a7e-366b-5377-aa35-6c1cbcb6c97e/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "run_id": "b12-cee99a7e-366b-5377-aa35-6c1cbcb6c97e",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "size": 0,
+              "tenant_id": "hf-b12"
+            },
+            "binding_hash": "b116a641e1ee2c1c0b1aa0ae7be3cb18ff0c3c9b5d40416ffd2db8146e97c672",
+            "complete": true,
+            "dropped_bytes": 0,
+            "dropped_known": true,
+            "operation_id": "4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3",
+            "policy": {
+              "entry_bytes": 16384,
+              "max_operations": 32,
+              "operation_bytes": 524288,
+              "preview_bytes": 65536,
+              "run_bytes": 16777216
+            },
+            "reason": "never_started",
+            "records": 0,
+            "retained_bytes": 0,
+            "retained_payload": 0,
+            "schema_version": 1,
+            "stderr_seen": 0,
+            "stdout_seen": 0,
+            "termination_observed": false,
+            "termination_requested": false,
+            "truncated": false
+          },
+          "never_started": true,
+          "running": false,
+          "started": false,
+          "strict_logs": true,
+          "truncated": false
+        },
+        "status": "CANCELLED"
+      },
+      "operation_id": "4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3",
+      "operator_resolution": null,
+      "outcome": "resent",
+      "point": 2,
+      "reason": null,
+      "recovery_ms": 6206.576531,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876123041493739,
+      "starts": [
+        {
+          "argsSha256": "d7eba0874fca26fb51de53e14f6e5feb8e0c43122f5bde84dd55cd07f21f73a5",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998764668,
+          "expectedRevision": 1,
+          "operationId": "4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3"
+        },
+        {
+          "argsSha256": "94e2f80422275c72dc45ed01d5643650dc72559cabac9abb2788d0051dd15792",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3-a2\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998766688,
+          "expectedRevision": 1,
+          "operationId": "4a49582dcb7558bd2af777b0323010e2dfb170b2189ffd10be60e5a9396db1b3-a2"
+        }
+      ],
+      "trial": 4
+    },
+    {
+      "attempts": [
+        "81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949",
+        "81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949-a2"
+      ],
+      "before": {
+        "dispatched": false,
+        "local": "UNKNOWN",
+        "runner": "PREPARED",
+        "start_intent": false
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:30:57.244013429Z",
+        "exit": 86,
+        "monotonic_ns": 1876129327129195,
+        "operation_id": "81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949",
+        "pid": 2895524,
+        "point": 2,
+        "stage": "after_prepared",
+        "trial": 5,
+        "wrapper_pid": 2895498
+      },
+      "effect_lines": [
+        "81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949-a2"
+      ],
+      "events": [],
+      "explain": "explain/81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949.json",
+      "first_terminal": {
+        "afterRevision": 1,
+        "afterSha256": "66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659",
+        "beforeSha256": "66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659",
+        "error": {
+          "code": "runner",
+          "message": "sandbox_job_not_found"
+        },
+        "operationId": "81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949",
+        "receiptRef": "{\"byteSize\":2113,\"kind\":\"operation_receipt\",\"objectKey\":\"hf-b12/b12-9463e3c9-c8a5-5c0f-ba38-ac674899870c/3d580f60b87ef53e2bf8fbeaddd66b7e3a8c3d7dd98cd4c87c6049e876b792cb\",\"runId\":\"b12-9463e3c9-c8a5-5c0f-ba38-ac674899870c\",\"sha256\":\"3d580f60b87ef53e2bf8fbeaddd66b7e3a8c3d7dd98cd4c87c6049e876b792cb\",\"tenantId\":\"hf-b12\"}",
+        "result": {
+          "exit_code": 0,
+          "id": "",
+          "log": {
+            "artifact": {
+              "kind": "operation_log",
+              "object_key": "hf-b12/b12-9463e3c9-c8a5-5c0f-ba38-ac674899870c/e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "run_id": "b12-9463e3c9-c8a5-5c0f-ba38-ac674899870c",
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "size": 0,
+              "tenant_id": "hf-b12"
+            },
+            "binding_hash": "0ce1cddd78dd159f4f50215435142cdfec0c30fe69c8ba260815fb118a004e84",
+            "complete": true,
+            "dropped_bytes": 0,
+            "dropped_known": true,
+            "operation_id": "81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949",
+            "policy": {
+              "entry_bytes": 16384,
+              "max_operations": 32,
+              "operation_bytes": 524288,
+              "preview_bytes": 65536,
+              "run_bytes": 16777216
+            },
+            "reason": "never_started",
+            "records": 0,
+            "retained_bytes": 0,
+            "retained_payload": 0,
+            "schema_version": 1,
+            "stderr_seen": 0,
+            "stdout_seen": 0,
+            "termination_observed": false,
+            "termination_requested": false,
+            "truncated": false
+          },
+          "never_started": true,
+          "running": false,
+          "started": false,
+          "strict_logs": true,
+          "truncated": false
+        },
+        "status": "CANCELLED"
+      },
+      "operation_id": "81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949",
+      "operator_resolution": null,
+      "outcome": "resent",
+      "point": 2,
+      "reason": null,
+      "recovery_ms": 5976.259202,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876135303388397,
+      "starts": [
+        {
+          "argsSha256": "2ecd577ef97ceba47294b6a5bb7d901824773b74dde21de0fa98fa957da9b26f",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998777151,
+          "expectedRevision": 1,
+          "operationId": "81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949"
+        },
+        {
+          "argsSha256": "cf297f8a12a4835f49fe9dbb10488a1eff788e718babbe8c0f8cfb3a6aa91e65",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949-a2\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998779116,
+          "expectedRevision": 1,
+          "operationId": "81a0e706662c39a761a5ca4b2a2986a2318099ee27829465a7de1a9937130949-a2"
+        }
+      ],
+      "trial": 5
+    },
+    {
+      "attempts": [
+        "a0e3661e7056bef3b13608d86a697f8468f428092a860e4545e98e438013af71"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "runner": "RUNNING",
+        "start_intent": true
+      },
+      "checkpoint": {
+        "result": {
+          "budget": {
+            "modelCalls": 0,
+            "toolCalls": 0
+          },
+          "errorCode": "ACTION_UNKNOWN",
+          "status": "NEEDS_APPROVAL"
+        },
+        "status": "NEEDS_APPROVAL"
+      },
+      "death": {
+        "at": "2026-11-30T00:31:08.56059277Z",
+        "exit": 86,
+        "monotonic_ns": 1876140664482143,
+        "operation_id": "a0e3661e7056bef3b13608d86a697f8468f428092a860e4545e98e438013af71",
+        "pid": 2896847,
+        "point": 3,
+        "stage": "after_start_intent",
+        "trial": 1,
+        "wrapper_pid": 2896785
+      },
+      "effect_lines": [],
+      "events": [
+        {
+          "actionKey": "a0e3661e7056bef3b13608d86a697f8468f428092a860e4545e98e438013af71",
+          "operationId": "a0e3661e7056bef3b13608d86a697f8468f428092a860e4545e98e438013af71",
+          "reason": "reconciliation_required",
+          "type": "reconciliation"
+        },
+        {
+          "actionKey": "a0e3661e7056bef3b13608d86a697f8468f428092a860e4545e98e438013af71",
+          "operationId": "a0e3661e7056bef3b13608d86a697f8468f428092a860e4545e98e438013af71",
+          "reason": "reconciliation_required",
+          "type": "waiting_approval"
+        }
+      ],
+      "explain": "explain/a0e3661e7056bef3b13608d86a697f8468f428092a860e4545e98e438013af71.json",
+      "operation_id": "a0e3661e7056bef3b13608d86a697f8468f428092a860e4545e98e438013af71",
+      "operator_resolution": "operator_closed",
+      "outcome": "manual",
+      "point": 3,
+      "reason": "reconciliation_required",
+      "recovery_ms": 2020.801447,
+      "repeat_starts": 0,
+      "runner_error": "reconciliation_required",
+      "settled_ns": 1876142685283590,
+      "starts": [
+        {
+          "argsSha256": "43782bc9502ece47e5e9cef352bd071b8afde3ab5135e5c4c1336690f2383f2c",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"a0e3661e7056bef3b13608d86a697f8468f428092a860e4545e98e438013af71\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998788129,
+          "expectedRevision": 1,
+          "operationId": "a0e3661e7056bef3b13608d86a697f8468f428092a860e4545e98e438013af71"
+        }
+      ],
+      "trial": 1
+    },
+    {
+      "attempts": [
+        "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "runner": "RUNNING",
+        "start_intent": true
+      },
+      "checkpoint": {
+        "result": {
+          "budget": {
+            "modelCalls": 0,
+            "toolCalls": 0
+          },
+          "errorCode": "ACTION_UNKNOWN",
+          "status": "NEEDS_APPROVAL"
+        },
+        "status": "NEEDS_APPROVAL"
+      },
+      "death": {
+        "at": "2026-11-30T00:31:16.560406138Z",
+        "exit": 86,
+        "monotonic_ns": 1876148658302467,
+        "operation_id": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+        "pid": 2897968,
+        "point": 3,
+        "stage": "after_start_intent",
+        "trial": 2,
+        "wrapper_pid": 2897942
+      },
+      "effect_lines": [],
+      "events": [
+        {
+          "actionKey": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+          "operationId": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+          "reason": "reconciliation_required",
+          "type": "reconciliation"
+        },
+        {
+          "actionKey": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+          "operationId": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+          "reason": "reconciliation_required",
+          "type": "waiting_approval"
+        }
+      ],
+      "explain": "explain/27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf.json",
+      "operation_id": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf",
+      "operator_resolution": "operator_closed",
+      "outcome": "manual",
+      "point": 3,
+      "reason": "reconciliation_required",
+      "recovery_ms": 1688.190246,
+      "repeat_starts": 0,
+      "runner_error": "reconciliation_required",
+      "settled_ns": 1876150346492713,
+      "starts": [
+        {
+          "argsSha256": "d5c85c66e28edd00fb3eee16483f1e1f21f60d3d8d4a9467f82118c2f120aa08",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998796127,
+          "expectedRevision": 1,
+          "operationId": "27c30c1739ecced284ecb109840591f8b13951f11884d2b445bea658d9338dbf"
+        }
+      ],
+      "trial": 2
+    },
+    {
+      "attempts": [
+        "148f8be00f402020b3472a2f69d9b0dc47454174083fb92a5e2e02efdd73512a"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "runner": "RUNNING",
+        "start_intent": true
+      },
+      "checkpoint": {
+        "result": {
+          "budget": {
+            "modelCalls": 0,
+            "toolCalls": 0
+          },
+          "errorCode": "ACTION_UNKNOWN",
+          "status": "NEEDS_APPROVAL"
+        },
+        "status": "NEEDS_APPROVAL"
+      },
+      "death": {
+        "at": "2026-11-30T00:31:24.018179044Z",
+        "exit": 86,
+        "monotonic_ns": 1876156101506436,
+        "operation_id": "148f8be00f402020b3472a2f69d9b0dc47454174083fb92a5e2e02efdd73512a",
+        "pid": 2899126,
+        "point": 3,
+        "stage": "after_start_intent",
+        "trial": 3,
+        "wrapper_pid": 2899100
+      },
+      "effect_lines": [],
+      "events": [
+        {
+          "actionKey": "148f8be00f402020b3472a2f69d9b0dc47454174083fb92a5e2e02efdd73512a",
+          "operationId": "148f8be00f402020b3472a2f69d9b0dc47454174083fb92a5e2e02efdd73512a",
+          "reason": "reconciliation_required",
+          "type": "reconciliation"
+        },
+        {
+          "actionKey": "148f8be00f402020b3472a2f69d9b0dc47454174083fb92a5e2e02efdd73512a",
+          "operationId": "148f8be00f402020b3472a2f69d9b0dc47454174083fb92a5e2e02efdd73512a",
+          "reason": "reconciliation_required",
+          "type": "waiting_approval"
+        }
+      ],
+      "explain": "explain/148f8be00f402020b3472a2f69d9b0dc47454174083fb92a5e2e02efdd73512a.json",
+      "operation_id": "148f8be00f402020b3472a2f69d9b0dc47454174083fb92a5e2e02efdd73512a",
+      "operator_resolution": "operator_closed",
+      "outcome": "manual",
+      "point": 3,
+      "reason": "reconciliation_required",
+      "recovery_ms": 1747.457247,
+      "repeat_starts": 0,
+      "runner_error": "reconciliation_required",
+      "settled_ns": 1876157848963683,
+      "starts": [
+        {
+          "argsSha256": "0f89fe8bd60d9980db3a56df8efe766c4a154bfcc44a6bde13498c78e341a903",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"148f8be00f402020b3472a2f69d9b0dc47454174083fb92a5e2e02efdd73512a\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998803743,
+          "expectedRevision": 1,
+          "operationId": "148f8be00f402020b3472a2f69d9b0dc47454174083fb92a5e2e02efdd73512a"
+        }
+      ],
+      "trial": 3
+    },
+    {
+      "attempts": [
+        "8a262aa3f74d3d0a9a2bceb268c101917a84859135ce390f5023a26c546a538a"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "runner": "RUNNING",
+        "start_intent": true
+      },
+      "checkpoint": {
+        "result": {
+          "budget": {
+            "modelCalls": 0,
+            "toolCalls": 0
+          },
+          "errorCode": "ACTION_UNKNOWN",
+          "status": "NEEDS_APPROVAL"
+        },
+        "status": "NEEDS_APPROVAL"
+      },
+      "death": {
+        "at": "2026-11-30T00:31:31.592032222Z",
+        "exit": 86,
+        "monotonic_ns": 1876163676896287,
+        "operation_id": "8a262aa3f74d3d0a9a2bceb268c101917a84859135ce390f5023a26c546a538a",
+        "pid": 2900174,
+        "point": 3,
+        "stage": "after_start_intent",
+        "trial": 4,
+        "wrapper_pid": 2900148
+      },
+      "effect_lines": [],
+      "events": [
+        {
+          "actionKey": "8a262aa3f74d3d0a9a2bceb268c101917a84859135ce390f5023a26c546a538a",
+          "operationId": "8a262aa3f74d3d0a9a2bceb268c101917a84859135ce390f5023a26c546a538a",
+          "reason": "reconciliation_required",
+          "type": "reconciliation"
+        },
+        {
+          "actionKey": "8a262aa3f74d3d0a9a2bceb268c101917a84859135ce390f5023a26c546a538a",
+          "operationId": "8a262aa3f74d3d0a9a2bceb268c101917a84859135ce390f5023a26c546a538a",
+          "reason": "reconciliation_required",
+          "type": "waiting_approval"
+        }
+      ],
+      "explain": "explain/8a262aa3f74d3d0a9a2bceb268c101917a84859135ce390f5023a26c546a538a.json",
+      "operation_id": "8a262aa3f74d3d0a9a2bceb268c101917a84859135ce390f5023a26c546a538a",
+      "operator_resolution": "operator_closed",
+      "outcome": "manual",
+      "point": 3,
+      "reason": "reconciliation_required",
+      "recovery_ms": 1726.030799,
+      "repeat_starts": 0,
+      "runner_error": "reconciliation_required",
+      "settled_ns": 1876165402927086,
+      "starts": [
+        {
+          "argsSha256": "5519f28bbac28628cdfdc829301d6d09fcda6360aa336a246537edc32fc2eb42",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"8a262aa3f74d3d0a9a2bceb268c101917a84859135ce390f5023a26c546a538a\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998811319,
+          "expectedRevision": 1,
+          "operationId": "8a262aa3f74d3d0a9a2bceb268c101917a84859135ce390f5023a26c546a538a"
+        }
+      ],
+      "trial": 4
+    },
+    {
+      "attempts": [
+        "8e9c8211bfaa4d00747c381c1819b38866dc32f279183b0fa856b9bd0d54a2d5"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "runner": "RUNNING",
+        "start_intent": true
+      },
+      "checkpoint": {
+        "result": {
+          "budget": {
+            "modelCalls": 0,
+            "toolCalls": 0
+          },
+          "errorCode": "ACTION_UNKNOWN",
+          "status": "NEEDS_APPROVAL"
+        },
+        "status": "NEEDS_APPROVAL"
+      },
+      "death": {
+        "at": "2026-11-30T00:31:39.42232292Z",
+        "exit": 86,
+        "monotonic_ns": 1876171516481181,
+        "operation_id": "8e9c8211bfaa4d00747c381c1819b38866dc32f279183b0fa856b9bd0d54a2d5",
+        "pid": 2901338,
+        "point": 3,
+        "stage": "after_start_intent",
+        "trial": 5,
+        "wrapper_pid": 2901312
+      },
+      "effect_lines": [],
+      "events": [
+        {
+          "actionKey": "8e9c8211bfaa4d00747c381c1819b38866dc32f279183b0fa856b9bd0d54a2d5",
+          "operationId": "8e9c8211bfaa4d00747c381c1819b38866dc32f279183b0fa856b9bd0d54a2d5",
+          "reason": "reconciliation_required",
+          "type": "reconciliation"
+        },
+        {
+          "actionKey": "8e9c8211bfaa4d00747c381c1819b38866dc32f279183b0fa856b9bd0d54a2d5",
+          "operationId": "8e9c8211bfaa4d00747c381c1819b38866dc32f279183b0fa856b9bd0d54a2d5",
+          "reason": "reconciliation_required",
+          "type": "waiting_approval"
+        }
+      ],
+      "explain": "explain/8e9c8211bfaa4d00747c381c1819b38866dc32f279183b0fa856b9bd0d54a2d5.json",
+      "operation_id": "8e9c8211bfaa4d00747c381c1819b38866dc32f279183b0fa856b9bd0d54a2d5",
+      "operator_resolution": "operator_closed",
+      "outcome": "manual",
+      "point": 3,
+      "reason": "reconciliation_required",
+      "recovery_ms": 1758.671153,
+      "repeat_starts": 0,
+      "runner_error": "reconciliation_required",
+      "settled_ns": 1876173275152334,
+      "starts": [
+        {
+          "argsSha256": "268b9f1d09d31162385f0e5f2ee3e11b4925fa8c4f5b8a97f85bb9dbf986be27",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"8e9c8211bfaa4d00747c381c1819b38866dc32f279183b0fa856b9bd0d54a2d5\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998818911,
+          "expectedRevision": 1,
+          "operationId": "8e9c8211bfaa4d00747c381c1819b38866dc32f279183b0fa856b9bd0d54a2d5"
+        }
+      ],
+      "trial": 5
+    },
+    {
+      "attempts": [
+        "22e2780d1bde41a0213b1337f1c46a3d98f2e3f1ea76efb9bbf55cc7c93d368b"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "runner": "RUNNING",
+        "start_intent": true
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:31:47.185186321Z",
+        "exit": 86,
+        "monotonic_ns": 1876179274042839,
+        "operation_id": "22e2780d1bde41a0213b1337f1c46a3d98f2e3f1ea76efb9bbf55cc7c93d368b",
+        "pid": 2902853,
+        "point": 4,
+        "stage": "after_docker_start",
+        "trial": 1,
+        "wrapper_pid": 2902827
+      },
+      "effect_lines": [
+        "22e2780d1bde41a0213b1337f1c46a3d98f2e3f1ea76efb9bbf55cc7c93d368b"
+      ],
+      "events": [],
+      "explain": "explain/22e2780d1bde41a0213b1337f1c46a3d98f2e3f1ea76efb9bbf55cc7c93d368b.json",
+      "operation_id": "22e2780d1bde41a0213b1337f1c46a3d98f2e3f1ea76efb9bbf55cc7c93d368b",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 4,
+      "reason": null,
+      "recovery_ms": 1875.004957,
+      "rendezvous": {
+        "ack_ns": 1876179250224372,
+        "container_id": "ca0c58091d25287854293061beeaea08428b5c371b7d78f8db4f0e1b5d438765",
+        "held_container_id": "ca0c58091d25287854293061beeaea08428b5c371b7d78f8db4f0e1b5d438765",
+        "held_ns": 1876179333096591,
+        "operation_id": "22e2780d1bde41a0213b1337f1c46a3d98f2e3f1ea76efb9bbf55cc7c93d368b",
+        "ready_ns": 1876179237763017,
+        "release_ns": 1876179476185583
+      },
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876181149047796,
+      "starts": [
+        {
+          "argsSha256": "fe2becd28d548805f0b76c1c744adaf1bfbfa0a741b8e4592a1177d31ddc56f2",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"22e2780d1bde41a0213b1337f1c46a3d98f2e3f1ea76efb9bbf55cc7c93d368b\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\nnonce=\\\"027d8b596cdad6168e0e96176e54e88fe9d5cd57cd2acd07abaecac83c51d856\\\"\\nroot=pathlib.Path(\\\"/tmp\\\")\\nready=root/(\\\"ready-\\\"+nonce)\\ntmp=root/(\\\"pending-\\\"+nonce)\\nwith tmp.open(\\\"w\\\") as f:\\n f.write(nonce+\\\" \\\"+op); f.flush(); os.fsync(f.fileno())\\ntmp.replace(ready)\\nrelease=root/(\\\"release-\\\"+nonce)\\nend=time.monotonic()+110\\nwhile time.monotonic()\\u003cend:\\n if release.exists() and release.read_text()==nonce+\\\" \\\"+op: break\\n time.sleep(.05)\\nelse: raise TimeoutError(\\\"held command was not released\\\")\"]}",
+          "deadlineMs": 1795998826570,
+          "expectedRevision": 1,
+          "operationId": "22e2780d1bde41a0213b1337f1c46a3d98f2e3f1ea76efb9bbf55cc7c93d368b"
+        }
+      ],
+      "trial": 1
+    },
+    {
+      "attempts": [
+        "b83228b873456860080749717100eb3599c4da73de453bb50f88e6f2ff09747d"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "runner": "RUNNING",
+        "start_intent": true
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:31:54.568323531Z",
+        "exit": 86,
+        "monotonic_ns": 1876186653967131,
+        "operation_id": "b83228b873456860080749717100eb3599c4da73de453bb50f88e6f2ff09747d",
+        "pid": 2904041,
+        "point": 4,
+        "stage": "after_docker_start",
+        "trial": 2,
+        "wrapper_pid": 2904015
+      },
+      "effect_lines": [
+        "b83228b873456860080749717100eb3599c4da73de453bb50f88e6f2ff09747d"
+      ],
+      "events": [],
+      "explain": "explain/b83228b873456860080749717100eb3599c4da73de453bb50f88e6f2ff09747d.json",
+      "operation_id": "b83228b873456860080749717100eb3599c4da73de453bb50f88e6f2ff09747d",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 4,
+      "reason": null,
+      "recovery_ms": 1895.318893,
+      "rendezvous": {
+        "ack_ns": 1876186630498892,
+        "container_id": "488ad67f783448cca97b34dc528fcbc1323a8bf3d1ac01d80ed44f92af757096",
+        "held_container_id": "488ad67f783448cca97b34dc528fcbc1323a8bf3d1ac01d80ed44f92af757096",
+        "held_ns": 1876186708537509,
+        "operation_id": "b83228b873456860080749717100eb3599c4da73de453bb50f88e6f2ff09747d",
+        "ready_ns": 1876186617767734,
+        "release_ns": 1876186837225685
+      },
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876188549286024,
+      "starts": [
+        {
+          "argsSha256": "ba05d04a5fa34af8bfb83a96505ef98ce631de4c2e4efccda0ca4d21bf726ffb",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"b83228b873456860080749717100eb3599c4da73de453bb50f88e6f2ff09747d\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\nnonce=\\\"3cac02a368a4ba26526d133152c9f1a9c2f9d54f717c88778d5efa88e0e71094\\\"\\nroot=pathlib.Path(\\\"/tmp\\\")\\nready=root/(\\\"ready-\\\"+nonce)\\ntmp=root/(\\\"pending-\\\"+nonce)\\nwith tmp.open(\\\"w\\\") as f:\\n f.write(nonce+\\\" \\\"+op); f.flush(); os.fsync(f.fileno())\\ntmp.replace(ready)\\nrelease=root/(\\\"release-\\\"+nonce)\\nend=time.monotonic()+110\\nwhile time.monotonic()\\u003cend:\\n if release.exists() and release.read_text()==nonce+\\\" \\\"+op: break\\n time.sleep(.05)\\nelse: raise TimeoutError(\\\"held command was not released\\\")\"]}",
+          "deadlineMs": 1795998833949,
+          "expectedRevision": 1,
+          "operationId": "b83228b873456860080749717100eb3599c4da73de453bb50f88e6f2ff09747d"
+        }
+      ],
+      "trial": 2
+    },
+    {
+      "attempts": [
+        "7ca002fd1a87f1b6338dafe08014a59ad97bcd297ad1020f08caf0764b89c72e"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "runner": "RUNNING",
+        "start_intent": true
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:32:02.274001336Z",
+        "exit": 86,
+        "monotonic_ns": 1876194372198711,
+        "operation_id": "7ca002fd1a87f1b6338dafe08014a59ad97bcd297ad1020f08caf0764b89c72e",
+        "pid": 2905381,
+        "point": 4,
+        "stage": "after_docker_start",
+        "trial": 3,
+        "wrapper_pid": 2905355
+      },
+      "effect_lines": [
+        "7ca002fd1a87f1b6338dafe08014a59ad97bcd297ad1020f08caf0764b89c72e"
+      ],
+      "events": [],
+      "explain": "explain/7ca002fd1a87f1b6338dafe08014a59ad97bcd297ad1020f08caf0764b89c72e.json",
+      "operation_id": "7ca002fd1a87f1b6338dafe08014a59ad97bcd297ad1020f08caf0764b89c72e",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 4,
+      "reason": null,
+      "recovery_ms": 2002.820358,
+      "rendezvous": {
+        "ack_ns": 1876194336045601,
+        "container_id": "39a20f5d91d7f6a6a30d7f9c6b652546e9f46f0e1a4999ca4f732cbacd0dd1fd",
+        "held_container_id": "39a20f5d91d7f6a6a30d7f9c6b652546e9f46f0e1a4999ca4f732cbacd0dd1fd",
+        "held_ns": 1876194421682887,
+        "operation_id": "7ca002fd1a87f1b6338dafe08014a59ad97bcd297ad1020f08caf0764b89c72e",
+        "ready_ns": 1876194316281174,
+        "release_ns": 1876194629061968
+      },
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876196375019069,
+      "starts": [
+        {
+          "argsSha256": "5de4f707e5958520f4eb3f54133f679ed693673bc7dea85db6565b444d157415",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"7ca002fd1a87f1b6338dafe08014a59ad97bcd297ad1020f08caf0764b89c72e\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\nnonce=\\\"0a76f4de4933aca5bcd781725efb4f9673207f6179dc35300f5c3a3ab7ec2bd2\\\"\\nroot=pathlib.Path(\\\"/tmp\\\")\\nready=root/(\\\"ready-\\\"+nonce)\\ntmp=root/(\\\"pending-\\\"+nonce)\\nwith tmp.open(\\\"w\\\") as f:\\n f.write(nonce+\\\" \\\"+op); f.flush(); os.fsync(f.fileno())\\ntmp.replace(ready)\\nrelease=root/(\\\"release-\\\"+nonce)\\nend=time.monotonic()+110\\nwhile time.monotonic()\\u003cend:\\n if release.exists() and release.read_text()==nonce+\\\" \\\"+op: break\\n time.sleep(.05)\\nelse: raise TimeoutError(\\\"held command was not released\\\")\"]}",
+          "deadlineMs": 1795998841440,
+          "expectedRevision": 1,
+          "operationId": "7ca002fd1a87f1b6338dafe08014a59ad97bcd297ad1020f08caf0764b89c72e"
+        }
+      ],
+      "trial": 3
+    },
+    {
+      "attempts": [
+        "049b4e9625b546c607051857b4a754b4fd07dfc728c23e2270cf02a2f2429d88"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "runner": "RUNNING",
+        "start_intent": true
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:32:09.638396136Z",
+        "exit": 86,
+        "monotonic_ns": 1876201722621574,
+        "operation_id": "049b4e9625b546c607051857b4a754b4fd07dfc728c23e2270cf02a2f2429d88",
+        "pid": 2906594,
+        "point": 4,
+        "stage": "after_docker_start",
+        "trial": 4,
+        "wrapper_pid": 2906561
+      },
+      "effect_lines": [
+        "049b4e9625b546c607051857b4a754b4fd07dfc728c23e2270cf02a2f2429d88"
+      ],
+      "events": [],
+      "explain": "explain/049b4e9625b546c607051857b4a754b4fd07dfc728c23e2270cf02a2f2429d88.json",
+      "operation_id": "049b4e9625b546c607051857b4a754b4fd07dfc728c23e2270cf02a2f2429d88",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 4,
+      "reason": null,
+      "recovery_ms": 2131.673227,
+      "rendezvous": {
+        "ack_ns": 1876201697436355,
+        "container_id": "96f85687d2185aa757ca7031ead520b4e5717a122a893135899f77e031a1665b",
+        "held_container_id": "96f85687d2185aa757ca7031ead520b4e5717a122a893135899f77e031a1665b",
+        "held_ns": 1876201794596062,
+        "operation_id": "049b4e9625b546c607051857b4a754b4fd07dfc728c23e2270cf02a2f2429d88",
+        "ready_ns": 1876201684772683,
+        "release_ns": 1876201974354866
+      },
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876203854294801,
+      "starts": [
+        {
+          "argsSha256": "69e14a36f796a707bfb33f11df1b0e5108714deb0f8e3846ddd9a19b10ee0856",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"049b4e9625b546c607051857b4a754b4fd07dfc728c23e2270cf02a2f2429d88\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\nnonce=\\\"9f4cb63dd48896f86c372f47a7347ccf832512ea592bcec5e6ccbfb22325954a\\\"\\nroot=pathlib.Path(\\\"/tmp\\\")\\nready=root/(\\\"ready-\\\"+nonce)\\ntmp=root/(\\\"pending-\\\"+nonce)\\nwith tmp.open(\\\"w\\\") as f:\\n f.write(nonce+\\\" \\\"+op); f.flush(); os.fsync(f.fileno())\\ntmp.replace(ready)\\nrelease=root/(\\\"release-\\\"+nonce)\\nend=time.monotonic()+110\\nwhile time.monotonic()\\u003cend:\\n if release.exists() and release.read_text()==nonce+\\\" \\\"+op: break\\n time.sleep(.05)\\nelse: raise TimeoutError(\\\"held command was not released\\\")\"]}",
+          "deadlineMs": 1795998849024,
+          "expectedRevision": 1,
+          "operationId": "049b4e9625b546c607051857b4a754b4fd07dfc728c23e2270cf02a2f2429d88"
+        }
+      ],
+      "trial": 4
+    },
+    {
+      "attempts": [
+        "4a33ec80dfece82c0d8d2ecdef761d76c9563d19b3209c55d702adee1110b0a1"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "runner": "RUNNING",
+        "start_intent": true
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:32:17.406646923Z",
+        "exit": 86,
+        "monotonic_ns": 1876209491731239,
+        "operation_id": "4a33ec80dfece82c0d8d2ecdef761d76c9563d19b3209c55d702adee1110b0a1",
+        "pid": 2907678,
+        "point": 4,
+        "stage": "after_docker_start",
+        "trial": 5,
+        "wrapper_pid": 2907652
+      },
+      "effect_lines": [
+        "4a33ec80dfece82c0d8d2ecdef761d76c9563d19b3209c55d702adee1110b0a1"
+      ],
+      "events": [],
+      "explain": "explain/4a33ec80dfece82c0d8d2ecdef761d76c9563d19b3209c55d702adee1110b0a1.json",
+      "operation_id": "4a33ec80dfece82c0d8d2ecdef761d76c9563d19b3209c55d702adee1110b0a1",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 4,
+      "reason": null,
+      "recovery_ms": 1833.437047,
+      "rendezvous": {
+        "ack_ns": 1876209454381126,
+        "container_id": "8a232a8d441118407a05ff10610fd61bf02e0920e9c13add30db6524bd94a9f5",
+        "held_container_id": "8a232a8d441118407a05ff10610fd61bf02e0920e9c13add30db6524bd94a9f5",
+        "held_ns": 1876209534917696,
+        "operation_id": "4a33ec80dfece82c0d8d2ecdef761d76c9563d19b3209c55d702adee1110b0a1",
+        "ready_ns": 1876209441879112,
+        "release_ns": 1876209681247532
+      },
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876211325168286,
+      "starts": [
+        {
+          "argsSha256": "8ed2cce51409004fe38bff7182adf454a368ce880f7ca36f6a81e35e43db6a55",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"4a33ec80dfece82c0d8d2ecdef761d76c9563d19b3209c55d702adee1110b0a1\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\nnonce=\\\"264a9abc2294bda71642a816d15ad97b3753449bdf64eb9abd68dac62a17dab8\\\"\\nroot=pathlib.Path(\\\"/tmp\\\")\\nready=root/(\\\"ready-\\\"+nonce)\\ntmp=root/(\\\"pending-\\\"+nonce)\\nwith tmp.open(\\\"w\\\") as f:\\n f.write(nonce+\\\" \\\"+op); f.flush(); os.fsync(f.fileno())\\ntmp.replace(ready)\\nrelease=root/(\\\"release-\\\"+nonce)\\nend=time.monotonic()+110\\nwhile time.monotonic()\\u003cend:\\n if release.exists() and release.read_text()==nonce+\\\" \\\"+op: break\\n time.sleep(.05)\\nelse: raise TimeoutError(\\\"held command was not released\\\")\"]}",
+          "deadlineMs": 1795998856779,
+          "expectedRevision": 1,
+          "operationId": "4a33ec80dfece82c0d8d2ecdef761d76c9563d19b3209c55d702adee1110b0a1"
+        }
+      ],
+      "trial": 5
+    },
+    {
+      "attempts": [
+        "ea15a5f26b6014921bdf77b0116c4edb5b458bf1d6e545ac69315535277a94c2"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "receipt_sha256": "db06d399d70cc88c3ee3b0694355ea9c94357aca2c704d0d170e317bc269968b",
+        "received_sha256": null,
+        "runner": "SUCCEEDED",
+        "start_intent": true,
+        "terminal_replies": 0
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:32:28.329146948Z",
+        "exit": 86,
+        "monotonic_ns": 1876220426058614,
+        "operation_id": "ea15a5f26b6014921bdf77b0116c4edb5b458bf1d6e545ac69315535277a94c2",
+        "pid": 2908817,
+        "point": 5,
+        "stage": "after_terminal_commit",
+        "trial": 1,
+        "wrapper_pid": 2908790
+      },
+      "effect_lines": [
+        "ea15a5f26b6014921bdf77b0116c4edb5b458bf1d6e545ac69315535277a94c2"
+      ],
+      "events": [],
+      "explain": "explain/ea15a5f26b6014921bdf77b0116c4edb5b458bf1d6e545ac69315535277a94c2.json",
+      "operation_id": "ea15a5f26b6014921bdf77b0116c4edb5b458bf1d6e545ac69315535277a94c2",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 5,
+      "reason": null,
+      "recovery_ms": 1890.007925,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876222316066539,
+      "starts": [
+        {
+          "argsSha256": "fd3642a51a5049a53467700a9ae1ffe5ffe0842d27113924b9e867f0249dd3d3",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"ea15a5f26b6014921bdf77b0116c4edb5b458bf1d6e545ac69315535277a94c2\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998864329,
+          "expectedRevision": 1,
+          "operationId": "ea15a5f26b6014921bdf77b0116c4edb5b458bf1d6e545ac69315535277a94c2"
+        }
+      ],
+      "trial": 1
+    },
+    {
+      "attempts": [
+        "8c7b2393a8bfbe68e72c41d5684178ac814876c2e28fab877de44841ce9eebe7"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "receipt_sha256": "a1d08f91fb510ae68319d5e92d9b6522d7fa63e53968e4d66c69af34701e5d32",
+        "received_sha256": null,
+        "runner": "SUCCEEDED",
+        "start_intent": true,
+        "terminal_replies": 0
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:32:38.962338361Z",
+        "exit": 86,
+        "monotonic_ns": 1876231052997859,
+        "operation_id": "8c7b2393a8bfbe68e72c41d5684178ac814876c2e28fab877de44841ce9eebe7",
+        "pid": 2910085,
+        "point": 5,
+        "stage": "after_terminal_commit",
+        "trial": 2,
+        "wrapper_pid": 2910059
+      },
+      "effect_lines": [
+        "8c7b2393a8bfbe68e72c41d5684178ac814876c2e28fab877de44841ce9eebe7"
+      ],
+      "events": [],
+      "explain": "explain/8c7b2393a8bfbe68e72c41d5684178ac814876c2e28fab877de44841ce9eebe7.json",
+      "operation_id": "8c7b2393a8bfbe68e72c41d5684178ac814876c2e28fab877de44841ce9eebe7",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 5,
+      "reason": null,
+      "recovery_ms": 1734.157823,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876232787155682,
+      "starts": [
+        {
+          "argsSha256": "3147a2c8f1d7e4cf40c778ffa0352362377965e15b97fb2ea491a3b3e88de0f4",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"8c7b2393a8bfbe68e72c41d5684178ac814876c2e28fab877de44841ce9eebe7\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998875203,
+          "expectedRevision": 1,
+          "operationId": "8c7b2393a8bfbe68e72c41d5684178ac814876c2e28fab877de44841ce9eebe7"
+        }
+      ],
+      "trial": 2
+    },
+    {
+      "attempts": [
+        "fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "receipt_sha256": "96be7d30ca036d97823ef30c78ad0646fba9236395c73c20b80926a091127478",
+        "received_sha256": null,
+        "runner": "SUCCEEDED",
+        "start_intent": true,
+        "terminal_replies": 0
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:32:49.719393743Z",
+        "exit": 86,
+        "monotonic_ns": 1876241819317157,
+        "operation_id": "fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67",
+        "pid": 2911305,
+        "point": 5,
+        "stage": "after_terminal_commit",
+        "trial": 3,
+        "wrapper_pid": 2911273
+      },
+      "effect_lines": [
+        "fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67"
+      ],
+      "events": [],
+      "explain": "explain/fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67.json",
+      "operation_id": "fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 5,
+      "reason": null,
+      "recovery_ms": 1742.298114,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876243561615271,
+      "starts": [
+        {
+          "argsSha256": "888e3867b5708d363b97157c06b9e449f7ce16743a9cab10515ae05aeca0842b",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998885850,
+          "expectedRevision": 1,
+          "operationId": "fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67"
+        }
+      ],
+      "trial": 3
+    },
+    {
+      "attempts": [
+        "2812d3c8933939c6cea09af575262e9cc47e98e9a6442d84655f7fa51145bfff"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "receipt_sha256": "4bc4a9e5c27fe7b964edd395c4280e9ab048d98c75403436de1adbe4e2ecff80",
+        "received_sha256": null,
+        "runner": "SUCCEEDED",
+        "start_intent": true,
+        "terminal_replies": 0
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:33:00.395763056Z",
+        "exit": 86,
+        "monotonic_ns": 1876252489283022,
+        "operation_id": "2812d3c8933939c6cea09af575262e9cc47e98e9a6442d84655f7fa51145bfff",
+        "pid": 2912722,
+        "point": 5,
+        "stage": "after_terminal_commit",
+        "trial": 4,
+        "wrapper_pid": 2912694
+      },
+      "effect_lines": [
+        "2812d3c8933939c6cea09af575262e9cc47e98e9a6442d84655f7fa51145bfff"
+      ],
+      "events": [],
+      "explain": "explain/2812d3c8933939c6cea09af575262e9cc47e98e9a6442d84655f7fa51145bfff.json",
+      "operation_id": "2812d3c8933939c6cea09af575262e9cc47e98e9a6442d84655f7fa51145bfff",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 5,
+      "reason": null,
+      "recovery_ms": 1749.774043,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876254239057065,
+      "starts": [
+        {
+          "argsSha256": "c85c627476db193649b9dcc13ac6e673d09214063a534e054623b0c89469f946",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"2812d3c8933939c6cea09af575262e9cc47e98e9a6442d84655f7fa51145bfff\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998896637,
+          "expectedRevision": 1,
+          "operationId": "2812d3c8933939c6cea09af575262e9cc47e98e9a6442d84655f7fa51145bfff"
+        }
+      ],
+      "trial": 4
+    },
+    {
+      "attempts": [
+        "843e7b98d09e3eb4eb566fd0bd1c0640d857ecb1c51d01c62193f3965bfc66cf"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "receipt_sha256": "cefc33f1033ec9aee1ee62673a808a2262ad1bbd1d5c10bea5b4d43ed43469ce",
+        "received_sha256": null,
+        "runner": "SUCCEEDED",
+        "start_intent": true,
+        "terminal_replies": 0
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:33:11.136410092Z",
+        "exit": 86,
+        "monotonic_ns": 1876263229994399,
+        "operation_id": "843e7b98d09e3eb4eb566fd0bd1c0640d857ecb1c51d01c62193f3965bfc66cf",
+        "pid": 2914092,
+        "point": 5,
+        "stage": "after_terminal_commit",
+        "trial": 5,
+        "wrapper_pid": 2914066
+      },
+      "effect_lines": [
+        "843e7b98d09e3eb4eb566fd0bd1c0640d857ecb1c51d01c62193f3965bfc66cf"
+      ],
+      "events": [],
+      "explain": "explain/843e7b98d09e3eb4eb566fd0bd1c0640d857ecb1c51d01c62193f3965bfc66cf.json",
+      "operation_id": "843e7b98d09e3eb4eb566fd0bd1c0640d857ecb1c51d01c62193f3965bfc66cf",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 5,
+      "reason": null,
+      "recovery_ms": 1700.20885,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876264930203249,
+      "starts": [
+        {
+          "argsSha256": "b8d3e5b953eacbbbbe0f4188c9cc79fd3ba1fc3292dd2c9daaee6523f698b03e",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"843e7b98d09e3eb4eb566fd0bd1c0640d857ecb1c51d01c62193f3965bfc66cf\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998907300,
+          "expectedRevision": 1,
+          "operationId": "843e7b98d09e3eb4eb566fd0bd1c0640d857ecb1c51d01c62193f3965bfc66cf"
+        }
+      ],
+      "trial": 5
+    },
+    {
+      "attempts": [
+        "8f405f9864da3416b953d85904ab010fb685901a7270ee3e6c3aead80d2d603e"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "receipt_sha256": "5da1d4bd40b6c4837edb612d02a625b7c9b9002296a44c663e396bfb83be9043",
+        "received_sha256": "5da1d4bd40b6c4837edb612d02a625b7c9b9002296a44c663e396bfb83be9043",
+        "runner": "SUCCEEDED",
+        "start_intent": true,
+        "terminal_replies": 1
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:33:21.203882Z",
+        "exit": -9,
+        "monotonic_ns": 1876273276462638,
+        "operation_id": "8f405f9864da3416b953d85904ab010fb685901a7270ee3e6c3aead80d2d603e",
+        "pid": 2915308,
+        "point": 6,
+        "stage": "after_reply_before_succeeded",
+        "trial": 1
+      },
+      "effect_lines": [
+        "8f405f9864da3416b953d85904ab010fb685901a7270ee3e6c3aead80d2d603e"
+      ],
+      "events": [],
+      "explain": "explain/8f405f9864da3416b953d85904ab010fb685901a7270ee3e6c3aead80d2d603e.json",
+      "operation_id": "8f405f9864da3416b953d85904ab010fb685901a7270ee3e6c3aead80d2d603e",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 6,
+      "reason": null,
+      "recovery_ms": 1329.039913,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876274605502551,
+      "starts": [
+        {
+          "argsSha256": "f9ea804be854cd7d0cac1613e402b9d016c8f89871c3f7fec976583d490106dd",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"8f405f9864da3416b953d85904ab010fb685901a7270ee3e6c3aead80d2d603e\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998917234,
+          "expectedRevision": 1,
+          "operationId": "8f405f9864da3416b953d85904ab010fb685901a7270ee3e6c3aead80d2d603e"
+        }
+      ],
+      "trial": 1
+    },
+    {
+      "attempts": [
+        "ca4615105741787e18a6c7b51b06d5b6d0a187f795d02178fba23eef0ef53566"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "receipt_sha256": "8508a1a528933981f9c29f7c18d798050c59c5430c07f9ffa489174c27fcae03",
+        "received_sha256": "8508a1a528933981f9c29f7c18d798050c59c5430c07f9ffa489174c27fcae03",
+        "runner": "SUCCEEDED",
+        "start_intent": true,
+        "terminal_replies": 1
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:33:30.786993Z",
+        "exit": -9,
+        "monotonic_ns": 1876282859815313,
+        "operation_id": "ca4615105741787e18a6c7b51b06d5b6d0a187f795d02178fba23eef0ef53566",
+        "pid": 2916122,
+        "point": 6,
+        "stage": "after_reply_before_succeeded",
+        "trial": 2
+      },
+      "effect_lines": [
+        "ca4615105741787e18a6c7b51b06d5b6d0a187f795d02178fba23eef0ef53566"
+      ],
+      "events": [],
+      "explain": "explain/ca4615105741787e18a6c7b51b06d5b6d0a187f795d02178fba23eef0ef53566.json",
+      "operation_id": "ca4615105741787e18a6c7b51b06d5b6d0a187f795d02178fba23eef0ef53566",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 6,
+      "reason": null,
+      "recovery_ms": 1352.769727,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876284212585040,
+      "starts": [
+        {
+          "argsSha256": "64729592e7403554acd3d83c2901a30eb4c125f1edc6ad1e884425894965ebf9",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"ca4615105741787e18a6c7b51b06d5b6d0a187f795d02178fba23eef0ef53566\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998926886,
+          "expectedRevision": 1,
+          "operationId": "ca4615105741787e18a6c7b51b06d5b6d0a187f795d02178fba23eef0ef53566"
+        }
+      ],
+      "trial": 2
+    },
+    {
+      "attempts": [
+        "fa467369fa0107b7fd6d11ec4c1947b23405cc335b385d72cb532d01e51df609"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "receipt_sha256": "22ba69bcceecc332991478ae80522e00787ea05412169b8c9bfb9d2e69414873",
+        "received_sha256": "22ba69bcceecc332991478ae80522e00787ea05412169b8c9bfb9d2e69414873",
+        "runner": "SUCCEEDED",
+        "start_intent": true,
+        "terminal_replies": 1
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:33:40.485149Z",
+        "exit": -9,
+        "monotonic_ns": 1876292557847162,
+        "operation_id": "fa467369fa0107b7fd6d11ec4c1947b23405cc335b385d72cb532d01e51df609",
+        "pid": 2916959,
+        "point": 6,
+        "stage": "after_reply_before_succeeded",
+        "trial": 3
+      },
+      "effect_lines": [
+        "fa467369fa0107b7fd6d11ec4c1947b23405cc335b385d72cb532d01e51df609"
+      ],
+      "events": [],
+      "explain": "explain/fa467369fa0107b7fd6d11ec4c1947b23405cc335b385d72cb532d01e51df609.json",
+      "operation_id": "fa467369fa0107b7fd6d11ec4c1947b23405cc335b385d72cb532d01e51df609",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 6,
+      "reason": null,
+      "recovery_ms": 1363.131706,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876293920978868,
+      "starts": [
+        {
+          "argsSha256": "32840d0d1ef4659de95ebd511c5fdfc322a4949bca9078d2e728c4d31cf8819a",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"fa467369fa0107b7fd6d11ec4c1947b23405cc335b385d72cb532d01e51df609\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998936469,
+          "expectedRevision": 1,
+          "operationId": "fa467369fa0107b7fd6d11ec4c1947b23405cc335b385d72cb532d01e51df609"
+        }
+      ],
+      "trial": 3
+    },
+    {
+      "attempts": [
+        "1760307c7caab8dfe8aabc0c5e62a3b5a71fc24153e4d17a8dbab4c008d67fff"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "receipt_sha256": "5a2d34c559a5ab724ec0863200d78283fdd5a1424b872602034ca5ea1f36f1be",
+        "received_sha256": "5a2d34c559a5ab724ec0863200d78283fdd5a1424b872602034ca5ea1f36f1be",
+        "runner": "SUCCEEDED",
+        "start_intent": true,
+        "terminal_replies": 1
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:33:51.342053Z",
+        "exit": -9,
+        "monotonic_ns": 1876303414878044,
+        "operation_id": "1760307c7caab8dfe8aabc0c5e62a3b5a71fc24153e4d17a8dbab4c008d67fff",
+        "pid": 2917859,
+        "point": 6,
+        "stage": "after_reply_before_succeeded",
+        "trial": 4
+      },
+      "effect_lines": [
+        "1760307c7caab8dfe8aabc0c5e62a3b5a71fc24153e4d17a8dbab4c008d67fff"
+      ],
+      "events": [],
+      "explain": "explain/1760307c7caab8dfe8aabc0c5e62a3b5a71fc24153e4d17a8dbab4c008d67fff.json",
+      "operation_id": "1760307c7caab8dfe8aabc0c5e62a3b5a71fc24153e4d17a8dbab4c008d67fff",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 6,
+      "reason": null,
+      "recovery_ms": 1507.279597,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876304922157641,
+      "starts": [
+        {
+          "argsSha256": "58b2b3e60f0f17fa5b511fe20420d7834309c12350698472dd3b165660d617d7",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"1760307c7caab8dfe8aabc0c5e62a3b5a71fc24153e4d17a8dbab4c008d67fff\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998947175,
+          "expectedRevision": 1,
+          "operationId": "1760307c7caab8dfe8aabc0c5e62a3b5a71fc24153e4d17a8dbab4c008d67fff"
+        }
+      ],
+      "trial": 4
+    },
+    {
+      "attempts": [
+        "7b1788d040a2f7c1f5c7f5951ee725ff3834413e7ab2fa947ac92da086920795"
+      ],
+      "before": {
+        "dispatched": true,
+        "local": "UNKNOWN",
+        "receipt_sha256": "08e61d88abbd4913a5aa45b45630f8bd022202f0a2c6fcee5995b3d91a841dc5",
+        "received_sha256": "08e61d88abbd4913a5aa45b45630f8bd022202f0a2c6fcee5995b3d91a841dc5",
+        "runner": "SUCCEEDED",
+        "start_intent": true,
+        "terminal_replies": 1
+      },
+      "checkpoint": {
+        "result": null,
+        "status": "RUNNING"
+      },
+      "death": {
+        "at": "2026-11-30T00:34:01.924265Z",
+        "exit": -9,
+        "monotonic_ns": 1876313997103688,
+        "operation_id": "7b1788d040a2f7c1f5c7f5951ee725ff3834413e7ab2fa947ac92da086920795",
+        "pid": 2919217,
+        "point": 6,
+        "stage": "after_reply_before_succeeded",
+        "trial": 5
+      },
+      "effect_lines": [
+        "7b1788d040a2f7c1f5c7f5951ee725ff3834413e7ab2fa947ac92da086920795"
+      ],
+      "events": [],
+      "explain": "explain/7b1788d040a2f7c1f5c7f5951ee725ff3834413e7ab2fa947ac92da086920795.json",
+      "operation_id": "7b1788d040a2f7c1f5c7f5951ee725ff3834413e7ab2fa947ac92da086920795",
+      "operator_resolution": null,
+      "outcome": "receipt",
+      "point": 6,
+      "reason": null,
+      "recovery_ms": 1368.872706,
+      "repeat_starts": 0,
+      "runner_error": null,
+      "settled_ns": 1876315365976394,
+      "starts": [
+        {
+          "argsSha256": "d5186193bee3f7e3927564cbad6c1ac8fdfaa1ea1f5c40728b6afff2b84d29cc",
+          "canonicalArgs": "{\"command\":[\"python\",\"-I\",\"-B\",\"-c\",\"import os,time,pathlib\\nop=\\\"7b1788d040a2f7c1f5c7f5951ee725ff3834413e7ab2fa947ac92da086920795\\\"\\nwith open(\\\"effect.txt\\\",\\\"a\\\",encoding=\\\"ascii\\\") as f:\\n f.write(op+\\\"\\\\n\\\"); f.flush(); os.fsync(f.fileno())\\ntime.sleep(3)\"]}",
+          "deadlineMs": 1795998958142,
+          "expectedRevision": 1,
+          "operationId": "7b1788d040a2f7c1f5c7f5951ee725ff3834413e7ab2fa947ac92da086920795"
+        }
+      ],
+      "trial": 5
+    }
+  ],
+  "versions": {
+    "docker": "29.10.1",
+    "go": "go version go1.26.8 linux/amd64",
+    "node": "v20.20.2",
+    "pg_image": "sha256:3e8b3adfd27b5707128f60956f62a793c3c9326ea8cfaf0eab7adccb5d700b21",
+    "python": "3.14.4",
+    "source_diff_sha256": "910cc69c39df51502b0be2012bbaa8a26cbe08d8e0b0d63d4f680f1103963e0c",
+    "source_sha256": "c2285739f8f2dc7c916608c757283a322037fd083361795439c9dfa9b905b74b",
+    "workload_image": "python@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36"
+  }
+}

@@ -27,7 +27,7 @@ func rpcError(err error) error {
 		err    error
 		code   codes.Code
 		reason string
-	}{{domain.ErrInvalid, codes.InvalidArgument, "invalid_argument"}, {domain.ErrForbidden, codes.PermissionDenied, "forbidden"}, {domain.ErrNotFound, codes.NotFound, "not_found"}, {domain.ErrConflict, codes.Aborted, "conflict"}, {domain.ErrFenced, codes.FailedPrecondition, "lease_fenced"}, {domain.ErrReconciliation, codes.FailedPrecondition, "reconciliation_required"}, {domain.ErrUntrusted, codes.FailedPrecondition, "untrusted_evidence"}, {domain.ErrCapacity, codes.ResourceExhausted, "capacity_exhausted"}, {sandbox.ErrUnavailable, codes.Unavailable, "sandbox_unavailable"}, {context.Canceled, codes.Canceled, "cancelled"}, {context.DeadlineExceeded, codes.DeadlineExceeded, "deadline_exceeded"}} {
+	}{{domain.ErrInvalid, codes.InvalidArgument, "invalid_argument"}, {domain.ErrForbidden, codes.PermissionDenied, "forbidden"}, {domain.ErrNotFound, codes.NotFound, "not_found"}, {domain.ErrConflict, codes.Aborted, "conflict"}, {domain.ErrWorkspaceRetired, codes.FailedPrecondition, "workspace_retired"}, {domain.ErrFenced, codes.FailedPrecondition, "lease_fenced"}, {domain.ErrReconciliation, codes.FailedPrecondition, "reconciliation_required"}, {domain.ErrUntrusted, codes.FailedPrecondition, "untrusted_evidence"}, {domain.ErrCapacity, codes.ResourceExhausted, "capacity_exhausted"}, {sandbox.ErrUnavailable, codes.Unavailable, "sandbox_unavailable"}, {context.Canceled, codes.Canceled, "cancelled"}, {context.DeadlineExceeded, codes.DeadlineExceeded, "deadline_exceeded"}} {
 		if errors.Is(err, row.err) {
 			code, reason, message = row.code, row.reason, row.reason
 			break
@@ -53,7 +53,7 @@ func fromRPC(err error) error {
 			reason = info.Reason
 		}
 	}
-	known := map[string]error{"invalid_argument": domain.ErrInvalid, "forbidden": domain.ErrForbidden, "not_found": domain.ErrNotFound, "conflict": domain.ErrConflict, "lease_fenced": domain.ErrFenced, "reconciliation_required": domain.ErrReconciliation, "untrusted_evidence": domain.ErrUntrusted, "capacity_exhausted": domain.ErrCapacity, "sandbox_unavailable": sandbox.ErrUnavailable, "cancelled": context.Canceled, "deadline_exceeded": context.DeadlineExceeded}
+	known := map[string]error{"invalid_argument": domain.ErrInvalid, "forbidden": domain.ErrForbidden, "not_found": domain.ErrNotFound, "conflict": domain.ErrConflict, "workspace_retired": domain.ErrWorkspaceRetired, "lease_fenced": domain.ErrFenced, "reconciliation_required": domain.ErrReconciliation, "untrusted_evidence": domain.ErrUntrusted, "capacity_exhausted": domain.ErrCapacity, "sandbox_unavailable": sandbox.ErrUnavailable, "cancelled": context.Canceled, "deadline_exceeded": context.DeadlineExceeded}
 	if mapped := known[reason]; mapped != nil {
 		return fmt.Errorf("%w: %s", mapped, s.Message())
 	}

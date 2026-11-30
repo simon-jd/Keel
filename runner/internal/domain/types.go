@@ -156,6 +156,7 @@ var (
 	ErrNotFound          = errors.New("not_found")
 	ErrForbidden         = errors.New("forbidden")
 	ErrConflict          = errors.New("conflict")
+	ErrWorkspaceRetired  = errors.New("workspace_retired")
 	ErrFenced            = errors.New("lease_fenced")
 	ErrTerminal          = errors.New("terminal_run")
 	ErrTransition        = errors.New("invalid_transition")

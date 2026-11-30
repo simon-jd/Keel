@@ -1,0 +1,36 @@
+{
+  "outcome": "receipt",
+  "timeline": [
+    {
+      "at": "2026-11-30T00:32:45.850Z",
+      "detail": {
+        "actionKey": "fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67",
+        "epoch": 1,
+        "operationId": "fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67"
+      },
+      "event": "attempt_reserved",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:32:51.483Z",
+      "detail": {
+        "actionKey": "fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67",
+        "operationId": "fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67",
+        "outcome": "receipt",
+        "status": "SUCCEEDED"
+      },
+      "event": "action",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:32:52.702Z",
+      "detail": {
+        "operationId": "fd6d51fa83969de2eb470dde51d79bd99abefbcd3d3c3baafacd3f47e26eaf67",
+        "receipt": "{\"byteSize\":2223,\"kind\":\"operation_receipt\",\"objectKey\":\"hf-b12/b12-c995c7d6-c7af-5a61-9de3-02340e1f03c8/96be7d30ca036d97823ef30c78ad0646fba9236395c73c20b80926a091127478\",\"runId\":\"b12-c995c7d6-c7af-5a61-9de3-02340e1f03c8\",\"sha256\":\"96be7d30ca036d97823ef30c78ad0646fba9236395c73c20b80926a091127478\",\"tenantId\":\"hf-b12\"}",
+        "status": "SUCCEEDED"
+      },
+      "event": "inspect",
+      "plane": "runner"
+    }
+  ]
+}

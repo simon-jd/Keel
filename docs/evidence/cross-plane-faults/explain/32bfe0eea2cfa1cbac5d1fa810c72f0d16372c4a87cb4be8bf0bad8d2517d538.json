@@ -1,0 +1,107 @@
+{
+  "outcome": "resent",
+  "timeline": [
+    {
+      "at": "2026-11-30T00:29:30.650Z",
+      "detail": {
+        "actionKey": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+        "errorCode": "APPROVAL_REQUIRED",
+        "generation": "22d817e0-87ad-442b-be94-3e38fd8f932d"
+      },
+      "event": "waiting_approval",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:29:30.744Z",
+      "detail": {
+        "actionKey": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+        "adapterVersion": "1",
+        "argsHash": "82800cbb78234783a7364767bec477ac16ba4faa69f9d92a9411b6ba0fd460cd",
+        "assignmentId": "96d90c6f-feb6-5085-9b92-0fc65794569d",
+        "callId": "write-one",
+        "protocol": "claim-before-send/v1",
+        "recipe": "C0",
+        "recipeDigest": "6cb3d418cdb230f35064b02785a0c35875221f54836e9e187b01e54573582408",
+        "request": {
+          "actionKey": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+          "args": {
+            "command": [
+              "python",
+              "-I",
+              "-B",
+              "-c",
+              "import os,time,pathlib\nop=\"__HOLDFAST_ATTEMPT_ID__\"\nwith open(\"effect.txt\",\"a\",encoding=\"ascii\") as f:\n f.write(op+\"\\n\"); f.flush(); os.fsync(f.fileno())\ntime.sleep(3)"
+            ]
+          },
+          "binding": {
+            "epoch": 1,
+            "runId": "b12-37df7e85-6f03-553e-9728-bdb7e07c8095",
+            "tenantId": "hf-b12",
+            "workspaceId": "b12-acd3783c-062a-5914-abe3-2a803682f81f"
+          },
+          "expectedRevision": 1,
+          "operationIdToken": "__HOLDFAST_ATTEMPT_ID__",
+          "runId": "37df7e85-6f03-553e-9728-bdb7e07c8095",
+          "timeoutMs": 120000,
+          "toolBinding": {
+            "adapterVersion": "1",
+            "argsHash": "82800cbb78234783a7364767bec477ac16ba4faa69f9d92a9411b6ba0fd460cd",
+            "tool": "record_effect"
+          },
+          "toolKind": "run_command"
+        },
+        "runId": "37df7e85-6f03-553e-9728-bdb7e07c8095",
+        "seq": 1,
+        "source": {
+          "decisionId": "8655b603-f369-4cff-a13d-5d8101ae24e3",
+          "kind": "human"
+        },
+        "tenantId": "hf-b12",
+        "tool": "record_effect"
+      },
+      "event": "executor_reservation",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:29:32.426Z",
+      "detail": {
+        "actionKey": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+        "epoch": 1,
+        "operationId": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538"
+      },
+      "event": "attempt_reserved",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:29:36.255Z",
+      "detail": {
+        "actionKey": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+        "operationId": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+        "outcome": "resent",
+        "status": "SUCCEEDED"
+      },
+      "event": "action",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:29:36.264Z",
+      "detail": {
+        "actionKey": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+        "status": "SUCCEEDED",
+        "tool": "record_effect"
+      },
+      "event": "kernel_action",
+      "plane": "harness"
+    },
+    {
+      "at": "2026-11-30T00:29:37.533Z",
+      "detail": {
+        "operationId": "32bfe0eea2cfa1cbac5d1fa810c72f0d16372c4a87cb4be8bf0bad8d2517d538",
+        "receipt": "{\"byteSize\":2224,\"kind\":\"operation_receipt\",\"objectKey\":\"hf-b12/b12-37df7e85-6f03-553e-9728-bdb7e07c8095/1c004ec2785e6ba4304f9d1c54551835a52099f4ad384967ed55257c6394874a\",\"runId\":\"b12-37df7e85-6f03-553e-9728-bdb7e07c8095\",\"sha256\":\"1c004ec2785e6ba4304f9d1c54551835a52099f4ad384967ed55257c6394874a\",\"tenantId\":\"hf-b12\"}",
+        "status": "SUCCEEDED"
+      },
+      "event": "inspect",
+      "plane": "runner"
+    }
+  ]
+}

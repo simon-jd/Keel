@@ -159,6 +159,10 @@ func (e *Engine) authorize(r WorkspaceRequest, permission string) error {
 	if closed {
 		return errors.New("runner is shutting down")
 	}
+	if permission == "adopt" {
+		_, err := e.transferAuthority(r)
+		return err
+	}
 	return e.config.Signer.Verify(r.Grant, r, permission, e.config.Now())
 }
 
@@ -219,6 +223,11 @@ func (e *Engine) PrepareWorkspace(ctx context.Context, r PrepareRequest) (Worksp
 	}
 	w := Workspace{TenantID: r.TenantID, RunID: r.RunID, ID: r.WorkspaceID, SourceID: r.SourceID, ProfileID: r.ProfileID, Epoch: r.Epoch, Revision: 1, BaselineHash: digest}
 	return e.journal.createWorkspace(ctx, w)
+}
+
+func (e *Engine) operationRecord(r OperationRequest, beforeHash string) Operation {
+	binding := strings.Join([]string{e.config.RootDir, string(r.TenantID), string(r.RunID), string(r.WorkspaceID), string(r.OperationID)}, "\n")
+	return Operation{Request: r, JobID: "hf-" + hashBytes([]byte(binding))[:40], BeforeHash: beforeHash}
 }
 
 func (e *Engine) StartOperation(ctx context.Context, r OperationRequest) (Operation, error) {
@@ -296,8 +305,7 @@ func (e *Engine) StartOperation(ctx context.Context, r OperationRequest) (Operat
 		unlock()
 		return Operation{}, err
 	}
-	jobBinding := strings.Join([]string{e.config.RootDir, string(r.TenantID), string(r.RunID), string(r.WorkspaceID), string(r.OperationID)}, "\n")
-	o := Operation{Request: r, JobID: "hf-" + hashBytes([]byte(jobBinding))[:40], BeforeHash: treeHash(before)}
+	o := e.operationRecord(r, treeHash(before))
 	if r.Kind == "apply_patch" {
 		_, after, err := e.patchPlan(r.Args, before)
 		if err != nil {
@@ -305,6 +313,16 @@ func (e *Engine) StartOperation(ctx context.Context, r OperationRequest) (Operat
 			return Operation{}, err
 		}
 		o.ExpectedAfterHash = treeHash(after)
+	}
+	// A missing-ID inspection serializes on this same lock. Never admit an
+	// expired request delayed by the tree read or patch planning.
+	if err = e.authorize(r.WorkspaceRequest, permission); err != nil {
+		unlock()
+		return Operation{}, err
+	}
+	if !r.Deadline.After(e.config.Now()) {
+		unlock()
+		return Operation{}, domain.ErrInvalid
 	}
 	o, created, err := e.journal.reserve(ctx, o, e.config.Logs)
 	if err != nil || !created {
@@ -614,10 +632,71 @@ func (e *Engine) GetArtifact(ctx context.Context, r ArtifactRequest) (io.ReadClo
 }
 
 func (e *Engine) InspectOperation(ctx context.Context, r InspectRequest) (Operation, error) {
-	if err := e.authorize(r.WorkspaceRequest, "inspect"); err != nil {
+	claims, err := e.config.Signer.authenticated(r.Grant, r.WorkspaceRequest, e.config.Now())
+	if err != nil {
 		return Operation{}, err
 	}
+	if claims.Purpose == "evidence" {
+		return e.inspectEvidence(ctx, r, claims)
+	}
+	if err = e.authorize(r.WorkspaceRequest, "inspect"); err != nil {
+		return Operation{}, err
+	}
+	w, err := e.journal.workspace(ctx, r.WorkspaceID)
+	if errors.Is(err, domain.ErrNotFound) {
+		return Operation{}, domain.ErrFenced
+	}
+	if err != nil {
+		return Operation{}, err
+	}
+	if err = workspaceBinding(w, r.WorkspaceRequest); err != nil {
+		return Operation{}, err
+	}
+	if w.Epoch != r.Epoch {
+		return Operation{}, domain.ErrFenced
+	}
 	o, err := e.boundOperation(ctx, r)
+	if errors.Is(err, domain.ErrNotFound) {
+		// Reserve and the final negative observation must be ordered by the
+		// same workspace writer lock, even when the first lookup missed.
+		unlock, lockErr := e.lock(ctx, r.WorkspaceID)
+		if lockErr != nil {
+			return Operation{}, lockErr
+		}
+		defer unlock()
+		if err = e.authorize(r.WorkspaceRequest, "inspect"); err != nil {
+			return Operation{}, err
+		}
+		w, wsErr := e.journal.workspace(ctx, r.WorkspaceID)
+		if errors.Is(wsErr, domain.ErrNotFound) {
+			return Operation{}, domain.ErrFenced
+		}
+		if wsErr != nil {
+			return Operation{}, wsErr
+		}
+		if wsErr = workspaceBinding(w, r.WorkspaceRequest); wsErr != nil {
+			return Operation{}, wsErr
+		}
+		if w.Epoch != r.Epoch {
+			return Operation{}, domain.ErrFenced
+		}
+		o, err = e.boundOperation(ctx, r)
+		if errors.Is(err, domain.ErrNotFound) {
+			if w.Released || w.Stopped {
+				return Operation{}, domain.ErrWorkspaceRetired
+			}
+			if w.Adopting {
+				return Operation{}, domain.ErrFenced
+			}
+		}
+		if err != nil {
+			return Operation{}, err
+		}
+		if o.Status.Terminal() {
+			return o, nil
+		}
+		return e.reconcileLocked(ctx, o, false)
+	}
 	if err != nil {
 		return Operation{}, err
 	}
@@ -642,6 +721,16 @@ func (e *Engine) InspectOperation(ctx context.Context, r InspectRequest) (Operat
 		return o, err
 	}
 	defer unlock()
+	if err = e.authorize(r.WorkspaceRequest, "inspect"); err != nil {
+		return Operation{}, err
+	}
+	w, err = e.journal.workspace(ctx, r.WorkspaceID)
+	if err != nil {
+		return Operation{}, err
+	}
+	if r.Epoch != w.Epoch {
+		return Operation{}, domain.ErrFenced
+	}
 	return e.reconcileLocked(ctx, o, false)
 }
 
@@ -685,6 +774,13 @@ func (e *Engine) reconcileLocked(ctx context.Context, o Operation, cancelJob boo
 	}
 	if isProcess(o.Request.Kind) {
 		job, err := e.config.Backend.Inspect(ctx, o.JobID)
+		proofBackend, supportsProof := e.config.Backend.(sandbox.StartIntentBackend)
+		if supportsProof && proofBackend.EnforcesStartIntent() && errors.Is(err, sandbox.ErrJobNotFound) && dispatched && !startIntent && (cancelJob || o.CancelRequested) {
+			// The dispatch worker holds this lock until it exits. No path to
+			// docker start exists without a committed, uncancelled intent.
+			e.complete(o, Cancelled, json.RawMessage(`{"never_started":true,"container_absent":true}`), nil)
+			return e.journal.operation(ctx, o.Request.OperationID)
+		}
 		if err != nil {
 			e.unknown(o, err)
 			return e.journal.operation(ctx, o.Request.OperationID)
@@ -896,7 +992,25 @@ func (e *Engine) AdoptWorkspace(ctx context.Context, r WorkspaceRequest) (StopRe
 	if err := e.authorize(r, "adopt"); err != nil {
 		return StopReceipt{}, err
 	}
-	if _, err := e.journal.fence(ctx, r); err != nil {
+	if r.WorkspaceID.Validate() != nil {
+		return StopReceipt{}, domain.ErrInvalid
+	}
+	unlock, err := lockWorkspace(ctx, filepath.Join(e.config.RootDir, "locks", string(r.WorkspaceID)+".transfer"))
+	if err != nil {
+		return StopReceipt{}, err
+	}
+	defer unlock()
+	if err = e.authorize(r, "adopt"); err != nil {
+		return StopReceipt{}, err
+	}
+	saved, err := e.beginTransfer(ctx, r)
+	if err != nil {
+		return StopReceipt{}, err
+	}
+	if saved != nil {
+		return *saved, nil
+	}
+	if err = e.fault("after_transfer_fence"); err != nil {
 		return StopReceipt{}, err
 	}
 	return e.stopAndAdopt(ctx, r, true)
@@ -917,6 +1031,23 @@ func (e *Engine) stopAndAdopt(ctx context.Context, r WorkspaceRequest, reopen bo
 	}
 	if w.Epoch != r.Epoch {
 		return StopReceipt{}, domain.ErrFenced
+	}
+	checkPredecessor := func(current Workspace) error {
+		if !reopen || current.ActiveOperation == "" {
+			return nil
+		}
+		var expected string
+		err := e.journal.db.QueryRowContext(ctx, "SELECT prior_op FROM workspace_transfers WHERE workspace=? AND epoch=?", current.ID, r.Epoch).Scan(&expected)
+		if err != nil {
+			return err
+		}
+		if string(current.ActiveOperation) != expected {
+			return domain.ErrReconciliation
+		}
+		return nil
+	}
+	if err = checkPredecessor(w); err != nil {
+		return StopReceipt{}, err
 	}
 	if w.ActiveOperation != "" {
 		if err = e.journal.requestCancel(ctx, w.ActiveOperation); err != nil {
@@ -947,6 +1078,9 @@ func (e *Engine) stopAndAdopt(ctx context.Context, r WorkspaceRequest, reopen bo
 	if w.Epoch != r.Epoch {
 		return StopReceipt{}, domain.ErrFenced
 	}
+	if err = checkPredecessor(w); err != nil {
+		return StopReceipt{}, err
+	}
 	if w.ActiveOperation != "" {
 		o, err := e.journal.operation(ctx, w.ActiveOperation)
 		if err != nil {
@@ -960,13 +1094,12 @@ func (e *Engine) stopAndAdopt(ctx context.Context, r WorkspaceRequest, reopen bo
 			return StopReceipt{}, domain.ErrReconciliation
 		}
 	}
-	if reopen {
-		w, err = e.journal.completeAdoption(ctx, r)
-	} else {
-		w, err = e.journal.workspace(ctx, r.WorkspaceID)
-	}
+	w, err = e.journal.workspace(ctx, r.WorkspaceID)
 	if err != nil {
 		return StopReceipt{}, err
+	}
+	if reopen {
+		return e.finishTransfer(ctx, r, w)
 	}
 	receipt := StopReceipt{Workspace: w, NoActiveOperations: true}
 	raw, _ := json.Marshal(receipt)

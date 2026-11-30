@@ -530,7 +530,7 @@ func TestStrictLogV4MigrationPreservesIdentityAndLegacyWithoutInventingBudget(t 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = j.db.Exec(`DROP TABLE operation_logs;DROP TABLE log_runs;PRAGMA user_version=4`); err != nil {
+	if _, err = j.db.Exec(`DROP TABLE workspace_transfers;ALTER TABLE workspaces DROP COLUMN transfer_birth_epoch;DROP TABLE operation_logs;DROP TABLE log_runs;PRAGMA user_version=4`); err != nil {
 		t.Fatal(err)
 	}
 	j.db.Close()
@@ -546,7 +546,7 @@ func TestStrictLogV4MigrationPreservesIdentityAndLegacyWithoutInventingBudget(t 
 	var version, counts int
 	j.db.QueryRow(`PRAGMA user_version`).Scan(&version)
 	j.db.QueryRow(`SELECT count(*) FROM log_runs`).Scan(&counts)
-	if version != 5 || counts != 0 {
+	if version != 6 || counts != 0 {
 		t.Fatal("migration invented log budgets")
 	}
 }

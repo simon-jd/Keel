@@ -134,6 +134,7 @@ func (d *Docker) Start(ctx context.Context, s JobSpec) (Job, error) {
 		if err != nil || len(decoded) != 32 || hex.EncodeToString(decoded) != id {
 			return Job{}, domain.ErrReconciliation
 		}
+		s.CreatedContainerID = id
 		if err = s.OnCreated(ctx, id); err != nil {
 			return Job{}, err
 		}
@@ -146,12 +147,7 @@ func (d *Docker) Start(ctx context.Context, s JobSpec) (Job, error) {
 	if s.Capture != nil {
 		return d.startCaptured(ctx, s)
 	}
-	if s.BeforeStart != nil {
-		if err := s.BeforeStart(ctx); err != nil {
-			return Job{}, err
-		}
-	}
-	if _, err := d.run(ctx, "start", s.ID); err != nil {
+	if err := d.startContainer(ctx, s); err != nil {
 		return Job{}, err
 	}
 	if d.Fault != nil {
@@ -160,6 +156,24 @@ func (d *Docker) Start(ctx context.Context, s JobSpec) (Job, error) {
 		}
 	}
 	return d.Inspect(ctx, s.ID)
+}
+
+func (*Docker) EnforcesStartIntent() bool { return true }
+
+// Both Docker transports commit start intent before invoking the start command.
+func (d *Docker) startContainer(ctx context.Context, s JobSpec) error {
+	if s.BeforeStart != nil {
+		if err := s.BeforeStart(ctx); err != nil {
+			return err
+		}
+		if d.Fault != nil {
+			if err := d.Fault("after_start_intent", s); err != nil {
+				return err
+			}
+		}
+	}
+	_, err := d.run(ctx, "start", s.ID)
+	return err
 }
 
 func (d *Docker) Inspect(ctx context.Context, id string) (Job, error) {
@@ -189,7 +203,7 @@ func (d *Docker) Inspect(ctx context.Context, id string) (Job, error) {
 		return Job{}, fmt.Errorf("%w: foreign or malformed job", domain.ErrConflict)
 	}
 	r := rows[0]
-	job := Job{ID: id, ContainerID: r.ID, ContainerName: r.Name, StrictLogs: r.HostConfig.LogConfig.Type == "none", Running: r.State.Running, ExitCode: r.State.ExitCode, Started: r.State.StartedAt != "" && !strings.HasPrefix(r.State.StartedAt, "0001-"), Error: r.State.Error}
+	job := Job{ID: id, OperationID: domain.ID(r.Config.Labels["forge.operation_id"]), ContainerID: r.ID, ContainerName: r.Name, StrictLogs: r.HostConfig.LogConfig.Type == "none", Running: r.State.Running, ExitCode: r.State.ExitCode, Started: r.State.StartedAt != "" && !strings.HasPrefix(r.State.StartedAt, "0001-"), Error: r.State.Error}
 	if !job.Running && !job.StrictLogs {
 		logs, err := d.runOutput(ctx, true, "logs", id)
 		if err != nil {
