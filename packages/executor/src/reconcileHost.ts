@@ -8,7 +8,7 @@ import { type AssignmentRequest, isInstalledOwner, sameAssignmentId, type Worksp
 import { isClosed, loadRun, terminalStatuses } from './claims.js';
 import { closePaidReservations } from './closedPaid.js';
 import { transaction } from './database.js';
-import { activeEntry, matchesPaidBinding, ReconcileStore, type KernelEntry } from './reconcileStore.js';
+import { activeEntry, paidAssignment, ReconcileStore, type KernelEntry } from './reconcileStore.js';
 import { recoverRun, type EvidenceReader, type ReconcileDeps, type ToolRecovery } from './reconcile.js';
 import { validAuthorizationSource, type AuthorizationSource, type Enrollment, type PaidBinding } from './reconcileContext.js';
 import { installSessionSchema, withClient } from './sessionSchema.js';
@@ -41,7 +41,7 @@ export interface ExecutorHost {
   close(): Promise<void>;
 }
 type Mode = 'start' | 'resume' | 'cold';
-type Held = Checkpoint & { executorStage?: string; executorPauseGeneration?: string; executorReload?: { key: string; generation: string } };
+type Held = Checkpoint & { executorDeliveryKey?: string; executorStage?: string; executorPauseGeneration?: string; executorReload?: { key: string; generation: string } };
 type Candidate = { id: string; fingerprint: string; kind: 'paid' | 'consumed' | 'staged' | 'invalid'; key: string; seq: number };
 type RecoveryJob = { id: string; direct: boolean };
 const maxBackgroundRuns = 4;
@@ -50,9 +50,25 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 async function locate(db: Client, id: string, tenant: string) {
   return (await db.query<Enrollment>('SELECT * FROM executor_enrollments WHERE run_id=$1 AND tenant_id=$2', [id, tenant])).rows[0];
 }
+// Both discovery and the locked frontier use the durable paid action and terminal
+// transport claim. The result may have settled after the original pause was saved.
+const settledDelivery = `
+  SELECT a.action_key FROM actions a JOIN actions rc ON rc.run_id=a.run_id AND rc.action_key='rc:'||a.action_key
+  WHERE a.run_id=j.id AND a.action_key=j.cp->'result'->'approval'->>'actionKey'
+    AND a.tool=j.cp->'pending'->0->>'name' AND a.status IN ('PENDING','UNKNOWN','SUCCEEDED')
+    AND rc.tool='reconcile' AND rc.args_hash='reconcile' AND rc.status IN ('SUCCEEDED','FAILED')
+    AND rc.result_json->>'outcome' IN ('receipt','resent')
+    AND NOT EXISTS (
+      SELECT FROM run_events pause JOIN run_events d ON d.run_id=pause.run_id AND d.seq=pause.seq-1
+      WHERE pause.run_id=j.id AND pause.type='waiting_approval'
+        AND pause.payload_json->>'generation'=j.cp->>'executorPauseGeneration' AND d.type='executor_diagnostic')`;
+
 async function frontier(db: Client, n: Enrollment, adapters: ReadonlyMap<string, ToolRecovery>): Promise<Candidate | undefined> {
   const run = await loadRun(db, n.run_id), cp = run.budget_json as Held;
-  if (run.tenant_id !== n.tenant_id || isClosed(run) || cp.result) return;
+  const retryDelivery = run.status === 'NEEDS_APPROVAL' && cp.result?.errorCode === 'ACTION_UNKNOWN' &&
+    (await db.query(`SELECT 1 FROM (SELECT id,budget_json cp FROM runs WHERE id=$1) j WHERE EXISTS (${settledDelivery})`,
+      [n.run_id])).rowCount === 1;
+  if (run.tenant_id !== n.tenant_id || isClosed(run) || (cp.result && !retryDelivery)) return;
   const pending = cp.pending[0], fingerprint = hash(cp);
   const items = await db.query<{ action_key: string; tool: string; args_hash: string; pin: PaidBinding; status: string; result: unknown; step_status: string; step: { id: string; name: string; args: unknown; result?: unknown }; settled: string }>(
     "SELECT e.payload_json AS pin,a.action_key,a.tool,a.args_hash,a.status,a.result_json AS result,s.status AS step_status,s.payload_json AS step,rc.result_json->>'outcome' AS settled " +
@@ -66,11 +82,12 @@ async function frontier(db: Client, n: Enrollment, adapters: ReadonlyMap<string,
     if (event.rowCount === 1) return { ...base, kind: 'staged', key: cp.executorStage, seq: Number(event.rows[0].seq) };
     return;
   }
-  if (run.status !== 'RUNNING') return;
+  if (run.status !== 'RUNNING' && !retryDelivery) return;
   let continuation: Candidate | undefined;
   for (const row of items.rows) {
     const { pin, step } = row;
-    if (!await matchesPaidBinding(db, row, n, row.action_key, adapters.get(row.tool))) continue;
+    if (retryDelivery && (row.action_key !== cp.result?.approval?.actionKey || !['receipt', 'resent'].includes(row.settled))) continue;
+    if (!await paidAssignment(db, row, n, row.action_key, adapters.get(row.tool))) continue;
     const bound = { ...base, key: pin.actionKey, seq: pin.seq };
     if (pending && pending.id === pin.callId && actionKey(n.run_id, pending.seq, pending.name, pending.args) === pin.actionKey &&
       ['PENDING', 'UNKNOWN', 'SUCCEEDED'].includes(row.status)) {
@@ -80,6 +97,7 @@ async function frontier(db: Client, n: Enrollment, adapters: ReadonlyMap<string,
     if (!continuation && row.status === 'SUCCEEDED' && row.step_status === 'SUCCEEDED' && ['receipt', 'resent'].includes(row.settled) &&
       'result' in step && canonical(step.result) === canonical(row.result)) continuation = { ...bound, kind: 'consumed' };
   }
+  if (retryDelivery) return;
   if (pending && adapters.has(pending.name)) {
     const key = actionKey(n.run_id, pending.seq, pending.name, pending.args);
     const paid = await db.query("SELECT s.payload_json AS step FROM actions a JOIN steps s ON s.run_id=a.run_id AND s.seq=$3 AND s.kind='tool' " +
@@ -107,7 +125,7 @@ export class SessionHost implements ExecutorHost {
   constructor(readonly config: ExecutorHostConfig) {
     const adapters = new Map<string, ToolRecovery>();
     for (const pair of config.adapters) {
-      if (!pair.tool.sideEffect || pair.tool.name !== pair.recovery.tool || adapters.has(pair.tool.name)) throw Error('invalid managed tool registration');
+      if ((!pair.tool.sideEffect && !pair.tool.lookup) || pair.tool.name !== pair.recovery.tool || adapters.has(pair.tool.name)) throw Error('invalid managed tool registration');
       adapters.set(pair.tool.name, pair.recovery);
     }
     this.adapters = adapters;
@@ -168,7 +186,12 @@ export class SessionHost implements ExecutorHost {
           if (candidate?.kind === 'paid') {
             const saved = await withClient(this.config.connectionString, db => db.query(
               "SELECT payload_json p FROM run_events WHERE run_id=$1 AND type='executor_reservation' AND payload_json->>'actionKey'=$2", [n.run_id, binding.actionKey]));
-            if (saved.rowCount !== 1 || !await entry.authorization(binding, call.args, saved.rows[0].p.source)) throw Error('paid authorization changed');
+            const prior = saved.rowCount === 1 ? saved.rows[0].p.source : undefined;
+            if (!validAuthorizationSource(prior) || !await entry.authorization(binding, call.args, prior))
+              throw Error('paid authorization changed');
+            // PreTool already preceded the committed charge. Supply this one
+            // revalidated binding to authorizeCall before the paid lookup.
+            if (prior.kind === 'policy') approvals.push(binding);
           }
         }
       },
@@ -215,7 +238,7 @@ export class SessionHost implements ExecutorHost {
       const generation = randomUUID(), approval = { tenantId: n.tenant_id, runId: n.run_id, tool: call.name, actionKey: key, argsHash: hash(call.args) };
       const result: RunResult = { status: 'NEEDS_APPROVAL', errorCode: 'ACTION_UNKNOWN', budget: cp.used, approval };
       const updated = { ...cp, result, executorPauseGeneration: generation };
-      delete updated.executorStage; delete updated.executorReload;
+      delete updated.executorStage; delete updated.executorReload; delete updated.executorDeliveryKey;
       await db.query("UPDATE runs SET status='NEEDS_APPROVAL',budget_json=$2 WHERE id=$1", [n.run_id, updated]);
       await insertRunEvents(db, n.run_id, [{ type: 'executor_diagnostic', payload: { actionKey: key, reason } },
       { type: 'waiting_approval', payload: { actionKey: key, generation, errorCode: 'ACTION_UNKNOWN' } }]);
@@ -288,6 +311,8 @@ export class SessionHost implements ExecutorHost {
           (j.closed AND EXISTS (SELECT FROM actions a WHERE a.run_id=j.id AND a.tool=ANY($5::text[])
             AND a.status IN ('PENDING','UNKNOWN') AND a.result_json->>'kind' IS DISTINCT FROM 'executor_manual'
             AND NOT EXISTS (SELECT FROM actions rc WHERE rc.run_id=j.id AND rc.action_key='rc:'||a.action_key)))
+          OR (NOT j.closed AND j.status='NEEDS_APPROVAL' AND j.cp->'result'->>'errorCode'='ACTION_UNKNOWN'
+            AND j.cp->'pending'->0->>'name'=ANY($5::text[]) AND EXISTS (${settledDelivery}))
           OR (NOT j.closed AND j.cp->>'result' IS NULL AND (
             (j.status='NEEDS_APPROVAL' AND j.cp->>'executorStage' IS NOT NULL AND EXISTS (
               SELECT FROM run_events e WHERE e.run_id=j.id AND e.type='resume_accepted'

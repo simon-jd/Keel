@@ -160,7 +160,9 @@ export function composeSessions(
       id: old.executorStage ?? randomUUID(),
       expectedGeneration: old.executorPauseGeneration ?? ''
     };
-    if (recipe.http?.profile !== 'C0') {
+    // Scheduled recipes have their own bound harness. Only HTTP-mounted profiles
+    // can resume through the harness constructed by the mounted route.
+    if (recipe.http && recipe.http.profile !== 'C0') {
       const response = await activeEntry.run(entry, () => managed.fetch(req));
       if (
         response.ok &&
@@ -176,6 +178,7 @@ export function composeSessions(
         cp.executorPauseGeneration !== old.executorPauseGeneration || cp.executorStage !== old.executorStage)
         return false;
       const previous = cp.result, call = cp.pending[0];
+      let completedStep: Parameters<typeof session.save>[2];
       if (previous && previous.status !== 'NEEDS_APPROVAL') return false;
       if (previous) {
         const requested = previous.approval;
@@ -185,11 +188,22 @@ export function composeSessions(
             requested.argsHash !== hash(call.args) || requested.tenantId !== n.tenant_id ||
             requested.runId !== id || requested.tool !== call.name))
           return false;
+        if (call?.hooked === 'ask') {
+          const paid = await session.action(actionKey(id, call.seq, call.name, call.args));
+          if (paid?.status === 'SUCCEEDED') {
+            // Acknowledge an already completed PostTool ask without rerunning
+            // the action or presenting the same confirmation a second time.
+            cp.messages.push({ role: 'tool', toolCallId: call.id, content: canonical(paid.resultJson) });
+            cp.pending.shift();
+            completedStep = { seq: call.seq, kind: 'tool', status: 'SUCCEEDED',
+              payload: { id: call.id, name: call.name, args: call.args, result: paid.resultJson } };
+          } else delete call.hooked;
+        }
         cp.approvals = requested ? [requested] : [];
         delete cp.result;
       }
       if (previous || cp.queuedInput?.at(-1) !== text) cp.queuedInput = [...(cp.queuedInput ?? []), text];
-      await session.save(cp, 'NEEDS_APPROVAL');
+      await session.save(cp, 'NEEDS_APPROVAL', completedStep);
       return true;
     }));
     if (!staged) return conflict();

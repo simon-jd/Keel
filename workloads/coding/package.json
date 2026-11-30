@@ -1,0 +1,22 @@
+{
+  "name": "coding",
+  "private": true,
+  "type": "module",
+  "exports": { "./loop": "./loop.ts", "./tools": "./tools.ts", "./autoApprove": "./autoApprove.ts" },
+  "scripts": { "test": "vitest run", "typecheck": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "context": "workspace:*",
+    "executor": "workspace:*",
+    "runtime": "workspace:*",
+    "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "10.28.0",
+    "@types/pg": "8.23.1",
+    "agents": "workspace:*",
+    "models": "workspace:*",
+    "pg": "8.23.1",
+    "skills": "workspace:*",
+    "tsx": "4.20.6"
+  }
+}

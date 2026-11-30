@@ -95,3 +95,12 @@ export function canonicalJson(v: unknown): string {
 export function argsSha256(v: unknown): string {
   return createHash('sha256').update(canonicalJson(v), 'utf8').digest('hex');
 }
+
+/** JSONB cannot store U+0000 or unpaired UTF-16 surrogates in strings or object keys. */
+export function fitsJsonb(value: unknown): boolean {
+  if (typeof value === 'string') return !/[\u0000\uD800-\uDFFF]/u.test(value);
+  if (Array.isArray(value)) return value.every(fitsJsonb);
+  if (value && typeof value === 'object')
+    return Object.entries(value).every(([key, child]) => fitsJsonb(key) && fitsJsonb(child));
+  return true;
+}

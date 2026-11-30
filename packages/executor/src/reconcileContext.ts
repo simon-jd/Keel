@@ -41,11 +41,14 @@ export interface PaidBinding extends Approval {
 export interface KernelScope {
   runId: string;
   session: RunSession;
+  signal: AbortSignal;
   db: Client;
   enrollment: Enrollment;
   adapters: ReadonlyMap<string, ToolRecovery>;
   pinned: Map<string, SubmitRequest>;
   revalidate(pin: PaidBinding): Promise<boolean>;
+  // Dispatch has returned, but the kernel has not committed its rendered result.
+  deliveryKey?: string;
   delivered?: { key: string; generation: string };
 }
 export const kernelScope = new AsyncLocalStorage<KernelScope>();

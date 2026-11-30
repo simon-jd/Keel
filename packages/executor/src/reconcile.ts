@@ -2,7 +2,7 @@ import type { Client } from 'pg';
 import { publishedLineage, type AssignmentRequest, type WorkspaceOwner } from './assignment.js';
 import type { Checkpoint } from 'runtime/types';
 import { setTimeout as delay } from 'node:timers/promises';
-import { canonicalJson } from './canonicalJson.js';
+import { canonicalJson, fitsJsonb } from './canonicalJson.js';
 import { exclusively, transaction, withLock } from './database.js';
 import { attempt, claimSendPermit, checkOriginal, display, isClosed, loadRun, LostAuthority, readClaim, repairManual, sender, waiting, writeClaim, type Claim, type RunState, type Status } from './claims.js';
 import { ExecutorError } from './fake.js';
@@ -201,8 +201,12 @@ async function drive(
       else
         delete n.runnerError;
       if (op) {
-        n.operation = op;
-        n.attempts.at(-1)!.terminal = op;
+        // The immutable receipt retains the original bytes when PostgreSQL
+        // cannot represent the optional inline result.
+        const terminal = { ...op };
+        if (terminal.receiptRef && !fitsJsonb(terminal.result)) delete terminal.result;
+        n.operation = terminal;
+        n.attempts.at(-1)!.terminal = terminal;
         n.attempts.at(-1)!.runnerStatus = op.status;
       }
       n.attempts.at(-1)!.phase = 'settled';
@@ -229,6 +233,7 @@ async function drive(
         await authorized();
       } catch (error) {
         if (!(error instanceof LostAuthority)) throw error;
+        checkAbort(d);
         const evidence = await d.facts?.inspect(body, a);
         if (!evidence || evidence.kind === 'unavailable') return waiting(key, 'lease_fenced', row);
         fact = evidence;
@@ -237,6 +242,7 @@ async function drive(
       }
       if (!fact) {
         try {
+          checkAbort(d);
           op = await d.executor.inspectOperation(owner!.binding, a.operationId);
         } catch (error) {
           if (faultCode(error) === 'workspace_retired') return settle('manual', 'workspace_retired');
@@ -305,6 +311,7 @@ async function drive(
       checkAbort(d);
       await authorized();
       try {
+        checkAbort(d);
         op = await d.executor.cancelOperation(owner!.binding, a.operationId);
       } catch (error) {
         if (faultCode(error) === 'reconciliation_required')
@@ -352,6 +359,7 @@ async function drive(
     await permit();
     sent.add(current.operationId);
     try {
+      checkAbort(d);
       op = await d.executor.startOperation({
         binding: owner!.binding,
         operationId: current.operationId,
@@ -368,6 +376,7 @@ async function drive(
       checkAbort(d);
       await authorized();
       try {
+        checkAbort(d);
         op = await d.executor.inspectOperation(owner!.binding, current.operationId);
       } catch (inspectError) {
         if (faultCode(inspectError) === 'workspace_retired') return settle('manual', 'workspace_retired');
@@ -407,11 +416,14 @@ async function submit(
 export function submitOperation(req: SubmitRequest, d: ReconcileDeps): Promise<ReconcileOutcome> {
   return submit(req, d, false);
 }
-export function submitFromTool(req: SubmitRequest, d: ReconcileDeps): Promise<ReconcileOutcome> {
+export async function submitFromTool(req: SubmitRequest, d: ReconcileDeps): Promise<ReconcileOutcome> {
   const scope = kernelScope.getStore(), pin = scope?.pinned.get(req.actionKey);
   if (scope?.runId !== req.runId || !pin || canonicalJson(pin) !== canonicalJson(req))
     throw new ExecutorError('ACTION_UNKNOWN', 'no authorized paid tool binding');
-  return submit(req, { ...d, db: scope.db }, true);
+  const signal = d.signal ? AbortSignal.any([scope.signal, d.signal]) : scope.signal;
+  const outcome = await submit(req, { ...d, db: scope.db, signal }, true);
+  scope.deliveryKey = req.actionKey;
+  return outcome;
 }
 export async function recoverRun(runId: string, d: ReconcileDeps): Promise<ReconcileOutcome[]> {
   checkAbort(d);
@@ -442,12 +454,27 @@ export async function recoverRun(runId: string, d: ReconcileDeps): Promise<Recon
       }) ?? []);
 }
 
+/** Return the committed intent, including its original workspace revision, only
+ * to the adapter handling this enrolled kernel call. */
+export async function reservedToolIntent(key: string, adapter: ToolRecovery) {
+  const scope = kernelScope.getStore();
+  if (!scope || scope.adapters.get(adapter.tool) !== adapter)
+    throw new ExecutorError('ACTION_UNKNOWN', 'no enrolled tool adapter');
+  const pin = await paidBinding(scope, key);
+  if (pin.tool !== adapter.tool || !await scope.revalidate(pin))
+    throw new ExecutorError('ACTION_UNKNOWN', 'tool reservation is no longer authorized');
+  const signal = adapter.deps.signal ? AbortSignal.any([scope.signal, adapter.deps.signal]) : scope.signal;
+  return { request: pin.request, signal, callId: pin.callId, seq: pin.seq, sourceDigest: pin.sourceDigest };
+}
+
 /** Called only by the enrolled tool's authorized kernel lookup. A paid call must
  * never return the kernel's generic done sentinel or reserve another unit. */
 export async function lookupReconcile(key: string, adapter: ToolRecovery): Promise<'done' | 'absent'> {
   const scope = kernelScope.getStore();
   if (!scope || scope.adapters.get(adapter.tool) !== adapter)
     throw new ExecutorError('ACTION_UNKNOWN', 'unbound executor lookup');
+  if (scope.deliveryKey === key)
+    throw new ExecutorError('ACTION_UNKNOWN', 'dispatch requires later reconciliation');
   const pin = await paidBinding(scope, key);
   const run = await scope.session.load();
   const call = (run?.budgetJson as Checkpoint | undefined)?.pending[0];
@@ -470,12 +497,14 @@ export async function lookupReconcile(key: string, adapter: ToolRecovery): Promi
       throw new ExecutorError('ACTION_UNKNOWN', 'executor intent changed');
   }
   scope.pinned.set(key, pin.request);
-  const outcome = await submit(pin.request, { ...adapter.deps, db }, true, pin.assignmentId);
+  const signal = adapter.deps.signal ? AbortSignal.any([scope.signal, adapter.deps.signal]) : scope.signal;
+  const outcome = await submit(pin.request, { ...adapter.deps, db, signal }, true, pin.assignmentId);
   if (outcome.outcome !== 'receipt' && outcome.outcome !== 'resent')
     throw new ExecutorError('ACTION_UNKNOWN', outcome.reason ?? 'unsettled executor intent');
   const settled = await exclusively(db, () => readClaim(db, key));
   if (!settled || canonical(display(settled)) !== canonical(outcome))
     throw new ExecutorError('ACTION_UNKNOWN', 'missing settled receipt');
+  scope.deliveryKey = key;
   const rendered = canonical(await adapter.render(outcome) ?? null);
   const generation = randomUUID();
   await exclusively(

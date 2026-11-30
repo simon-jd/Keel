@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { actionKey, canonical, hash } from 'runtime/actions';
+import { cancelFrame } from 'runtime/frames';
 import { PostgresStore, type EventInput, type RunSession } from 'runtime/store';
 import type { Approval, Checkpoint, RunResult } from 'runtime/types';
-import { publishedLineage } from './assignment.js';
+import { publishedLineage, type AssignmentRequest } from './assignment.js';
 import { transaction } from './database.js';
 import { checkOriginal, sender } from './claims.js';
 import { ExecutorError } from './fake.js';
@@ -34,6 +35,7 @@ export const mountedEntry = new AsyncLocalStorage<(id: string) => Promise<Kernel
 
 type ManagedCheckpoint = Checkpoint & {
   executorPauseGeneration?: string;
+  executorDeliveryKey?: string;
   executorReload?: { key: string; generation: string };
   executorStage?: string;
 };
@@ -42,6 +44,8 @@ const refuse = (message: string): never => {
 };
 const asResult = (result: unknown): Partial<RunResult> | undefined =>
   typeof result === 'object' && result !== null ? result as Partial<RunResult> : undefined;
+
+class ReloadUnsettledCall extends Error {}
 
 export class ReconcileStore extends PostgresStore {
   private readonly physical: PostgresStore;
@@ -78,9 +82,13 @@ export class ReconcileStore extends PostgresStore {
           enrollment.task.tenantId !== entry.tenantId)
           return refuse('executor enrollment mismatch');
         await entry.enter(session, enrollment);
+        const inherited = cancelFrame.getStore();
+        const signals = [entry.signal, session.signal];
+        if (inherited) signals.push(inherited);
         const scope: KernelScope = {
           runId: id,
           session,
+          signal: AbortSignal.any(signals),
           db,
           enrollment,
           adapters: this.adapters,
@@ -105,7 +113,13 @@ export class ReconcileStore extends PostgresStore {
           const consumed = new Set<string>();
           for (; ;) {
             delete scope.delivered;
-            const value = await work(session);
+            let value: T;
+            try {
+              value = await work(session);
+            } catch (error) {
+              if (error instanceof ReloadUnsettledCall) continue;
+              throw error;
+            }
             const delivered = scope.delivered as KernelScope['delivered'];
             const pause = asResult(value);
             if (
@@ -138,6 +152,18 @@ export class ReconcileStore extends PostgresStore {
 
   private wrapSession(session: RunSession, entry: KernelEntry, scope: KernelScope) {
     const enrollment = scope.enrollment;
+    const mark = session.markAction.bind(session);
+    session.markAction = async (key, status, result) => {
+      if (status === 'FAILED' && scope.deliveryKey === key) {
+        // A pure tool normally fails locally. Its managed dispatch can still
+        // have a runner receipt. Re-enter the kernel at the paid UNKNOWN row
+        // to pause normally without another send, charge or SessionEnd hook.
+        await mark(key, 'UNKNOWN');
+        throw new ReloadUnsettledCall();
+      }
+      await mark(key, status, result);
+      if (status === 'SUCCEEDED' && scope.deliveryKey === key) delete scope.deliveryKey;
+    };
     const reserve = session.reserveAction.bind(session);
     session.reserveAction = async (cp, key, tool, argsHash, step, extras) => {
       const adapter = this.adapters.get(tool);
@@ -153,7 +179,7 @@ export class ReconcileStore extends PostgresStore {
         Approval = { tenantId: enrollment.tenant_id, runId: scope.runId, tool, argsHash, actionKey: key };
       const source = await entry.authorization(approval, call!.args);
       if (!validAuthorizationSource(source)) return refuse('executor reservation lacks current authority');
-      const request = await adapter.pinIntent(scope.runId, key, call!.args);
+      const request = await adapter.pinIntent(scope.runId, key, call!.args, scope.signal);
       checkOriginal(request);
       const expected = { tool, argsHash, adapterVersion: adapter.adapterVersion };
       const owner = adapter.deps.owners.get(request.binding.workspaceId);
@@ -193,6 +219,7 @@ export class ReconcileStore extends PostgresStore {
     const capture = async (cp: ManagedCheckpoint, status: string, existing: EventInput[] = []) => {
       const events = [...existing], result = cp.result, key = result?.approval?.actionKey;
       const delivered = scope.delivered;
+      delete cp.executorDeliveryKey;
       if (
         delivered && delivered.key === key && result?.errorCode === 'ACTION_UNKNOWN' &&
         (await session.action(delivered.key))?.status === 'SUCCEEDED') {
@@ -249,6 +276,14 @@ export class ReconcileStore extends PostgresStore {
     session.save = async (checkpoint, status = 'RUNNING', step, extras) => {
       const cp = structuredClone(checkpoint);
       const saved = await capture(cp, status, extras?.events);
+      if (step?.kind === 'tool' && step.status === 'SUCCEEDED') {
+        const result = step.payload as { name: string; id: string };
+        const presentation = this.adapters.get(result.name)?.presentationEvents;
+        const message = cp.messages.at(-1);
+        if (presentation && message?.role === 'tool' && message.toolCallId === result.id) {
+          saved.events.push(...await presentation(scope.runId, step.seq, result.id, message.content));
+        }
+      }
       await save(cp, saved.status, step, { ...extras, events: saved.events });
       if (saved.status === 'RUNNING' && step?.kind === 'tool' && step.status === 'SUCCEEDED') {
         const payload = step.payload as {
@@ -282,8 +317,8 @@ interface ReservationEvidence {
 
 /** Both discovery and the live lookup validate the original host enrollment
  * against independent action, step and workspace records. */
-export async function matchesPaidBinding(
-  db: Client, evidence: ReservationEvidence, n: Enrollment, key: string, adapter?: ToolRecovery): Promise<boolean> {
+export async function paidAssignment(
+  db: Client, evidence: ReservationEvidence, n: Enrollment, key: string, adapter?: ToolRecovery): Promise<AssignmentRequest | undefined> {
   const { pin, step, tool, args_hash } = evidence;
   if (
     !pin?.request?.binding || !validAuthorizationSource(pin.source) || !step || !adapter ||
@@ -296,17 +331,17 @@ export async function matchesPaidBinding(
     pin.request.binding.tenantId !== n.tenant_id ||
     canonical(pin.request.toolBinding ?? null) !==
     canonical({ tool, argsHash: args_hash, adapterVersion: pin.adapterVersion }))
-    return false;
+    return;
   try {
     checkOriginal(pin.request);
   } catch (error) {
-    if (error instanceof ExecutorError) return false;
+    if (error instanceof ExecutorError) return;
     throw error;
   }
-  return Boolean(await publishedLineage(db, n.assignment_id, pin.assignmentId, pin.request.binding));
+  return publishedLineage(db, n.assignment_id, pin.assignmentId, pin.request.binding);
 }
 
-export async function paidBinding(scope: KernelScope, key: string): Promise<PaidBinding> {
+export async function paidBinding(scope: KernelScope, key: string): Promise<PaidBinding & { sourceDigest: string }> {
   const rows = await scope.db.query<ReservationEvidence>(
     "SELECT v.payload_json AS pin,s.payload_json AS step,a.tool,a.args_hash FROM public.run_events v " +
     "JOIN public.steps s ON s.run_id=v.run_id AND s.seq::text=v.payload_json->>'seq' AND s.kind='tool' " +
@@ -315,7 +350,8 @@ export async function paidBinding(scope: KernelScope, key: string): Promise<Paid
     [scope.runId, key]);
   if (rows.rowCount !== 1) return refuse('missing or ambiguous paid binding');
   const evidence = rows.rows[0]!;
-  if (!await matchesPaidBinding(scope.db, evidence, scope.enrollment, key, scope.adapters.get(evidence.tool)))
+  const assignment = await paidAssignment(scope.db, evidence, scope.enrollment, key, scope.adapters.get(evidence.tool));
+  if (!assignment)
     return refuse('contradictory paid binding');
-  return evidence.pin;
+  return { ...evidence.pin, sourceDigest: assignment.sourceDigest };
 }

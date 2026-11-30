@@ -459,6 +459,43 @@ importers:
         specifier: workspace:*
         version: link:../../packages/runtime
 
+  workloads/coding:
+    dependencies:
+      context:
+        specifier: workspace:*
+        version: link:../../packages/context
+      executor:
+        specifier: workspace:*
+        version: link:../../packages/executor
+      runtime:
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      zod:
+        specifier: 4.1.12
+        version: 4.1.12
+    devDependencies:
+      '@testcontainers/postgresql':
+        specifier: 10.28.0
+        version: 10.28.0
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      agents:
+        specifier: workspace:*
+        version: link:../../packages/agents
+      models:
+        specifier: workspace:*
+        version: link:../../packages/models
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      skills:
+        specifier: workspace:*
+        version: link:../../packages/skills
+      tsx:
+        specifier: 4.20.6
+        version: 4.20.6
+
 packages:
 
   '@balena/dockerignore@1.0.2':

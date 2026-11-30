@@ -1,0 +1,51 @@
+import { createHarness, type Harness, type HarnessConfig } from 'runtime/kernel';
+import { cancelFrame } from 'runtime/frames';
+import { canonical, hash } from 'runtime/actions';
+import type { Task } from 'runtime/types';
+import type { AssignmentRequest } from '../../packages/executor/src/assignment.js';
+import type { RegisteredLoop } from '../../packages/executor/src/reconcileHost.js';
+import { activeEntry } from '../../packages/executor/src/reconcileStore.js';
+import { createCodingWorkload, type CodingConfig } from './tools.js';
+
+/** A scheduler supplies a registered assignment and the identity of its pinned
+ * model and optional extensions. The session host validates human decision IDs. */
+export function createCodingLoop(config: Omit<CodingConfig, 'humanApprovals'> & {
+  assignment: AssignmentRequest; task: Task; recipeVersion: string;
+} & Pick<HarnessConfig, 'model' | 'profile' | 'extensions' | 'sampling'>) {
+  const { assignment, task, recipeVersion, profile, model, sampling } = config;
+  if (!recipeVersion || canonical(assignment.binding) !== canonical(config.binding) ||
+    assignment.sourceId !== config.sourceId || assignment.profileId !== config.profileId ||
+    task.tenantId !== assignment.binding.tenantId) throw Error('inconsistent coding recipe');
+  const workload = createCodingWorkload({ ...config, humanApprovals: () => activeEntry.getStore()?.approvals ?? [] });
+  const hooks = workload.extension.hooks!;
+  if (!hooks.every(hook => profile.hooks.includes(hook.name))) throw Error('coding command approval hook is required');
+  const extensions = [workload.extension, ...config.extensions ?? []];
+  const { binding, sandbox } = config;
+  const policyVersion = hash([recipeVersion, config.reconciliation.policyVersion, config.mode, config.profileId,
+    sandbox ? [sandbox.network, sandbox.cpus, sandbox.memoryBytes, sandbox.pids, sandbox.workspaceBytes] : null]);
+  const digest = hash({ version: 'coding/v1', recipeVersion, policyVersion, task, profile, sampling: sampling ?? null,
+    workspace: [binding.tenantId, binding.runId, binding.workspaceId, assignment.runner, assignment.journalId, assignment.sourceId, assignment.sourceDigest],
+    evidence: config.refreshEvidence ?? true, target: config.verifyTarget ?? false,
+    extensions: extensions.map(e => e.name), tools: workload.tools.map(t => t.definition) });
+  let harness: Harness;
+  const recipe: RegisteredLoop = {
+    digest,
+    async assignment() { return assignment; },
+    async mayDrive(id, requested) { return id === config.sessionId && canonical(requested) === canonical(task); },
+    async authorize(requested, a, args, prior) {
+      if (a.runId !== config.sessionId || a.tenantId !== binding.tenantId || a.argsHash !== hash(args) ||
+        canonical(requested) !== canonical(task) || !workload.adapters.some(pair => pair.tool.name === a.tool)) return null;
+      if (prior?.kind === 'human') return prior;
+      if (prior && prior.version !== policyVersion) return null;
+      return workload.allowsRead(a, args) || workload.allowsCommand(a, args) ? { kind: 'policy', version: policyVersion } : null;
+    },
+    bind(store) {
+      harness = createHarness({ store, profile, model, tools: workload.tools, approvals: workload.approvals,
+        extensions, ...(sampling ? { sampling } : {}) });
+    },
+    drive(id, requested, invocation, signal) {
+      return cancelFrame.run(signal, () => invocation === 'start' ? harness.run(id, requested) : harness.resume(id));
+    },
+  };
+  return { recipe, adapters: workload.adapters };
+}

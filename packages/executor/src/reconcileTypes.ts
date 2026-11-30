@@ -1,3 +1,4 @@
+import type { EventInput } from 'runtime/store';
 import type { Client } from 'pg';
 import type { WorkspaceOwner } from './assignment.js';
 import type { Executor, Operation, OpStatus, ToolKind, WorkspaceBinding } from './types.js';
@@ -88,9 +89,11 @@ export interface ToolRecovery {
   tool: string;
   adapterVersion: string;
   deps: ReconcileDeps;
-  pinIntent(runId: string, key: string, args: unknown): Promise<SubmitRequest>;
+  pinIntent(runId: string, key: string, args: unknown, signal: AbortSignal): Promise<SubmitRequest>;
   fromPending(runId: string, key: string, args: unknown): Promise<SubmitRequest>;
   render(outcome: ReconcileOutcome): Promise<unknown>;
+  /** Metadata for a PostTool rewrite, committed atomically with its displayed message. */
+  presentationEvents?(runId: string, seq: number, callId: string, content: string): Promise<EventInput[]>;
 }
 export type Decision = {
   kind: 'receipt' | 'renew-window-same' | 'resend-same' | 'resend-new-attempt' | 'poll' | 'cancel-for-proof'
