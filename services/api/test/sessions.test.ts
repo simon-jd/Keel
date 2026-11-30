@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import fsPromises, { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, expect, test } from 'vitest';
+import { afterAll, beforeAll, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import type { ChatRequest, ModelClient } from 'models/types';
 import { ApprovalAuthority } from '../../../packages/mcp-servers/common/src/approval.js';
@@ -15,11 +16,15 @@ import type { ActionJournal } from '../../../packages/mcp-servers/common/src/jou
 import { startServer } from '../../../packages/mcp-servers/common/src/server.js';
 import { authConfig, jwt } from '../../../packages/mcp-servers/common/test/helpers.js';
 import { publishedWorkloadProfiles, type SessionWorkloadFactory } from '../../../workloads/common/session.js';
+import { RunSession } from '../../../packages/runtime/src/store.js';
 import type { Profile } from '../../../packages/runtime/src/profiles.js';
 import { currentToolCall, notifyEvidence, takePrecondition } from '../../../packages/runtime/src/evidenceChannel.js';
 import { defineTool } from '../../../packages/runtime/src/tools.js';
 import type { Hook } from '../../../packages/runtime/src/hooks.js';
 import { agent, profile as workerProfile, spawnWorker } from '../../../packages/agents/test/support.js';
+import { composeSessions } from '../../../packages/executor/src/sessions.js';
+import { assigned, database as executorDatabase } from '../../../packages/executor/test/runnerDouble.js';
+import { buildSession, fixtureInput, fixtureToken } from '../../../packages/executor/test/sessionFixture.js';
 import { harnessDatabase } from '../../../packages/runtime/test/harnessDb.js';
 import { closeSessionPools, createSessionsApp } from '../src/routes/sessions.js';
 
@@ -51,10 +56,10 @@ let db: Awaited<ReturnType<typeof harnessDatabase>>;
 beforeAll(async () => { db = await harnessDatabase('api-sessions'); });
 afterAll(async () => { await closeSessionPools(); await db?.client.end(); await db?.container.stop(); });
 
-function post(path: string, data: unknown) {
+function post(path: string, data: unknown, bearer = token) {
   return new Request(`http://localhost${path}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${bearer}` },
     body: JSON.stringify(data),
   });
 }
@@ -125,6 +130,45 @@ function extensionTools(profile: Profile): string[] {
 
 test('profile files cover every published profile', () => {
   expect(profileNames).toEqual(['C0', 'C1', 'C1j', 'C2', 'C2r', 'C3-compact', 'C3-reset', 'C4-compact', 'C4-reset', ...publishedWorkloadProfiles].sort());
+});
+
+const comparisonBudget = { modelCalls: 60, toolCalls: 120 };
+
+for (const profile of ['C0', 'C1']) {
+  test(`trusted comparison budget reaches the ${profile} root checkpoint`, async () => {
+    const options = { token, store: db.store, model: scripted([]) };
+    const input = { agent: 'lead', input: 'reply', profile };
+    for (const rootLoopBudget of [undefined, comparisonBudget]) {
+      const app = createSessionsApp({ ...options, ...(rootLoopBudget ? { rootLoopBudget } : {}) });
+      const rejected = await app.fetch(post('/v1/sessions', { ...input, rootLoopBudget: comparisonBudget }));
+      expect(rejected.status).toBe(400);
+      const started = await app.fetch(post('/v1/sessions', input));
+      expect(started.status).toBe(200);
+      const { runId } = await started.json() as { runId: string };
+      expect((await db.checkpointOf(runId))?.limits).toEqual(rootLoopBudget ?? profiles.get(profile)!.budget);
+      const row = await db.runRow(runId);
+      expect(row?.status).toBe('DONE');
+      if (profile !== 'C0' || rootLoopBudget) {
+        const digest = createHash('sha256').update(readFileSync(new URL(profile + '.json', profileDir))).digest('hex');
+        expect(row?.profile_sha256).toBe(digest);
+        expect((await db.budgetOf(runId))?.limit_json).toEqual(rootLoopBudget ?? profiles.get(profile)!.budget);
+      }
+    }
+  });
+}
+
+test('trusted comparison budget enforces both call caps before dispatch', async () => {
+  for (const budget of [{ modelCalls: 1, toolCalls: 2 }, { modelCalls: 2, toolCalls: 0 }]) {
+    const seen: ChatRequest[] = [];
+    const reads: string[] = [];
+    const tool = { ...lookup, async run() { reads.push('read'); return { ok: true }; } };
+    const app = createSessionsApp({ token, store: db.store, model: scripted(seen), tools: [tool], rootLoopBudget: budget });
+    const started = await app.fetch(post('/v1/sessions', { agent: 'lead', input: 'lookup x', profile: 'C1' }));
+    const { runId } = await started.json() as { runId: string };
+    expect((await db.runRow(runId))?.status).toBe('BUDGET_EXCEEDED');
+    expect(seen).toHaveLength(1);
+    expect(reads).toHaveLength(budget.toolCalls ? 1 : 0);
+  }
 });
 
 const twinSources = ['C3-compact', 'C3-reset', 'C4-compact', 'C4-reset'];
@@ -241,7 +285,8 @@ for (const spelling of ['lower', 'upper']) {
       bindings.push({ id: input.runId, approvals: input.approvals.map(approval => approval.runId) });
       return { tools: input.tools, extensions: [] };
     };
-    const options = { token, store: db.store, model: researcherModel('query'), tools: [query, lookup], workload };
+    const options = { token, store: db.store, model: researcherModel('query'), tools: [query, lookup], workload,
+      ...(spelling === 'upper' ? { rootLoopBudget: comparisonBudget } : {}) };
     const app = createSessionsApp(options);
     const start = await app.fetch(post('/v1/sessions', { agent: 'lead', profile: 'C3-compact-dyn', input: 'inspect' }));
     const { runId } = await start.json() as { runId: string };
@@ -249,6 +294,8 @@ for (const spelling of ['lower', 'upper']) {
       'SELECT id, status, agent FROM runs WHERE parent_run_id=$1', [runId]);
     const childId = childRow.rows[0]!.id;
     expect(childRow.rows).toEqual([{ id: childId, status: 'NEEDS_APPROVAL', agent: 'researcher' }]);
+    expect((await db.budgetOf(runId))?.limit_json).toEqual(options.rootLoopBudget ?? profiles.get('C3-compact-dyn')!.budget);
+    expect((await db.budgetOf(childId))?.limit_json).toEqual({ modelCalls: 3, toolCalls: 3 });
     expect(reads).toEqual([]);
     const cold = createSessionsApp(options);
     const childPath = '/v1/sessions/' + (spelling === 'upper' ? childId.toUpperCase() : childId);
@@ -468,6 +515,95 @@ test('an executor stage requires the mounted host before workload preparation', 
   expect(await db.events(runId)).toEqual(events);
 });
 
+test('both mounted hosts reject a budget mismatch on the same accepted stage', async () => {
+  const database = await executorDatabase();
+  const directory = await mkdtemp(join(tmpdir(), 'hf-mounted-resume-'));
+  try {
+    const { publication } = await assigned(database.db, tenantId, randomUUID());
+    const valid = await buildSession(database.url, { publication, directory, profile: 'C1' });
+    const staged = gate(), releaseValid = gate(), secondPreview = gate(), releaseSecond = gate();
+    const pending: Promise<Response>[] = [];
+    try {
+      const start = await valid.request('', 'POST', { agent: 'unit', profile: 'C1', input: fixtureInput });
+      expect(start.status).toBe(200);
+      const { runId } = await start.json();
+      const path = '/' + runId + '/resume', body = { input: 'approved once' };
+      const events = async () => (await database.db.query(
+        'SELECT type,payload_json FROM run_events WHERE run_id=$1 ORDER BY seq', [runId])).rows;
+      const row = async () => (await database.db.query(
+        'SELECT status,budget_json FROM runs WHERE id=$1', [runId])).rows[0];
+
+      // Pause the valid caller between its committed approval and its kernel acquisition.
+      const withRun = valid.host.store.withRun.bind(valid.host.store);
+      valid.host.store.withRun = async (id, work) => {
+        valid.host.store.withRun = withRun;
+        const result = await withRun(id, work);
+        staged.open();
+        await releaseValid.ready;
+        return result;
+      };
+      const validResume = valid.request(path, 'POST', body);
+      pending.push(validResume);
+      await Promise.race([staged.ready, validResume.then(() => { throw Error('resume ended before staging'); })]);
+      const prior = await events(), original = await row();
+      expect(original.budget_json.queuedInput).toEqual([body.input]);
+      expect(prior.filter(e => e.type === 'resume_accepted')).toMatchObject([
+        { payload_json: { requestId: original.budget_json.executorStage } },
+      ]);
+
+      const calls: ChatRequest[] = [];
+      function mismatched(workload?: SessionWorkloadFactory, afterRoute?: () => Promise<void>) {
+        const routes = composeSessions(valid.host, (store, tools) => {
+          const app = createSessionsApp({ store, tools, model: scripted(calls), token: fixtureToken,
+            tenantId, rootLoopBudget: comparisonBudget, ...(workload && { workload }) });
+          return { async fetch(request) {
+            const response = await app.fetch(request);
+            await afterRoute?.();
+            return response;
+          } };
+        });
+        const reply = Promise.resolve(routes.app.fetch(post('/v1/sessions' + path, body, fixtureToken)));
+        pending.push(reply);
+        return reply;
+      }
+      // Both routes read the original stage. The second caller finishes while the
+      // first caller is between its inner route and the executor's response handling.
+      const second = mismatched(async ({ tools }) => {
+        secondPreview.open();
+        await releaseSecond.ready;
+        return { tools, extensions: [] };
+      });
+      await Promise.race([secondPreview.ready, second.then(() => { throw Error('resume ended before preview'); })]);
+      const first = mismatched(undefined, async () => { releaseSecond.open(); await second; });
+      const replies = await Promise.all([first, second]);
+      expect(replies.map(r => r.status)).toEqual([409, 409]);
+      expect(await Promise.all(replies.map(r => r.json()))).toEqual([{ error: 'CONFLICT' }, { error: 'CONFLICT' }]);
+      expect((await events()).slice(prior.length)).toMatchObject([
+        { type: 'executor_diagnostic', payload_json: { reason: 'RUN_INPUT_MISMATCH' } },
+        { type: 'waiting_approval' },
+      ]);
+      const rejected = await row();
+      expect(rejected.status).toBe('NEEDS_APPROVAL');
+      expect(rejected.budget_json.executorStage).toBeUndefined();
+      expect(rejected.budget_json.queuedInput).toEqual(original.budget_json.queuedInput);
+      expect(rejected.budget_json.used).toEqual(original.budget_json.used);
+      expect(calls).toEqual([]);
+      releaseValid.open();
+      expect((await validResume).status).toBe(409);
+      expect((await valid.request(path, 'POST', { input: 'continue' })).status).toBe(200);
+      expect((await row()).status).toBe('DONE');
+    } finally {
+      releaseSecond.open();
+      releaseValid.open();
+      await Promise.allSettled(pending);
+      await valid.close();
+    }
+  } finally {
+    await database.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}, 60_000);
+
 test('synchronous start returns the admitted run ID when its terminal save fails', async () => {
   const calls: string[] = [];
   const model: ModelClient = { async *stream(_req, ctx) {
@@ -521,12 +657,22 @@ async function pausedWrite(twice = false) {
 test('cold resume reports tool drift and preserves the approval for a valid retry', async () => {
   const { app, options, effects, runId, path } = await pausedWrite();
   const before = await db.checkpointOf(runId);
-  const changed = createSessionsApp({ ...options, workload: () => ({ tools: [], extensions: [] }) });
-  const rejected = await changed.fetch(post(path + '/resume', { input: 'rejected' }));
-  expect(rejected.status).toBe(409);
-  expect(await rejected.json()).toEqual({ error: 'CONFLICT' });
-  expect(await db.checkpointOf(runId)).toEqual(before);
-  expect(effects).toEqual([]);
+  const saves = vi.spyOn(RunSession.prototype, 'save').mockRejectedValue(Error('unexpected checkpoint write'));
+  try {
+    const resized = createSessionsApp({ ...options, rootLoopBudget: comparisonBudget });
+    expect((await resized.fetch(post(path + '/resume', { input: 'different budget' }))).status).toBe(409);
+    expect(await db.checkpointOf(runId)).toEqual(before);
+    expect(effects).toEqual([]);
+    const changed = createSessionsApp({ ...options, workload: () => ({ tools: [], extensions: [] }) });
+    const rejected = await changed.fetch(post(path + '/resume', { input: 'rejected' }));
+    expect(rejected.status).toBe(409);
+    expect(await rejected.json()).toEqual({ error: 'CONFLICT' });
+    expect(await db.checkpointOf(runId)).toEqual(before);
+    expect(effects).toEqual([]);
+    expect(saves).not.toHaveBeenCalled();
+  } finally {
+    saves.mockRestore();
+  }
   expect((await app.fetch(post(path + '/resume', { input: 'accepted' }))).status).toBe(200);
   expect(effects).toEqual([runId]);
 });
@@ -1448,7 +1594,7 @@ test('a failed waiting_approval insert leaves the committed continuation in plac
   expect((await db.events(runId)).length).toBe(beforeReplay.length + 1);
 });
 
-test('C0 resume continues runAgent and each human message follows the tool results', async () => {
+test.each([false, true])('C0 cold resume preserves approval order (comparison budget %s)', async comparison => {
   let pings = 0;
   const schema = z.object({ q: z.string() }).strict();
   // Read-only tools never reach the journal; a write tool would need a real one.
@@ -1469,7 +1615,9 @@ test('C0 resume continues runAgent and each human message follows the tool resul
         else yield { text: 'pinged' };
       },
     };
-    const app = createSessionsApp({ model, token, store: db.store, tenantId, tools: [lookup], bridges: [live] });
+    const options = { model, token, store: db.store, tenantId, tools: [lookup], bridges: [live],
+      ...(comparison ? { rootLoopBudget: comparisonBudget } : {}) };
+    const app = createSessionsApp(options);
     const started = await app.fetch(post('/v1/sessions', { agent: 'researcher', input: 'ping twice', profile: 'C0', background: false }));
     expect(started.status, JSON.stringify(await started.clone().json())).toBe(200);
     const { runId } = await started.json() as { runId: string };
@@ -1477,7 +1625,28 @@ test('C0 resume continues runAgent and each human message follows the tool resul
     const paused = await (await app.fetch(get(`/v1/sessions/${runId}`))).json() as { status: string; result?: { errorCode?: string } };
     expect(paused).toMatchObject({ status: 'WAITING_APPROVAL', result: { errorCode: 'APPROVAL_REQUIRED' } });
     expect(pings).toBe(0);
-    const first = await app.fetch(post(`/v1/sessions/${runId}/resume`, { input: 'approve the first ping' }));
+    const checkpoint = await db.checkpointOf(runId);
+    const resumePath = `/v1/sessions/${runId}/resume`;
+    const changedProfile = { ...profiles.get('C0')!, budget: { modelCalls: 7, toolCalls: 16 } };
+    const read = vi.spyOn(fsPromises, 'readFile').mockResolvedValueOnce(Buffer.from(JSON.stringify(changedProfile)));
+    syncBuiltinESMExports();
+    const saves = vi.spyOn(RunSession.prototype, 'save');
+    try {
+      const drift = await createSessionsApp(options).fetch(post(resumePath, { input: 'stale profile' }));
+      expect(read).toHaveBeenCalledWith(new URL('C0.json', profileDir));
+      expect(drift.status).toBe(409);
+      const resized = createSessionsApp({ ...options, rootLoopBudget: { modelCalls: 45, toolCalls: 90 } });
+      expect((await resized.fetch(post(resumePath, { input: 'different budget' }))).status).toBe(409);
+      // A crash immediately after the first save must not leave a rejected approval on disk.
+      expect(saves).not.toHaveBeenCalled();
+    } finally {
+      saves.mockRestore();
+      read.mockRestore();
+      syncBuiltinESMExports();
+    }
+    expect(await db.checkpointOf(runId)).toEqual(checkpoint);
+    expect(pings).toBe(0);
+    const first = await createSessionsApp(options).fetch(post(`/v1/sessions/${runId}/resume`, { input: 'approve the first ping' }));
     expect(first.status, JSON.stringify(await first.clone().json())).toBe(200);
     expect(((await (await app.fetch(get(`/v1/sessions/${runId}`))).json()) as { status: string }).status).toBe('WAITING_APPROVAL');
     expect(pings).toBe(1);
@@ -1491,13 +1660,20 @@ test('C0 resume continues runAgent and each human message follows the tool resul
     expect(rolesOf(seen[1]!.messages)).toEqual([
       'user:ping twice', 'assistant:p1+p2', 'tool:p1', 'tool:p2', 'user:approve the first ping', 'user:approve the second ping',
     ]);
-    expect((await db.runRow(runId))?.profile ?? null).toBeNull();
+    const row = await db.runRow(runId);
+    expect(row?.profile).toBe(comparison ? 'C0' : null);
+    const digest = createHash('sha256').update(readFileSync(new URL('C0.json', profileDir))).digest('hex');
+    expect(row?.profile_sha256).toBe(comparison ? digest : null);
+    if (comparison) expect((await db.budgetOf(runId))?.used_json).toEqual({ modelCalls: 2, toolCalls: 2 });
   } finally {
     await server.close();
   }
 });
 
-test('a resume SIGKILLed after its commit is retried by another app and writes once', async () => {
+test.each([
+  { name: 'a resume SIGKILLed after its commit is retried by another app and writes once', sameBudget: true },
+  { name: 'a C1 budget mismatch cannot reach the resume commit failpoint', sameBudget: false },
+])('$name', async ({ sameBudget }) => {
   let effects = 0;
   const writeTool = defineTool({
     name: 'write_record',
@@ -1514,11 +1690,14 @@ test('a resume SIGKILLed after its commit is retried by another app and writes o
       else yield { text: 'wrote' };
     },
   };
-  const app = createSessionsApp({ model, token, store: db.store, tenantId, tools: [writeTool] });
+  const host = { model, token, store: db.store, tenantId, tools: [writeTool],
+    ...(!sameBudget && { rootLoopBudget: comparisonBudget }) };
+  const app = createSessionsApp(host);
   const started = await app.fetch(post('/v1/sessions', { agent: 'researcher', input: 'write the record', profile: 'C1', background: false }));
   expect(started.status, JSON.stringify(await started.clone().json())).toBe(200);
   const { runId } = await started.json() as { runId: string };
   expect(((await (await app.fetch(get(`/v1/sessions/${runId}`))).json()) as { status: string }).status).toBe('WAITING_APPROVAL');
+  const original = await db.checkpointOf(runId);
   const child = spawn(process.execPath, ['--import', 'tsx', fileURLToPath(new URL('./sessions-resume-worker.ts', import.meta.url))], {
     cwd: fileURLToPath(new URL('..', import.meta.url)),
     env: { ...process.env, TEST_DATABASE_URL: db.url, TEST_RUN_ID: runId, TEST_TOKEN: token, TEST_RESUME_INPUT: 'ship the write' },
@@ -1529,24 +1708,32 @@ test('a resume SIGKILLed after its commit is retried by another app and writes o
   child.stdout.on('data', (data: Buffer) => { output += data.toString(); });
   child.stderr.on('data', (data: Buffer) => { errors += data.toString(); });
   const timer = setTimeout(() => child.kill('SIGKILL'), 45_000);
-  const [, signal] = await once(child, 'exit') as [number | null, NodeJS.Signals | null];
+  const [exitCode, signal] = await once(child, 'exit') as [number | null, NodeJS.Signals | null];
   clearTimeout(timer);
-  expect(output, errors).toContain('FAILPOINT after_resume_commit');
-  expect(signal).toBe('SIGKILL');
+  const afterWorker = await db.checkpointOf(runId);
+  if (sameBudget) {
+    expect(output, errors).toContain('FAILPOINT after_resume_commit');
+    expect(signal).toBe('SIGKILL');
+    expect(afterWorker?.result).toBeUndefined();
+    expect(afterWorker?.queuedInput).toEqual(['ship the write']);
+    expect(afterWorker?.approvals).toHaveLength(1);
+  } else {
+    expect(signal).toBeNull();
+    expect(exitCode, errors).toBe(0);
+    expect(output).toContain('RESULT 409 {"error":"CONFLICT"}');
+    expect(output).not.toContain('FAILPOINT');
+    expect(afterWorker).toEqual(original);
+  }
   expect(output).not.toContain('CHILD_WROTE');
   expect(output).not.toContain('CHILD_MODEL');
-  // The child committed its approval and input, and nothing ran.
-  const crashed = await db.checkpointOf(runId);
-  expect(crashed?.result).toBeUndefined();
-  expect(crashed?.queuedInput).toEqual(['ship the write']);
-  expect(crashed?.approvals).toHaveLength(1);
   expect((await db.runRow(runId))?.status).toBe('NEEDS_APPROVAL');
   expect(await db.actionRows(runId)).toEqual([]);
   expect(((await (await app.fetch(get(`/v1/sessions/${runId}`))).json()) as { status: string }).status).toBe('WAITING_APPROVAL');
   // The dead child's lock goes with its connection; until then the retry is RUN_BUSY.
+  const cold = createSessionsApp(host);
   let retried: Response | undefined;
   for (let attempt = 0; attempt < 100; attempt += 1) {
-    retried = await app.fetch(post(`/v1/sessions/${runId}/resume`, { input: 'ship it now' }));
+    retried = await cold.fetch(post(`/v1/sessions/${runId}/resume`, { input: 'ship it now' }));
     if (retried.status !== 409) break;
     await retried.arrayBuffer();
     await new Promise(resolve => setTimeout(resolve, 50));
@@ -1555,5 +1742,6 @@ test('a resume SIGKILLed after its commit is retried by another app and writes o
   const done = await (await app.fetch(get(`/v1/sessions/${runId}`))).json() as { status: string; result?: { output?: string } };
   expect(done).toMatchObject({ status: 'DONE', result: { output: 'wrote' } });
   expect(effects).toBe(1);
-  expect(rolesOf(seen.at(-1)!.messages)).toEqual(['user:write the record', 'assistant:w1', 'tool:w1', 'user:ship the write', 'user:ship it now']);
+  expect(rolesOf(seen.at(-1)!.messages)).toEqual(['user:write the record', 'assistant:w1', 'tool:w1',
+    ...(sameBudget ? ['user:ship the write'] : []), 'user:ship it now']);
 });

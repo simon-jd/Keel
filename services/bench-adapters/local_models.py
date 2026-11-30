@@ -65,7 +65,7 @@ def strip_tool_descriptions(functions):
     return strip(functions)
 
 
-def vllm_command(python, model, token, max_num_seqs=1):
+def vllm_server_command(python, model, max_num_seqs=1):
     # Default 1 (serial, as every earlier run); concurrent security episodes raise it so vLLM batches.
     if type(max_num_seqs) is not int or not 1 <= max_num_seqs <= 32: raise ValueError('INVALID_MAX_NUM_SEQS')
     return [python, '-m', 'vllm.entrypoints.openai.api_server', '--model', model['name'], '--revision', model['revision'],
@@ -73,4 +73,8 @@ def vllm_command(python, model, token, max_num_seqs=1):
             '--port', '18000', '--gpu-memory-utilization', '0.80', '--max-model-len', '32768', '--max-num-seqs', str(max_num_seqs),
             '--enforce-eager', '--enable-auto-tool-choice', '--tool-call-parser', model['tool_parser'],
             '--default-chat-template-kwargs', json.dumps({'enable_thinking': model['thinking']}, separators=(',', ':')),
-            *(['--reasoning-parser', 'qwen3'] if model['thinking'] else []), '--no-enable-log-requests', '--api-key', token]
+            *(['--reasoning-parser', 'qwen3'] if model['thinking'] else []), '--no-enable-log-requests']
+
+
+def vllm_command(python, model, token, max_num_seqs=1):
+    return vllm_server_command(python, model, max_num_seqs) + ['--api-key', token]

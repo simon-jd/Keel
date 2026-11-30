@@ -22,7 +22,7 @@ import { cancelSessionTasks } from '../../../../packages/mcp-servers/common/src/
 import { actionKey, canonical, hash } from '../../../../packages/runtime/src/actions.js';
 import { cancelFrame } from '../../../../packages/runtime/src/frames.js';
 import type { Hook } from '../../../../packages/runtime/src/hooks.js';
-import { createHarness, loadProfile, type HarnessExtension, type SessionState } from '../../../../packages/runtime/src/kernel.js';
+import { createHarness, loadProfile, type HarnessExtension, type LegacyLoopDeps, type SessionState } from '../../../../packages/runtime/src/kernel.js';
 import { runAgent } from '../../../../packages/runtime/src/loop.js';
 import type { Profile } from '../../../../packages/runtime/src/profiles.js';
 import { listEventsAfter, readRunView, stampRunAgent, PostgresStore, type RunSession, type RunView } from '../../../../packages/runtime/src/store.js';
@@ -53,7 +53,7 @@ type SessionMcp = {
 };
 type StartOutcome = { status: 503; body: { error: 'STORE_ERROR'; runId?: string } } | { status: 200; body: { runId: string } } | { status: 400; body: { error: 'INVALID_INPUT'; reason: string } } | { status: 409; body: { error: 'RUN_BUSY' | 'CONFLICT' } };
 type ChildReservation = { parentRunId: string; agent: string; grant: Budget; depth: number; rootTrustedText: string };
-type ResumeAdmission = { subagent?: ChildReservation; store: PostgresStore; executorStage: boolean; approvals: readonly Approval[]; guardApprovals: readonly Approval[] };
+type ResumeAdmission = { snapshot: Pick<RunView, 'tenantId' | 'budgetJson'>; subagent?: ChildReservation; store: PostgresStore; executorStage: boolean; approvals: readonly Approval[]; guardApprovals: readonly Approval[] };
 type Live = { controller: AbortController; done: Promise<unknown> };
 type Held = Checkpoint & { subagent?: ChildReservation; task?: Task; approvals?: Approval[]; guardApprovals?: Approval[] };
 
@@ -131,11 +131,12 @@ function guardApproval(tenantId: string, runId: string, call: { name: string; ar
 
 // A cold host may take time to build tools. Keep the proposed approval private
 // until the kernel owns the same lock that protects its first read and write.
-function approvalStore(store: PostgresStore, id: string, snapshot: Held, staged: Held, executorStage: boolean,
+function approvalStore(store: PostgresStore, id: string, original: ResumeAdmission['snapshot'], staged: Held, executorStage: boolean,
   askedActions: ReadonlyMap<string, boolean>): PostgresStore {
+  const snapshot = original.budgetJson;
   async function stage(session: RunSession) {
     const current = await session.load();
-    if (current?.status !== 'NEEDS_APPROVAL' || canonical(current.budgetJson) !== canonical(snapshot)) return false;
+    if (current?.status !== 'NEEDS_APPROVAL' || current.tenantId !== original.tenantId || canonical(current.budgetJson) !== canonical(snapshot)) return false;
     for (const [key, paid] of askedActions) {
       if (((await session.action(key))?.status === 'SUCCEEDED') !== paid) return false;
     }
@@ -184,6 +185,33 @@ function approvalStore(store: PostgresStore, id: string, snapshot: Held, staged:
   };
 }
 
+// Publish the diagnostic and the next pause together under the mounted run lock.
+// Competing requests may retire the same stage before this caller takes the lock.
+async function diagnoseMountedMismatch(store: PostgresStore, id: string, snapshot: ResumeAdmission['snapshot']) {
+  await store.withRun(id, async session => {
+    const stage = activeEntry.getStore()?.staging;
+    const scope = kernelScope.getStore();
+    const row = await session.load();
+    if (!stage || scope?.session !== session || row?.status !== 'NEEDS_APPROVAL' ||
+        row.tenantId !== snapshot.tenantId) return;
+    const cp = row.budgetJson as Held & { executorStage?: string };
+    const call = cp.pending[0];
+    if (!call) return;
+    const approval = approvalFor(row.tenantId, id, call);
+    if (cp.executorStage) {
+      if (cp.executorStage !== stage.id || cp.result) return;
+      const accepted = await scope.db.query(
+        "SELECT 1 FROM run_events WHERE run_id=$1 AND type='resume_accepted' AND payload_json->>'requestId'=$2",
+        [id, stage.id]);
+      if (accepted.rowCount !== 1) return;
+      cp.result = { status: 'NEEDS_APPROVAL', errorCode: 'ACTION_UNKNOWN', budget: cp.used, approval };
+    } else if (!cp.result || canonical(cp) !== canonical(snapshot.budgetJson)) return;
+    await session.save(cp, 'NEEDS_APPROVAL', undefined, { events: [
+      { type: 'executor_diagnostic', payload: { reason: 'RUN_INPUT_MISMATCH', actionKey: approval.actionKey } },
+    ] });
+  });
+}
+
 // Child tasks carry their narrowed capabilities in their own checkpoint.
 function sessionSearch(tools: Tool[]): HarnessExtension {
   const catalogs = new Map<string, HarnessExtension>();
@@ -230,6 +258,8 @@ export function createSessionsApp(options: {
   store: PostgresStore;
   tenantId?: string;
   modelName?: string;
+  /** Host-side root limit. Children always use their durable reservation. */
+  rootLoopBudget?: Budget;
   tools?: Tool[];
   bridges?: BridgeOptions[];
   mcp?: SessionMcp;
@@ -239,6 +269,7 @@ export function createSessionsApp(options: {
   if (options.token.length < 32) throw new Error('INVALID_API_CONFIGURATION');
   const tenantId = options.tenantId ?? 'holdfast';
   const modelName = options.modelName ?? 'local';
+  const rootLoopBudget = options.rootLoopBudget && Object.freeze({ ...options.rootLoopBudget });
   const skillRoot = fileURLToPath(new URL('../../../../skills/', import.meta.url));
   const agentRoot = fileURLToPath(new URL('../../../../agents/', import.meta.url));
   const artifacts: ArtifactStore = createPostgresArtifactStore(options.store.connectionString);
@@ -360,8 +391,13 @@ export function createSessionsApp(options: {
       if (profileName === 'C0') {
         const tools = (options.bridges ?? []).map(bridge => createRuntimeTool(bridge));
         const runnable = { ...task, capabilities: tools.map(tool => tool.name) };
+        const deps: LegacyLoopDeps = {
+          store, model: options.model, tools, signal: controller.signal, approvals, budget: rootLoopBudget ?? loaded.budget,
+          ...(rootLoopBudget && { comparisonProfile: loaded }),
+          ...(resume && { resumeFingerprint: resume.snapshot.budgetJson.fingerprint }),
+        };
         enteredKernel = true;
-        result = await runAgent(runId, runnable, { store, model: options.model, tools, signal: controller.signal, budget: loaded.budget, approvals });
+        result = await runAgent(runId, runnable, deps);
       } else {
         const input: SessionWorkloadInput = {
           runId, tenantId, profile, tools: [...(options.tools ?? [])], approvals: structuredClone(approvals), signal: controller.signal,
@@ -372,13 +408,20 @@ export function createSessionsApp(options: {
         const tools = workload.tools;
         const runnable = { ...task, capabilities: tools.map(tool => tool.name) };
         const extensions = await extensionsFor(input, workload, reservation?.rootTrustedText ?? task.input, resume?.guardApprovals ?? [], reservation);
-        const harness = createHarness({ profile, store, model: options.model, tools, extensions, approvals: () => approvals });
+        const harness = createHarness({ profile, store, model: options.model, tools, extensions, approvals: () => approvals,
+          ...(resume && { resumeSnapshot: resume.snapshot }),
+          ...(!reservation && rootLoopBudget ? { loopBudget: rootLoopBudget } : {}) });
         enteredKernel = true;
         result = await cancelFrame.run(controller.signal, () => resume ? harness.resume(runId) : harness.run(runId, runnable));
       }
       if (result.errorCode === 'RUN_BUSY') return { status: 409, body: { error: 'RUN_BUSY' } };
-      // The mounted executor diagnoses its own staged fingerprint conflicts.
-      if (result.errorCode === 'RUN_INPUT_MISMATCH' && !resume?.executorStage) return { status: 409, body: { error: 'CONFLICT' } };
+      if (result.errorCode === 'RUN_INPUT_MISMATCH') {
+        if (resume?.executorStage) {
+          try { await diagnoseMountedMismatch(options.store, runId, resume.snapshot); }
+          catch { console.error('Failed to record the resume fingerprint mismatch for run', runId); }
+        }
+        return { status: 409, body: { error: 'CONFLICT' } };
+      }
       if (result.errorCode === 'INVALID_INPUT' || result.errorCode === 'STORE_ERROR') {
         if (!resume) return startFailure(runId, result.errorCode);
         const view = await readRunView(options.store.connectionString, runId);
@@ -570,9 +613,10 @@ export function createSessionsApp(options: {
           model: modelName,
           capabilities: [],
         };
-        const store = approvalStore(options.store, id, snapshot, checkpoint, executorStage, askedActions);
+        const original = { tenantId: loaded.tenantId, budgetJson: snapshot };
+        const store = approvalStore(options.store, id, original, checkpoint, executorStage, askedActions);
         const subagent = checkpoint.subagent;
-        return { task, resume: { approvals, guardApprovals, executorStage, store, ...(subagent ? { subagent } : {}) } };
+        return { task, resume: { snapshot: original, approvals, guardApprovals, executorStage, store, ...(subagent ? { subagent } : {}) } };
       });
       if (!prepared) return { status: 409, body: { error: 'RUN_BUSY' } };
       const run = () => drive(id, controller, view.profile ?? 'C0', prepared.task, view.agent ?? '', prepared.resume);

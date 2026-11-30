@@ -10,9 +10,9 @@ import { HOOK_EVENTS, runHooks, type Hook, type HookDecision, type HookEvent, ty
 import { internalToolsFor, runInternalTool } from './internalTools.js';
 import { DEFAULT_SAMPLING, loadProfile, profileIdentity, samplingSchema, type Profile, type Sampling } from './profiles.js';
 import { buildModelRequest, buildStableSystem } from './systemPrompt.js';
-import type { BudgetRow, EventInput, HarnessRunInfo, PostgresStore, RunSession } from './store.js';
+import type { BudgetRow, EventInput, HarnessRunInfo, PostgresStore, RunSession, RunView } from './store.js';
 import { authorizeCall, observeSecurity, requiresApproval, type Tool } from './tools.js';
-import type { Approval, Checkpoint, Deps, ErrorCode, RunResult, Task } from './types.js';
+import type { Approval, Budget, Checkpoint, Deps, ErrorCode, RunResult, Task } from './types.js';
 import { captureDelivery, runCost } from './cost.js';
 import { applyContextPreparation, applyOverlay, compactionEvents, installCheckpoint, type ContextSink, type PreparedSessionState } from './contextPrep.js';
 import { hookEvents, noteHookSpan } from './hookEvents.js';
@@ -47,6 +47,10 @@ export interface HarnessConfig {
   extensions?: HarnessExtension[];
   executor?: Executor;
   sampling?: Sampling;
+  /** Trusted host limit for loop runs. Step mode uses the published profile. */
+  loopBudget?: Budget;
+  /** Validate the host's paused row before withRun can stage resume input. */
+  resumeSnapshot?: Pick<RunView, 'tenantId' | 'budgetJson'>;
   approvals?: () => readonly Approval[];
 }
 export type StepHost = {
@@ -206,6 +210,12 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
   let sampling: Sampling;
   let identity: { profileSha256: string; profileFieldsSha256: string };
   let cap: { modelCalls: number; toolCalls: number };
+  const fingerprintOf = (input: Task) => harnessFingerprint(input, cfg.profile, cfg.tools, sampling, identity, cap);
+  function storedTask(cp: Checkpoint, tenantId: string): Task | undefined {
+    const stored = taskSchema.safeParse((cp as Partial<HarnessCheckpoint>).task);
+    if (!stored.success || cp.version !== 1 || stored.data.tenantId !== tenantId) return undefined;
+    return cp.fingerprint === fingerprintOf(stored.data) ? stored.data : undefined;
+  }
   let fingerprint = '';
   try {
     runId = z.uuid().parse(runId).toLowerCase();
@@ -217,8 +227,9 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
     const probe: SessionState = { checkpoint: { version: 1, fingerprint: '', limits: { modelCalls: 0, toolCalls: 0 }, used: { modelCalls: 0, toolCalls: 0 }, messages: [], nextSeq: 0, corrections: 0, pending: [], deliveries: [] }, plan: [], progress: '', activeTools: [], provenanceIndex: EMPTY_PROVENANCE() };
     const internal = internalToolsFor(extensions, probe);
     if (internal.some(tool => cfg.tools.some(external => external.name === tool.name))) return failure('INVALID_INPUT');
-    cap = limits(cfg.profile.budget);
-    if (task) fingerprint = harnessFingerprint(task, cfg.profile, cfg.tools, sampling, identity, cap);
+    cap = limits(cfg.loopBudget ?? cfg.profile.budget);
+    if (task) fingerprint = fingerprintOf(task);
+    if (resume && cfg.resumeSnapshot && !storedTask(cfg.resumeSnapshot.budgetJson, cfg.resumeSnapshot.tenantId)) return failure('RUN_INPUT_MISMATCH');
   } catch { return failure('INVALID_INPUT'); }
   try {
     return await cfg.store.withRun(runId, async session => {
@@ -228,11 +239,8 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
       let persisted = false;
       if (loaded) {
         checkpoint = loaded.budgetJson as HarnessCheckpoint;
-        const stored = taskSchema.safeParse(checkpoint.task);
-        if (!stored.success) return failure('RUN_INPUT_MISMATCH');
-        task = stored.data;
-        fingerprint = harnessFingerprint(task, cfg.profile, cfg.tools, sampling, identity, cap);
-        if (loaded.tenantId !== task.tenantId || checkpoint.version !== 1 || checkpoint.fingerprint !== fingerprint) return failure('RUN_INPUT_MISMATCH');
+        task = storedTask(checkpoint, loaded.tenantId);
+        if (!task) return failure('RUN_INPUT_MISMATCH');
         if (checkpoint.result && checkpoint.result.status !== 'NEEDS_APPROVAL') return { ...checkpoint.result, cost: runCost(checkpoint) };
         delete checkpoint.result;
         persisted = true;
@@ -256,7 +264,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
         return checkpoint.used[kind] + reserved < checkpoint.limits[kind];
       };
       const info: HarnessRunInfo = { mode: 'loop', profile: cfg.profile.name, profileSha256: identity.profileSha256 };
-      const deps: Deps = { store: cfg.store, model: cfg.model, tools: cfg.tools, budget: cfg.profile.budget };
+      const deps: Deps = { store: cfg.store, model: cfg.model, tools: cfg.tools, budget: cap };
       let ending = false;
       const view = (): SessionState => ({ checkpoint, ...checkpoint.session });
       const hooksFor = (event: HookEvent): Hook[] => {
@@ -564,22 +572,41 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
   } catch { return failure('STORE_ERROR'); }
 }
 
-export async function runLegacy(rawRunId: string, rawTask: Task, deps: Deps): Promise<RunResult> {
+export type LegacyLoopDeps = Deps & {
+  comparisonProfile?: Awaited<ReturnType<typeof loadProfile>>;
+  resumeFingerprint?: string;
+};
+
+export async function runLegacy(rawRunId: string, rawTask: Task, deps: LegacyLoopDeps): Promise<RunResult> {
   let runId = rawRunId;
   let task = rawTask;
   let fingerprint: string;
+  let info: HarnessRunInfo | undefined;
   let cap;
   try {
     runId = z.uuid().parse(runId).toLowerCase();
     task = taskSchema.parse(task);
     cap = limits(deps.budget);
     if (new Set(deps.tools.map(tool => tool.name)).size !== deps.tools.length) return failure('INVALID_INPUT');
-    fingerprint = hash({ task, limits: cap, policyVersion: deps.policyVersion ?? 'baseline-v1', ...(deps.security ? { securityPolicy: deps.security.policyHash } : {}), tools: deps.tools.map(tool => ({ definition: tool.definition, sideEffect: tool.sideEffect })).sort((a, b) => a.definition.name.localeCompare(b.definition.name)) });
+    if (deps.comparisonProfile) {
+      const { profileSha256 } = profileIdentity(deps.comparisonProfile);
+      info = { mode: 'loop', profile: deps.comparisonProfile.name, profileSha256 };
+    }
+    fingerprint = hash({
+      task, limits: cap, policyVersion: deps.policyVersion ?? 'baseline-v1',
+      ...(info && { profileSha256: info.profileSha256 }),
+      ...(deps.security && { securityPolicy: deps.security.policyHash }),
+      tools: deps.tools.map(tool => ({ definition: tool.definition, sideEffect: tool.sideEffect })).sort((a, b) => a.definition.name.localeCompare(b.definition.name)),
+    });
   } catch { return failure('INVALID_INPUT'); }
+  // The session store stages approvals on lock acquisition. Reject drift before
+  // that write, then check the locked row again to cover concurrent resumes.
+  if (deps.resumeFingerprint !== undefined && deps.resumeFingerprint !== fingerprint) return failure('RUN_INPUT_MISMATCH');
   try {
     return await deps.store.withRun(runId, async session => {
       const row = await session.load();
       let state: Checkpoint;
+      const writer = new EventWriter(session, !!info, () => ({ limit: state.limits, used: state.used, reserved: { modelCalls: 0, toolCalls: 0 } }));
       if (row) {
         state = row.budgetJson as Checkpoint;
         if (row.tenantId !== task.tenantId || state.version !== 1 || state.fingerprint !== fingerprint) return failure('RUN_INPUT_MISMATCH');
@@ -588,9 +615,9 @@ export async function runLegacy(rawRunId: string, rawTask: Task, deps: Deps): Pr
         delete state.result;
       } else {
         state = { ...(deps.security ? { security: deps.security.initialize() } : {}), version: 1, fingerprint, limits: cap, used: { modelCalls: 0, toolCalls: 0 }, messages: [{ role: 'user', content: task.input }], nextSeq: 0, corrections: 0, pending: [], deliveries: [] };
-        await session.create(task.tenantId, state);
+        if (info) await writer.create(task.tenantId, state, info, 'RUNNING');
+        else await session.create(task.tenantId, state);
       }
-      const writer = new EventWriter(session, false, () => ({ limit: state.limits, used: state.used, reserved: { modelCalls: 0, toolCalls: 0 } }));
       const signal = deps.signal ? AbortSignal.any([deps.signal, session.signal]) : session.signal;
       const finish = async (status: RunResult['status'], errorCode?: ErrorCode, extra: Pick<RunResult, 'output' | 'approval'> = {}, step?: Step): Promise<RunResult> => {
         const result: RunResult = { status, budget: { ...state.used }, cost: runCost(state), ...extra, ...(errorCode ? { errorCode } : {}) };
