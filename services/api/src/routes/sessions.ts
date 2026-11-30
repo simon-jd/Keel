@@ -11,7 +11,9 @@ import { loadAgentDefinitions, type AgentDefinition } from '../../../../packages
 import { subagentExtension, type SpawnDeps } from '../../../../packages/agents/src/spawn.js';
 import { createPostgresArtifactStore, type ArtifactStore } from '../../../../packages/context/src/artifacts.js';
 import { createEvidenceRegistry, type HoldfastEvidenceRegistry } from '../../../../packages/context/src/evidence.js';
-import { contextExtension } from '../../../../packages/context/src/tools.js';
+import { cancelUnsettledChildren, publishedWorkloadProfiles, recoverWaitingEvent, sessionEventStore, waitingSequence, withChildSlot, childSessionProfile, childWorkloadBindings, composeSessionWorkload, type SessionWorkload, type SessionWorkloadFactory, type SessionWorkloadInput } from '../../../../workloads/common/session.js';
+import { kernelScope } from '../../../../packages/executor/src/reconcileContext.js';
+import { activeEntry } from '../../../../packages/executor/src/reconcileStore.js';
 import { guardHooks } from '../../../../packages/hooks/src/builtin/guard.js';
 import { JSON_REPAIR_HOOK, jsonRepairHook } from '../../../../packages/hooks/src/builtin/jsonRepair.js';
 import type { McpClientPool } from '../../../../packages/mcp-servers/common/src/clientPool.js';
@@ -20,12 +22,12 @@ import { cancelSessionTasks } from '../../../../packages/mcp-servers/common/src/
 import { actionKey, canonical, hash } from '../../../../packages/runtime/src/actions.js';
 import { cancelFrame } from '../../../../packages/runtime/src/frames.js';
 import type { Hook } from '../../../../packages/runtime/src/hooks.js';
-import { createHarness, loadProfile, type HarnessExtension } from '../../../../packages/runtime/src/kernel.js';
+import { createHarness, loadProfile, type HarnessExtension, type SessionState } from '../../../../packages/runtime/src/kernel.js';
 import { runAgent } from '../../../../packages/runtime/src/loop.js';
 import type { Profile } from '../../../../packages/runtime/src/profiles.js';
-import { appendRunEvent, listEventsAfter, readRunView, stampRunAgent, type PostgresStore, type RunView } from '../../../../packages/runtime/src/store.js';
+import { listEventsAfter, readRunView, stampRunAgent, PostgresStore, type RunSession, type RunView } from '../../../../packages/runtime/src/store.js';
 import type { Tool } from '../../../../packages/runtime/src/tools.js';
-import type { Approval, Checkpoint, RunResult, Task } from '../../../../packages/runtime/src/types.js';
+import type { Approval, Budget, Checkpoint, RunResult, Task } from '../../../../packages/runtime/src/types.js';
 import { loadSkills, type Skill } from '../../../../packages/skills/src/loader.js';
 import { skillsExtension } from '../../../../packages/skills/src/tools.js';
 import { toolSearchExtension } from '../../../../packages/skills/src/toolSearch.js';
@@ -49,9 +51,11 @@ const CANCEL_RACE_MS = 2000;
 type SessionMcp = {
   rpc(server: string, method: string, params: Record<string, unknown>, schema?: unknown, signal?: AbortSignal): Promise<unknown>;
 };
-type StartOutcome = { status: 200; body: { runId: string } } | { status: 400; body: { error: 'INVALID_INPUT'; reason: string } } | { status: 409; body: { error: 'RUN_BUSY' | 'CONFLICT' } };
+type StartOutcome = { status: 503; body: { error: 'STORE_ERROR'; runId?: string } } | { status: 200; body: { runId: string } } | { status: 400; body: { error: 'INVALID_INPUT'; reason: string } } | { status: 409; body: { error: 'RUN_BUSY' | 'CONFLICT' } };
+type ChildReservation = { parentRunId: string; agent: string; grant: Budget; depth: number; rootTrustedText: string };
+type ResumeAdmission = { subagent?: ChildReservation; store: PostgresStore; executorStage: boolean; approvals: readonly Approval[]; guardApprovals: readonly Approval[] };
 type Live = { controller: AbortController; done: Promise<unknown> };
-type Held = Checkpoint & { task?: Task; approvals?: Approval[]; guardApprovals?: Approval[] };
+type Held = Checkpoint & { subagent?: ChildReservation; task?: Task; approvals?: Approval[]; guardApprovals?: Approval[] };
 
 function delay(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -125,6 +129,100 @@ function guardApproval(tenantId: string, runId: string, call: { name: string; ar
   return { tenantId, runId, tool: call.name, actionKey: actionKey(runId, 0, call.name, call.args), argsHash: hash(call.args) };
 }
 
+// A cold host may take time to build tools. Keep the proposed approval private
+// until the kernel owns the same lock that protects its first read and write.
+function approvalStore(store: PostgresStore, id: string, snapshot: Held, staged: Held, executorStage: boolean,
+  askedActions: ReadonlyMap<string, boolean>): PostgresStore {
+  async function stage(session: RunSession) {
+    const current = await session.load();
+    if (current?.status !== 'NEEDS_APPROVAL' || canonical(current.budgetJson) !== canonical(snapshot)) return false;
+    for (const [key, paid] of askedActions) {
+      if (((await session.action(key))?.status === 'SUCCEEDED') !== paid) return false;
+    }
+    if (canonical(staged) !== canonical(snapshot)) await session.save(staged, 'NEEDS_APPROVAL');
+    return true;
+  }
+  return {
+    connectionString: store.connectionString,
+    async withRun<T>(runId: string, work: (session: RunSession) => Promise<T>) {
+      if (runId !== id) return store.withRun(runId, work);
+      // The mounted store records an audited generation on save, then checks
+      // its authorization again on the kernel's separate acquisition.
+      if (executorStage) {
+        const accepted = await store.withRun(id, async session => {
+          const entry = activeEntry.getStore();
+          const scope = kernelScope.getStore();
+          if (scope?.session !== session || scope.runId !== id || entry?.runId !== id || !entry.staging?.entered) return undefined;
+          if (!await stage(session)) return undefined;
+          const checkpoint = (await session.load())?.budgetJson as (Held & { executorStage?: string }) | undefined;
+          return checkpoint?.executorStage === entry.staging.id ? checkpoint : undefined;
+        });
+        if (!accepted) return undefined;
+        const result = await store.withRun(id, work);
+        if (result === undefined) {
+          await store.withRun(id, async session => {
+            const current = await session.load();
+            if (current?.status === 'NEEDS_APPROVAL' && canonical(current.budgetJson) === canonical(accepted) &&
+              canonical(accepted) !== canonical(snapshot)) await session.save(snapshot, 'NEEDS_APPROVAL');
+          });
+        }
+        return result;
+      }
+      return store.withRun(runId, async session => {
+        if (!await stage(session)) return undefined;
+        try { return await work(session); }
+        finally {
+          // A fingerprint rejection leaves the staged row untouched. A new
+          // pause, a paid tool step, or a terminal result belongs to the kernel.
+          const after = await session.load();
+          if (after?.status === 'NEEDS_APPROVAL' && canonical(after.budgetJson) === canonical(staged)) {
+            await session.save(snapshot, 'NEEDS_APPROVAL');
+          }
+        }
+      });
+    },
+  };
+}
+
+// Child tasks carry their narrowed capabilities in their own checkpoint.
+function sessionSearch(tools: Tool[]): HarnessExtension {
+  const catalogs = new Map<string, HarnessExtension>();
+  function catalog(state: SessionState) {
+    const names = (state.checkpoint as Held).task?.capabilities ?? [];
+    const key = JSON.stringify(names);
+    let found = catalogs.get(key);
+    if (!found) {
+      found = toolSearchExtension(tools.filter(tool => names.includes(tool.name)).map(tool => tool.definition));
+      catalogs.set(key, found);
+    }
+    return found;
+  }
+  return {
+    name: 'tool-search',
+    internalTools: state => catalog(state).internalTools!(state),
+    prepareContext: state => catalog(state).prepareContext!(state),
+  };
+}
+
+function sessionGuard(mode: GuardMode, tools: Tool[], trustedText: string, tenantId: string, runId?: string,
+  approvals: readonly Approval[] = []): HarnessExtension {
+  if (!tools.length) return { name: 'guard', hooks: [allowHook(mode)] };
+  const names = tools.map(tool => tool.name);
+  const specs = Object.fromEntries(tools.map(tool => [tool.name, { sideEffect: tool.sideEffect }]));
+  const build = (id?: string) => guardHooks(mode, {
+    taskHash: hash(trustedText), trustedText, capabilities: names, plan: names, tools: specs,
+    tenantId, runId: id, approvals: [...approvals],
+  } as Parameters<typeof guardHooks>[1]);
+  let hooks = build(runId);
+  if (runId) return { name: 'guard', hooks };
+  // Spawn constructs each guard before allocating the child UUID.
+  let bound = false;
+  return { name: 'guard', hooks: hooks.map((hook, index) => ({ ...hook, run(ctx, payload) {
+    if (!bound) { hooks = build(ctx.runId); bound = true; }
+    return hooks[index]!.run(ctx, payload);
+  } })) };
+}
+
 /** Background sessions, SSE replay, ask/resume and cancel. C0 stays on runAgent. */
 export function createSessionsApp(options: {
   model: ModelClient;
@@ -136,6 +234,7 @@ export function createSessionsApp(options: {
   bridges?: BridgeOptions[];
   mcp?: SessionMcp;
   askHook?: Hook;
+  workload?: SessionWorkloadFactory;
 }) {
   if (options.token.length < 32) throw new Error('INVALID_API_CONFIGURATION');
   const tenantId = options.tenantId ?? 'holdfast';
@@ -145,6 +244,10 @@ export function createSessionsApp(options: {
   const artifacts: ArtifactStore = createPostgresArtifactStore(options.store.connectionString);
   let skillsLoaded: Promise<Skill[]> | undefined;
   let agentsLoaded: Promise<AgentDefinition[]> | undefined;
+  // Reading a proposed approval from the mounted SQL facade must not enter
+  // the executor's single-use write stage. All writes go through options.store.
+  const eventStore = sessionEventStore(options.store);
+  const previewStore = new PostgresStore(options.store.connectionString);
   const inflight = new Map<string, Live>();
   const app = new Hono();
   app.onError((_error, c) => c.json({ error: 'INTERNAL_ERROR' }, 500));
@@ -158,11 +261,6 @@ export function createSessionsApp(options: {
   });
   app.use('*', bodyLimit({ maxSize: 1_000_000, onError: c => c.json({ error: 'BODY_LIMIT' }, 413) }));
 
-  function externalTools(profileName: string): Tool[] {
-    if (profileName === 'C0') return (options.bridges ?? []).map(bridge => createRuntimeTool(bridge));
-    return [...(options.tools ?? [])];
-  }
-
   async function skills(): Promise<Skill[]> {
     skillsLoaded ??= loadSkills([skillRoot]);
     try { return await skillsLoaded; }
@@ -175,95 +273,125 @@ export function createSessionsApp(options: {
     catch (error) { agentsLoaded = undefined; throw error; }
   }
 
-  async function extensionsFor(profile: Profile, tools: Tool[], input: string, runId: string, guardApprovals: readonly Approval[] = []): Promise<HarnessExtension[]> {
-    const extensions: HarnessExtension[] = [];
-    if (options.askHook) extensions.push({ name: 'approval', hooks: [options.askHook] });
-    if (profile.hooks.includes(JSON_REPAIR_HOOK)) extensions.push({ name: 'json-repair', hooks: [jsonRepairHook()] });
+  async function extensionsFor(input: SessionWorkloadInput, workload: SessionWorkload,
+    trustedText: string, guardApprovals: readonly Approval[], reservation?: ChildReservation): Promise<HarnessExtension[]> {
+    const { profile } = input;
+    const { tools } = workload;
+    const common: HarnessExtension[] = [];
+    if (options.askHook) common.push({ name: 'approval', hooks: [options.askHook] });
+    if (profile.hooks.includes(JSON_REPAIR_HOOK)) common.push({ name: 'json-repair', hooks: [jsonRepairHook()] });
+    if (profile.toolLoading === 'on_demand') common.push(sessionSearch(tools));
+    if (profile.skills) common.push(skillsExtension(await skills()));
+    const extensions = [...common, ...workload.extensions];
     const mode = guardModeOf(profile.hooks);
-    if (mode) {
-      if (tools.length === 0) extensions.push({ name: 'guard', hooks: [allowHook(mode)] });
-      else {
-        const names = tools.map(tool => tool.name);
-        const toolMap: Record<string, { sideEffect: boolean }> = {};
-        for (const tool of tools) toolMap[tool.name] = { sideEffect: tool.sideEffect };
-        extensions.push({
-          name: 'guard',
-          hooks: guardHooks(mode, {
-            taskHash: hash(input),
-            capabilities: names,
-            plan: names,
-            tools: toolMap,
-            trustedText: input,
-            tenantId,
-            runId,
-            ...(guardApprovals.length > 0 ? { approvals: [...guardApprovals] } : {}),
-          } as Parameters<typeof guardHooks>[1]),
-        });
-      }
-    }
-    if (profile.offload || profile.context !== 'none') {
-      const wantsEvidence = profile.hooks.includes('evidence-stale-view') || profile.hooks.includes('evidence-precondition');
-      extensions.push(contextExtension({
-        store: artifacts,
-        mode: profile.context,
-        offload: profile.offload,
-        ...(wantsEvidence ? { evidence: evidenceRegistryFor(options.store.connectionString) } : {}),
-      }, options.model));
-    }
-    if (profile.skills) extensions.push(skillsExtension(await skills()));
-    if (profile.toolLoading === 'on_demand') {
-      extensions.push(toolSearchExtension(tools.map(tool => ({
-        name: tool.definition.name,
-        description: tool.definition.description,
-        parameters: tool.definition.parameters,
-      }))));
-    }
+    if (mode) extensions.push(sessionGuard(mode, tools, trustedText, tenantId, input.runId, guardApprovals));
     if (profile.subagents) {
+      const definitions = await agents();
+      if (reservation) {
+        const agent = definitions.find(item => item.name === reservation.agent);
+        if (!agent || !tools.every(tool => agent.tools.includes(tool.name))) throw Error('INVALID_CHILD_WORKLOAD');
+        extensions.push({ name: 'agent-definition', systemPromptSection: () => agent.systemPrompt });
+      }
+      const child = childWorkloadBindings({
+        store: eventStore, input, parent: workload, artifacts, model: options.model,
+        shared: common, definitions, factory: options.workload,
+      });
+      const childExtensions = [...common, ...child.extensions];
       const deps: SpawnDeps = {
-        store: options.store,
-        model: options.model,
-        tools,
-        definitions: await agents(),
-        profile,
-        extensions,
-        rootTrustedText: input,
-        artifacts,
-        loop: true,
-        nestingLevel: 0,
-        capabilities: tools.map(tool => tool.name),
-        tenantId,
+        store: child.store, model: options.model, tools: child.tools, definitions, profile,
+        extensions: childExtensions,
+        ...(mode ? { childGuard: ({ trustedText, capabilities }) =>
+          sessionGuard(mode, tools.filter(tool => capabilities.includes(tool.name)), trustedText, tenantId) } : {}),
+        hooks: profile.hooks.flatMap(name => childExtensions.flatMap(extension => extension.hooks ?? []).filter(hook => hook.name === name)),
+        rootTrustedText: trustedText, artifacts, loop: true, nestingLevel: reservation ? reservation.depth + 1 : 0,
+        capabilities: tools.map(tool => tool.name), tenantId,
       };
       extensions.push(subagentExtension(deps));
     }
     return extensions;
   }
 
-  async function noteApproval(runId: string, result: RunResult): Promise<void> {
-    if (result.status !== 'NEEDS_APPROVAL') return;
-    await appendRunEvent(options.store.connectionString, runId, 'waiting_approval', { errorCode: result.errorCode ?? 'APPROVAL_REQUIRED' });
+  async function stopHooks(parent: RunSession): Promise<Hook[]> {
+    const ask = options.askHook;
+    const hooks = ask?.events.includes('SubagentStop') ? [ask] : [];
+    const view = await readRunView(options.store.connectionString, parent.runId);
+    if (!view?.profile) throw Error('INVALID_CHILD_RESERVATION');
+    // Only a configured factory or a registered workload can add lifecycle hooks.
+    if (!options.workload && !publishedWorkloadProfiles.includes(view.profile)) return hooks;
+    const cp = view.budgetJson as Held;
+    const published = sessionProfile(await loadProfile(view.profile), ask);
+    const profile = cp.subagent ? childSessionProfile(published, cp.subagent.grant) : published;
+    const input: SessionWorkloadInput = {
+      runId: parent.runId, tenantId: view.tenantId, profile, tools: [...(options.tools ?? [])],
+      approvals: structuredClone(cp.approvals ?? []), signal: parent.signal,
+      ...(cp.subagent && cp.task ? { capabilities: cp.task.capabilities } : {}),
+      evidence: () => evidenceRegistryFor(options.store.connectionString),
+    };
+    const workload = await composeSessionWorkload(input, artifacts, options.model, options.workload);
+    const registered = [...hooks, ...workload.extensions.flatMap(ext => ext.hooks ?? [])];
+    return profile.hooks.flatMap(name => registered.filter(hook => hook.name === name && hook.events.includes('SubagentStop')));
   }
 
-  async function drive(runId: string, controller: AbortController, profileName: string, task: Task, resume: boolean, agent: string, approvals: readonly Approval[] = [], guardApprovals: readonly Approval[] = []): Promise<{ outcome: StartOutcome; result?: RunResult; entered: boolean }> {
-    let result: RunResult | undefined;
-    let entered = false;
+  async function startFailure(runId: string, reason: 'STORE_ERROR' | 'INVALID_INPUT'): Promise<StartOutcome> {
+    // A durable row is the admission boundary. Its last successful checkpoint
+    // may precede the error, including when a terminal save fails after a model call.
     try {
+      const view = await readRunView(options.store.connectionString, runId);
+      if (view?.status === 'NEEDS_APPROVAL' && reason === 'STORE_ERROR') return { status: 503, body: { error: 'STORE_ERROR', runId } };
+      if (view) return { status: 200, body: { runId } };
+    } catch {
+      return { status: 503, body: { error: 'STORE_ERROR', runId } };
+    }
+    if (reason === 'STORE_ERROR') return { status: 503, body: { error: reason } };
+    return { status: 400, body: { error: 'INVALID_INPUT', reason } };
+  }
+
+  async function drive(runId: string, controller: AbortController, profileName: string, task: Task, agent: string,
+    resume?: ResumeAdmission): Promise<StartOutcome> {
+    const store = resume ? sessionEventStore(resume.store) : eventStore;
+    const approvals = resume?.approvals ?? [];
+    let enteredKernel = false;
+    try {
+      let result: RunResult;
       const loaded = await loadProfile(profileName);
-      const profile = sessionProfile(loaded, options.askHook);
-      const tools = externalTools(profileName);
-      const runnable: Task = { ...task, capabilities: tools.map(tool => tool.name) };
+      const published = sessionProfile(loaded, options.askHook);
+      const reservation = resume?.subagent;
+      const profile = reservation ? childSessionProfile(published, reservation.grant) : published;
       if (profileName === 'C0') {
-        result = await runAgent(runId, runnable, { store: options.store, model: options.model, tools, signal: controller.signal, budget: loaded.budget, approvals });
+        const tools = (options.bridges ?? []).map(bridge => createRuntimeTool(bridge));
+        const runnable = { ...task, capabilities: tools.map(tool => tool.name) };
+        enteredKernel = true;
+        result = await runAgent(runId, runnable, { store, model: options.model, tools, signal: controller.signal, budget: loaded.budget, approvals });
       } else {
-        const extensions = await extensionsFor(profile, tools, task.input, runId, guardApprovals);
-        const harness = createHarness({ profile, store: options.store, model: options.model, tools, extensions, approvals: () => approvals });
+        const input: SessionWorkloadInput = {
+          runId, tenantId, profile, tools: [...(options.tools ?? [])], approvals: structuredClone(approvals), signal: controller.signal,
+          ...(reservation ? { capabilities: task.capabilities } : {}),
+          evidence: () => evidenceRegistryFor(options.store.connectionString),
+        };
+        const workload = await composeSessionWorkload(input, artifacts, options.model, options.workload);
+        const tools = workload.tools;
+        const runnable = { ...task, capabilities: tools.map(tool => tool.name) };
+        const extensions = await extensionsFor(input, workload, reservation?.rootTrustedText ?? task.input, resume?.guardApprovals ?? [], reservation);
+        const harness = createHarness({ profile, store, model: options.model, tools, extensions, approvals: () => approvals });
+        enteredKernel = true;
         result = await cancelFrame.run(controller.signal, () => resume ? harness.resume(runId) : harness.run(runId, runnable));
       }
-      entered = result.errorCode !== 'RUN_BUSY';
-      if (entered) await noteApproval(runId, result);
-      return { outcome: { status: 200, body: { runId } }, result, entered };
+      if (result.errorCode === 'RUN_BUSY') return { status: 409, body: { error: 'RUN_BUSY' } };
+      // The mounted executor diagnoses its own staged fingerprint conflicts.
+      if (result.errorCode === 'RUN_INPUT_MISMATCH' && !resume?.executorStage) return { status: 409, body: { error: 'CONFLICT' } };
+      if (result.errorCode === 'INVALID_INPUT' || result.errorCode === 'STORE_ERROR') {
+        if (!resume) return startFailure(runId, result.errorCode);
+        const view = await readRunView(options.store.connectionString, runId);
+        const executorWillDiagnose = resume?.executorStage && view && 'executorStage' in view.budgetJson;
+        if (view?.budgetJson.result?.errorCode !== result.errorCode && !executorWillDiagnose) {
+          return { status: 400, body: { error: 'INVALID_INPUT', reason: result.errorCode } };
+        }
+      }
+      return { status: 200, body: { runId } };
     } catch (error) {
+      if (!resume && enteredKernel) return startFailure(runId, 'STORE_ERROR');
       const reason = error instanceof Error && error.message !== '' ? error.message : 'INVALID_INPUT';
-      return { outcome: { status: 400, body: { error: 'INVALID_INPUT', reason } }, ...(result ? { result } : {}), entered };
+      return { status: 400, body: { error: 'INVALID_INPUT', reason } };
     } finally {
       await stampRunAgent(options.store.connectionString, runId, agent).catch(() => undefined);
     }
@@ -293,7 +421,7 @@ export function createSessionsApp(options: {
     const runId = randomUUID();
     const controller = new AbortController();
     const task: Task = { tenantId, input: parsed.data.input, model: modelName, capabilities: [] };
-    const done = track(runId, controller, drive(runId, controller, parsed.data.profile, task, false, parsed.data.agent).then(driven => driven.outcome));
+    const done = track(runId, controller, drive(runId, controller, parsed.data.profile, task, parsed.data.agent));
     if (parsed.data.background) {
       void done.catch(() => undefined);
       return c.json({ runId });
@@ -303,7 +431,7 @@ export function createSessionsApp(options: {
   });
 
   app.get('/v1/sessions/:id', async c => {
-    const id = c.req.param('id');
+    const id = c.req.param('id').toLowerCase();
     if (!z.uuid().safeParse(id).success) return c.json({ error: 'NOT_FOUND' }, 404);
     const view = await readVisible(id);
     if (!view) return c.json({ error: 'NOT_FOUND' }, 404);
@@ -311,7 +439,7 @@ export function createSessionsApp(options: {
   });
 
   app.get('/v1/sessions/:id/events', async c => {
-    const id = c.req.param('id');
+    const id = c.req.param('id').toLowerCase();
     if (!z.uuid().safeParse(id).success) return c.json({ error: 'NOT_FOUND' }, 404);
     const header = c.req.header('last-event-id');
     let cursor = 0;
@@ -334,19 +462,24 @@ export function createSessionsApp(options: {
         const status = view ? presented(view.status, view.budgetJson.result) : undefined;
         if (status === 'WAITING_APPROVAL') {
           const prior = await listEventsAfter(options.store.connectionString, id, 0);
-          let latestWaiting = 0;
-          let maxSeq = 0;
-          for (const event of prior) {
-            if (event.seq > maxSeq) maxSeq = event.seq;
-            if (event.type === 'waiting_approval' && event.seq > latestWaiting) latestWaiting = event.seq;
+          const seq = view && waitingSequence(view.budgetJson, prior);
+          if (seq === undefined && view?.budgetJson.result?.status === 'NEEDS_APPROVAL') {
+            try {
+              await previewStore.withRun(id, async session => {
+                const row = await session.load();
+                if (row?.status === 'NEEDS_APPROVAL') await recoverWaitingEvent(session, row.budgetJson as Held);
+              });
+            } catch {
+              await stream.writeSSE({ event: 'error', data: JSON.stringify({ error: 'STORE_ERROR' }) });
+              return;
+            }
           }
-          const currentPauseVisible = latestWaiting > 0 && latestWaiting === maxSeq && latestWaiting <= cursor;
-          if (!currentPauseVisible) {
+          if (seq === undefined || seq > cursor) {
             await stream.sleep(25);
             continue;
           }
         }
-        if (!view || status !== 'RUNNING') {
+        if (!view || (status !== 'RUNNING' && status !== 'RESERVED')) {
           const rest = await listEventsAfter(options.store.connectionString, id, cursor);
           if (rest.length === 0) return;
           continue;
@@ -357,7 +490,7 @@ export function createSessionsApp(options: {
   });
 
   app.post('/v1/sessions/:id/resume', async c => {
-    const id = c.req.param('id');
+    const id = c.req.param('id').toLowerCase();
     if (!z.uuid().safeParse(id).success) return c.json({ error: 'NOT_FOUND' }, 404);
     let raw: unknown;
     try { raw = await c.req.json(); }
@@ -370,10 +503,18 @@ export function createSessionsApp(options: {
     if (inflight.has(id)) return c.json({ error: 'RUN_BUSY' }, 409);
     const controller = new AbortController();
     const done = track(id, controller, (async (): Promise<StartOutcome> => {
-      const prepared = await options.store.withRun(id, async session => {
+      const executorStage = 'executorPauseGeneration' in view.budgetJson || 'executorStage' in view.budgetJson;
+      if (executorStage) {
+        const entry = activeEntry.getStore();
+        if (entry?.runId !== id || !entry.staging) return { status: 409, body: { error: 'CONFLICT' } };
+      }
+      const reader = executorStage ? previewStore : options.store;
+      const prepared = await reader.withRun(id, async session => {
         const loaded = await session.load();
-        if (!loaded) return undefined;
+        if (loaded?.status !== 'NEEDS_APPROVAL' || canonical(loaded.budgetJson) !== canonical(view.budgetJson)) return undefined;
         const checkpoint = loaded.budgetJson as Held;
+        await recoverWaitingEvent(session, checkpoint);
+        const askedActions = new Map<string, boolean>();
         const snapshot = structuredClone(checkpoint);
         const queued = Array.isArray(checkpoint.queuedInput) ? checkpoint.queuedInput : [];
         // Only this handler saves NEEDS_APPROVAL without a result: an earlier resume committed its approvals and
@@ -384,14 +525,15 @@ export function createSessionsApp(options: {
         if (committed) {
           if (queued.at(-1) !== parsed.data.input) {
             checkpoint.queuedInput = [...queued, parsed.data.input];
-            await session.save(checkpoint, 'NEEDS_APPROVAL');
           }
         } else {
           let completedAskId: string | undefined;
           const kept = [];
           for (const call of checkpoint.pending) {
             if (call.hooked !== 'ask') { kept.push(call); continue; }
-            const row = await session.action(actionKey(id, call.seq, call.name, call.args));
+            const key = actionKey(id, call.seq, call.name, call.args);
+            const row = await session.action(key);
+            askedActions.set(key, row?.status === 'SUCCEEDED');
             if (row?.status === 'SUCCEEDED') {
               const toolMessage: Message = { role: 'tool', content: canonical(row.resultJson), toolCallId: call.id };
               checkpoint.messages.push(toolMessage);
@@ -420,7 +562,6 @@ export function createSessionsApp(options: {
           // The kernel moves this into the transcript once every call of the open group has its tool result.
           checkpoint.queuedInput = [...queued, parsed.data.input];
           delete checkpoint.result;
-          await session.save(checkpoint, 'NEEDS_APPROVAL');
         }
         const first = checkpoint.messages.find(message => message.role === 'user')?.content;
         const task: Task = checkpoint.task ?? {
@@ -429,44 +570,53 @@ export function createSessionsApp(options: {
           model: modelName,
           capabilities: [],
         };
-        return { task, agent: view.agent ?? '', approvals, guardApprovals, snapshot };
+        const store = approvalStore(options.store, id, snapshot, checkpoint, executorStage, askedActions);
+        const subagent = checkpoint.subagent;
+        return { task, resume: { approvals, guardApprovals, executorStage, store, ...(subagent ? { subagent } : {}) } };
       });
       if (!prepared) return { status: 409, body: { error: 'RUN_BUSY' } };
-      const driven = await drive(id, controller, view.profile ?? 'C0', prepared.task, true, prepared.agent, prepared.approvals, prepared.guardApprovals);
-      if (!driven.entered) {
-        await options.store.withRun(id, async session => { await session.save(prepared.snapshot, 'NEEDS_APPROVAL'); });
-        if (driven.result?.errorCode === 'RUN_BUSY') return { status: 409, body: { error: 'RUN_BUSY' } };
-      }
-      return driven.outcome;
+      const run = () => drive(id, controller, view.profile ?? 'C0', prepared.task, view.agent ?? '', prepared.resume);
+      if (!prepared.resume.subagent) return run();
+      const parentId = prepared.resume.subagent.parentRunId;
+      if (!z.uuid().safeParse(parentId).success) return { status: 409, body: { error: 'CONFLICT' } };
+      return await withChildSlot(options.store, parentId, run) ?? { status: 409, body: { error: 'RUN_BUSY' } };
     })());
     const outcome = await done;
     return c.json(outcome.body, outcome.status);
   });
 
   app.post('/v1/sessions/:id/cancel', async c => {
-    const id = c.req.param('id');
+    const id = c.req.param('id').toLowerCase();
     if (!z.uuid().safeParse(id).success) return c.json({ error: 'NOT_FOUND' }, 404);
     const live = inflight.get(id);
     const view = await readRunView(options.store.connectionString, id);
     if (!live && !view) return c.json({ error: 'NOT_FOUND' }, 404);
-    if (live) {
-      live.controller.abort();
-      const stopped = live.done.catch(() => undefined);
-      if (view) await stopped;
-      else await Promise.race([stopped, delay(CANCEL_RACE_MS)]);
-    } else {
-      const wrote = await options.store.withRun(id, async session => {
+    live?.controller.abort();
+    if (live && !view) await Promise.race([live.done.catch(() => undefined), delay(CANCEL_RACE_MS)]);
+    // A local factory can observe abort before it ever enters the kernel.
+    // Close a surviving pause under the same lock used by cold admission.
+    if (!live || view) {
+      const cancel = () => options.store.withRun(id, async session => {
         const loaded = await session.load();
         if (!loaded) return 'missing' as const;
         const checkpoint = loaded.budgetJson as Checkpoint;
+        if (!await cancelUnsettledChildren(options.store, session, artifacts, stopHooks)) return 'busy' as const;
+        if (loaded.status === 'NEEDS_APPROVAL') await recoverWaitingEvent(session, checkpoint);
         const waiting = loaded.status === 'NEEDS_APPROVAL' || checkpoint.result?.status === 'NEEDS_APPROVAL';
         const settled = loaded.status === 'DONE' || loaded.status === 'FAILED' || loaded.status === 'BUDGET_EXCEEDED';
         if ((settled && !waiting) || checkpoint.result?.errorCode === 'CANCELLED') return 'kept' as const;
+        const budget = await session.budget();
+        if (budget) checkpoint.used = budget.used;
         checkpoint.result = { status: 'FAILED', errorCode: 'CANCELLED', budget: { modelCalls: checkpoint.used.modelCalls, toolCalls: checkpoint.used.toolCalls } };
         await session.save(checkpoint, 'FAILED');
         return 'cancelled' as const;
       });
-      if (wrote === undefined) return c.json({ error: 'RUN_BUSY' }, 409);
+      let wrote = await cancel();
+      if (wrote === undefined && live) {
+        await live.done.catch(() => undefined);
+        wrote = await cancel();
+      }
+      if (wrote === undefined || wrote === 'busy') return c.json({ error: 'RUN_BUSY' }, 409);
       if (wrote === 'missing') return c.json({ error: 'NOT_FOUND' }, 404);
     }
     if (options.mcp) await cancelSessionTasks(options.store.connectionString, options.mcp as McpClientPool, id, AbortSignal.timeout(5000));

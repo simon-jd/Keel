@@ -2,6 +2,9 @@ import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { readdirSync, readFileSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { z } from 'zod';
@@ -11,10 +14,12 @@ import type { BridgeOptions } from '../../../packages/mcp-servers/common/src/bri
 import type { ActionJournal } from '../../../packages/mcp-servers/common/src/journal.js';
 import { startServer } from '../../../packages/mcp-servers/common/src/server.js';
 import { authConfig, jwt } from '../../../packages/mcp-servers/common/test/helpers.js';
+import { publishedWorkloadProfiles, type SessionWorkloadFactory } from '../../../workloads/common/session.js';
 import type { Profile } from '../../../packages/runtime/src/profiles.js';
 import { currentToolCall, notifyEvidence, takePrecondition } from '../../../packages/runtime/src/evidenceChannel.js';
 import { defineTool } from '../../../packages/runtime/src/tools.js';
 import type { Hook } from '../../../packages/runtime/src/hooks.js';
+import { agent, profile as workerProfile, spawnWorker } from '../../../packages/agents/test/support.js';
 import { harnessDatabase } from '../../../packages/runtime/test/harnessDb.js';
 import { closeSessionPools, createSessionsApp } from '../src/routes/sessions.js';
 
@@ -119,7 +124,629 @@ function extensionTools(profile: Profile): string[] {
 }
 
 test('profile files cover every published profile', () => {
-  expect(profileNames).toEqual(['C0', 'C1', 'C1j', 'C2', 'C2r', 'C3-compact', 'C3-reset', 'C4-compact', 'C4-reset']);
+  expect(profileNames).toEqual(['C0', 'C1', 'C1j', 'C2', 'C2r', 'C3-compact', 'C3-reset', 'C4-compact', 'C4-reset', ...publishedWorkloadProfiles].sort());
+});
+
+const twinSources = ['C3-compact', 'C3-reset', 'C4-compact', 'C4-reset'];
+for (const sourceName of twinSources) {
+  test(`${sourceName} publishes its dynamic_system twin`, () => {
+    const source = profiles.get(sourceName)!;
+    expect(source.promptLayout).toBe('stable_prefix');
+    expect(profiles.get(`${sourceName}-dyn`)).toEqual({
+      ...source, name: `${sourceName}-dyn`, promptLayout: 'dynamic_system',
+    });
+  });
+}
+
+for (const name of twinSources) {
+  test(`${name}-dyn spawns a researcher with narrowed tools and receives the child answer`, async () => {
+    let parent: string | undefined;
+    const calls: string[] = [];
+    const bindings: string[] = [];
+    const workload: SessionWorkloadFactory = ({ runId, approvals }) => {
+      bindings.push(runId);
+      expect(approvals).toEqual([]);
+      const list = defineTool({
+        name: 'list_failing_checks', description: 'List failing checks', schema: z.object({}), sideEffect: false,
+        async run(_args, ctx) {
+          if (ctx.runId !== runId) throw Error('tool belongs to another run');
+          calls.push(ctx.runId); return { record: 'found' };
+        },
+      });
+      return { tools: [list, lookup], extensions: [{ name: 'binding', systemPromptSection: () => 'Workload for ' + runId, async prepareContext(state) {
+        const ids = (state.checkpoint as { artifactIds?: { runId: string } }).artifactIds;
+        if (ids?.runId !== runId) throw Error('context belongs to another run');
+        return state;
+      } }] };
+    };
+    const model: ModelClient = { async *stream(req, ctx) {
+      parent ??= ctx.run_id;
+      const last = req.messages.at(-1);
+      if (ctx.run_id !== parent) {
+        const prompt = req.messages.filter(message => message.role === 'system').map(message => message.content).join(' ');
+        expect(prompt).toContain('Workload for ' + ctx.run_id);
+        expect(prompt).not.toContain('Workload for ' + parent);
+      }
+      if (ctx.run_id === parent) {
+        if (last?.role === 'tool') yield { text: JSON.parse(last.content).result };
+        else yield { toolCalls: [{ id: 's', name: 'spawn_agent', args: { agent: 'researcher', task: 'query a record', tools: ['list_failing_checks'], maxSteps: 3 } }] };
+      } else if (last?.role === 'tool' && last.toolCallId === 'list_failing_checks') {
+        yield { text: JSON.parse(last.content).record };
+      } else if (last?.role === 'tool' && last.toolCallId === 'search') {
+        const hits = JSON.parse(last.content).tools as { name: string }[];
+        expect(hits.map(hit => hit.name)).toEqual(['list_failing_checks']);
+        yield { toolCalls: [{ id: 'list_failing_checks', name: 'list_failing_checks', args: {} }] };
+      } else if (req.tools?.some(tool => tool.name === 'search_tools')) {
+        yield { toolCalls: [{ id: 'search', name: 'search_tools', args: { query: 'checks lookup' } }] };
+      } else {
+        expect(req.tools?.map(tool => tool.name)).toContain('list_failing_checks');
+        expect(req.tools?.map(tool => tool.name)).not.toContain('lookup');
+        yield { toolCalls: [{ id: 'list_failing_checks', name: 'list_failing_checks', args: {} }] };
+      }
+    } };
+    const app = createSessionsApp({ model, token, store: db.store, workload });
+    const response = await app.fetch(post('/v1/sessions', { profile: name + '-dyn', input: 'get a record', agent: 'researcher' }));
+    expect(response.status).toBe(200);
+    const { runId } = await response.json() as { runId: string };
+    expect(await (await app.fetch(get(`/v1/sessions/${runId}`))).json()).toMatchObject({ status: 'DONE', result: { output: 'found' } });
+    const children = await db.client.query('SELECT id, status FROM runs WHERE parent_run_id=$1', [runId]);
+    expect(children.rows).toEqual([{ id: calls[0], status: 'DONE' }]);
+    expect(calls).toHaveLength(1);
+    expect(bindings).toEqual([runId, calls[0]]);
+  });
+}
+
+for (const name of ['C4-reset', 'C4-reset-dyn']) {
+  test(`${name} keeps search hits when the search turn triggers a reset`, async () => {
+    const offered: string[][] = [];
+    const model: ModelClient = { async *stream(req) {
+      offered.push((req.tools ?? []).map(tool => tool.name));
+      if (offered.length === 1) yield { text: 'working '.repeat(10_000), toolCalls: [{ id: 's1', name: 'search_tools', args: { query: 'lookup' } }] };
+      else yield { text: 'done' };
+    } };
+    const app = createSessionsApp({ model, token, store: db.store, tools: [lookup] });
+    const response = await app.fetch(post('/v1/sessions', { profile: name, input: 'find the tool', agent: 'researcher' }));
+    const { runId } = await response.json() as { runId: string };
+    expect((await db.events(runId)).some(event => event.type === 'PostCompact' && event.payload.mode === 'reset')).toBe(true);
+    expect(offered[0]).not.toContain('lookup');
+    expect(offered[1]).toContain('lookup');
+    expect((await db.checkpointOf(runId))?.session).toMatchObject({ activeTools: ['lookup'] });
+  });
+}
+
+function researcherModel(tool: string, args: Record<string, string> = {}): ModelClient {
+  let rootId: string | undefined;
+  return { async *stream(req, ctx) {
+    rootId ??= ctx.run_id;
+    const answer = req.messages.filter(message => message.role === 'tool').at(-1);
+    if (ctx.run_id === rootId) {
+      if (answer) yield { text: JSON.parse(answer.content).result };
+      else yield { toolCalls: [{ id: 'spawn', name: 'spawn_agent', args: {
+        agent: 'researcher', task: 'inspect the record', tools: [tool], maxSteps: 3,
+      } }] };
+    } else if (answer) yield { text: JSON.parse(answer.content).value };
+    else yield { toolCalls: [{ id: 'read', name: tool, args }] };
+  } };
+}
+
+for (const spelling of ['lower', 'upper']) {
+  test(`a cold host confirms the researcher read using a ${spelling}case UUID`, async () => {
+    const reads: string[] = [];
+    const query = defineTool({
+      name: 'query', description: 'Query one record', schema: z.object({}), sideEffect: false,
+      async run(_args, ctx) { reads.push(ctx.runId); return { value: 'found' }; },
+    });
+    const bindings: { id: string; approvals: readonly string[] }[] = [];
+    const workload: SessionWorkloadFactory = input => {
+      bindings.push({ id: input.runId, approvals: input.approvals.map(approval => approval.runId) });
+      return { tools: input.tools, extensions: [] };
+    };
+    const options = { token, store: db.store, model: researcherModel('query'), tools: [query, lookup], workload };
+    const app = createSessionsApp(options);
+    const start = await app.fetch(post('/v1/sessions', { agent: 'lead', profile: 'C3-compact-dyn', input: 'inspect' }));
+    const { runId } = await start.json() as { runId: string };
+    const childRow = await db.client.query<{ id: string; status: string; agent: string }>(
+      'SELECT id, status, agent FROM runs WHERE parent_run_id=$1', [runId]);
+    const childId = childRow.rows[0]!.id;
+    expect(childRow.rows).toEqual([{ id: childId, status: 'NEEDS_APPROVAL', agent: 'researcher' }]);
+    expect(reads).toEqual([]);
+    const cold = createSessionsApp(options);
+    const childPath = '/v1/sessions/' + (spelling === 'upper' ? childId.toUpperCase() : childId);
+    expect(await (await cold.fetch(get(childPath))).json()).toMatchObject({ status: 'WAITING_APPROVAL' });
+    const confirmed = await cold.fetch(post(childPath + '/resume', { input: 'confirm this read' }));
+    expect(confirmed.status).toBe(200);
+    expect(await confirmed.json()).toEqual({ runId: childId });
+    expect(reads).toEqual([childId]);
+    expect(await (await cold.fetch(get(childPath))).json()).toMatchObject({ status: 'DONE', result: { output: 'found' } });
+    expect((await storedRoles(childId)).roles).toEqual([
+      'user:inspect the record', 'assistant:read', 'tool:read', 'user:confirm this read', 'assistant:text',
+    ]);
+    expect(bindings.at(-1)).toEqual({ id: childId, approvals: [childId] });
+    expect((await cold.fetch(post('/v1/sessions/' + runId + '/resume', { input: 'collect answer' }))).status).toBe(200);
+    expect(await (await cold.fetch(get('/v1/sessions/' + runId))).json()).toMatchObject({ status: 'DONE', result: { output: 'found' } });
+    expect(reads).toEqual([childId]);
+    expect((await db.budgetOf(runId))?.reserved_json).toEqual({ modelCalls: 0, toolCalls: 0 });
+    expect((await db.events(runId)).filter(event => event.type === 'subagent_settled')).toHaveLength(1);
+  });
+}
+
+test('a subscriber attached during child preparation receives the first approval', async () => {
+  let childId = '';
+  const reserved = gate();
+  const release = gate();
+  const query = defineTool({ name: 'query', description: 'Query a record', schema: z.object({}), sideEffect: false,
+    async run() { return { value: 'found' }; } });
+  const app = createSessionsApp({ token, store: db.store, model: researcherModel('query'), tools: [query],
+    async workload(input) {
+      if (input.capabilities) {
+        childId = input.runId;
+        reserved.open();
+        await release.ready;
+      }
+      return { tools: input.tools, extensions: [] };
+    },
+  });
+  const started = app.fetch(post('/v1/sessions', { profile: 'C3-compact-dyn', input: 'read', agent: 'lead' }));
+  try {
+    await reserved.ready;
+    expect(await (await app.fetch(get('/v1/sessions/' + childId))).json()).toMatchObject({ status: 'RESERVED' });
+    const stream = await app.fetch(get('/v1/sessions/' + childId + '/events'));
+    const transcript = stream.text();
+    const ended = await Promise.race([transcript.then(() => true), new Promise<boolean>(resolve => setTimeout(() => resolve(false), 150))]);
+    release.open();
+    const events = parseSse(await transcript);
+    expect(ended).toBe(false);
+    expect(events.filter(event => event.type === 'waiting_approval')).toHaveLength(1);
+    expect(events.map(event => event.seq)).toEqual((await db.events(childId)).map(event => event.seq));
+  } finally {
+    release.open();
+    await started;
+  }
+});
+
+for (const finishChild of [false, true]) {
+  test(`cold parent cancellation settles a ${finishChild ? 'completed' : 'paused'} child and its stop hook once`, async () => {
+    const reads: string[] = [];
+    const stops: { parent: string; result: unknown }[] = [];
+    const query = defineTool({
+      name: 'query', description: 'Read one record', schema: z.object({}), sideEffect: false,
+      async run(_args, ctx) { reads.push(ctx.runId); return { value: 'found' }; },
+    });
+    const hook: Hook = { name: 'observe-stop', events: ['SubagentStop'], async run(ctx, payload) {
+      stops.push({ parent: ctx.runId, result: (payload as { result: unknown }).result });
+      return { kind: 'allow' };
+    } };
+    const options = { token, store: db.store, model: researcherModel('query'), tools: [query], askHook: hook };
+    const app = createSessionsApp(options);
+    const start = await app.fetch(post('/v1/sessions', { agent: 'lead', profile: 'C3-compact-dyn', input: 'inspect' }));
+    const { runId } = await start.json() as { runId: string };
+    const child = (await db.client.query<{ id: string }>('SELECT id FROM runs WHERE parent_run_id=$1', [runId])).rows[0]!.id;
+    const cold = createSessionsApp(options);
+    const events = await db.events(child);
+    expect(events.filter(event => event.type === 'waiting_approval')).toHaveLength(1);
+    const replay = await cold.fetch(get('/v1/sessions/' + child + '/events', { 'last-event-id': String(events.at(-1)!.seq) }));
+    expect(await replay.text()).toBe('');
+    if (finishChild) {
+      const prefix = 'holdfast-subagent:' + runId + ':';
+      const trySlots = 'SELECT pg_try_advisory_lock(hashtextextended($1 || i::text, 0)) AS held FROM generate_series(0,2) i';
+      expect((await db.client.query(trySlots, [prefix])).rows.every(row => row.held)).toBe(true);
+      try {
+        const busy = await cold.fetch(post('/v1/sessions/' + child + '/resume', { input: 'continue' }));
+        expect(busy.status).toBe(409);
+        expect(reads).toEqual([]);
+        expect(await db.events(child)).toEqual(events);
+      } finally { await db.client.query('SELECT pg_advisory_unlock_all()'); }
+      expect((await cold.fetch(post('/v1/sessions/' + child + '/resume', { input: 'continue' }))).status).toBe(200);
+      try { expect((await db.client.query(trySlots, [prefix])).rows.every(row => row.held)).toBe(true); }
+      finally { await db.client.query('SELECT pg_advisory_unlock_all()'); }
+    }
+    const used = (await db.budgetOf(child))!.used_json;
+    const parentBudget = (await db.budgetOf(runId))!.used_json;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await (await cold.fetch(post('/v1/sessions/' + runId + '/cancel', {}))).json()).toEqual({ runId, status: 'CANCELLED' });
+    }
+    expect(await (await cold.fetch(get('/v1/sessions/' + child))).json()).toMatchObject({ status: finishChild ? 'DONE' : 'CANCELLED' });
+    expect(reads).toEqual(finishChild ? [child] : []);
+    expect(await db.budgetOf(runId)).toMatchObject({
+      reserved_json: { modelCalls: 0, toolCalls: 0 },
+      used_json: { modelCalls: parentBudget.modelCalls + used.modelCalls, toolCalls: parentBudget.toolCalls + used.toolCalls },
+    });
+    const parentEvents = await db.events(runId);
+    const result = finishChild ? { status: 'succeeded', result: 'found' } : { status: 'failed', result: 'child failed: CANCELLED' };
+    expect(stops).toHaveLength(1);
+    expect(stops[0]).toMatchObject({ parent: runId, result });
+    const settlements = parentEvents.filter(event => event.type === 'subagent_settled');
+    expect(settlements).toHaveLength(1);
+    expect(settlements[0]!.payload).toMatchObject({ childRunId: child, charged: used, result });
+    expect(parentEvents.filter(e => e.type === 'hook' && e.payload.event === 'SubagentStop')).toHaveLength(1);
+  });
+}
+
+test('the researcher binds an adapted read name and parses arguments with its own schema', async () => {
+  let parent: string | undefined;
+  const calls: string[] = [];
+  const workload: SessionWorkloadFactory = ({ runId, tools }) => {
+    parent ??= runId;
+    return { extensions: [], tools: tools.map(tool => tool.name !== 'lookup' ? tool : defineTool({
+      name: 'list_failing_checks', description: tool.definition.description, sideEffect: false,
+      schema: z.object({ q: z.string().transform(value => runId + '/' + value) }),
+      async run(args, ctx) { calls.push(args.q); await tool.run(args, ctx); return { value: args.q }; },
+    })) };
+  };
+  const app = createSessionsApp({ token, store: db.store, model: researcherModel('list_failing_checks', { q: 'record' }), tools: [lookup], workload });
+  const start = await app.fetch(post('/v1/sessions', { agent: 'lead', input: 'look up', profile: 'C3-reset-dyn' }));
+  const { runId } = await start.json() as { runId: string };
+  const child = await db.client.query<{ id: string }>('SELECT id FROM runs WHERE parent_run_id=$1', [runId]);
+  const expected = child.rows[0]!.id + '/record';
+  expect(parent).toBe(runId);
+  expect(calls).toEqual([expected]);
+  expect(await (await app.fetch(get('/v1/sessions/' + runId))).json()).toMatchObject({ status: 'DONE', result: { output: expected } });
+});
+
+test('cancelling a reserved researcher during workload setup settles its grant once', async () => {
+  const entered = gate();
+  let root: string | undefined;
+  const workload: SessionWorkloadFactory = async ({ runId, signal, tools }) => {
+    root ??= runId;
+    if (runId !== root) {
+      entered.open();
+      if (!signal.aborted) await once(signal, 'abort');
+      signal.throwIfAborted();
+    }
+    return { tools, extensions: [] };
+  };
+  const app = createSessionsApp({ token, store: db.store, model: researcherModel('query'), workload });
+  const start = await app.fetch(post('/v1/sessions', { agent: 'lead', profile: 'C3-compact-dyn', input: 'inspect', background: true }));
+  const { runId } = await start.json() as { runId: string };
+  await entered.ready;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const stopped = await app.fetch(post('/v1/sessions/' + runId.toUpperCase() + '/cancel', {}));
+    expect(stopped.status).toBe(200);
+    expect(await stopped.json()).toEqual({ runId, status: 'CANCELLED' });
+  }
+  const children = await db.client.query(
+    "SELECT status, budget_json->'result'->>'errorCode' AS reason FROM runs WHERE parent_run_id=$1", [runId]);
+  expect(children.rows).toEqual([{ status: 'FAILED', reason: 'CANCELLED' }]);
+  expect((await db.budgetOf(runId))?.reserved_json).toEqual({ modelCalls: 0, toolCalls: 0 });
+  expect((await db.events(runId)).filter(event => event.type === 'subagent_settled')).toHaveLength(1);
+});
+
+test('cold cancel settles the child when the spawning process died immediately after reservation', async () => {
+  const parentId = randomUUID();
+  const directory = await mkdtemp(join(tmpdir(), 'hfdev-child-reserve-'));
+  try {
+    const file = join(directory, 'case.json');
+    await writeFile(file, JSON.stringify({
+      databaseUrl: db.url, tenantId, parentId, mode: 'kernel-run', script: 'text', capabilities: [], externalTools: [],
+      definition: agent({ maxSteps: 2 }), profile: workerProfile(), rootTrustedText: '', taskText: 'read',
+    }), { mode: 0o600 });
+    const worker = await spawnWorker({
+      ...process.env, CASE_CONFIG: file, TEST_DATABASE_URL: db.url, HOLDFAST_FAILPOINT: 'after_reserve',
+    }, directory);
+    expect(worker.signal).toBe('SIGKILL');
+    expect(worker.stdout).toContain('FAILPOINT after_reserve');
+    const children = await db.client.query<{ id: string; status: string }>(
+      'SELECT id, status FROM runs WHERE parent_run_id=$1', [parentId]);
+    const child = children.rows[0]!;
+    expect(child.status).toBe('RESERVED');
+    expect((await db.budgetOf(parentId))?.reserved_json).toEqual({ modelCalls: 2, toolCalls: 2 });
+    const seen: ChatRequest[] = [];
+    const app = createSessionsApp({ token, store: db.store, model: scripted(seen) });
+    const cancel = () => app.fetch(post('/v1/sessions/' + parentId + '/cancel', {}));
+    const locked = await db.store.withRun(child.id, async () => (await cancel()).status);
+    expect(locked).toBe(409);
+    expect((await db.runRow(parentId))?.status).toBe('RUNNING');
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await (await cancel()).json()).toEqual({ runId: parentId, status: 'CANCELLED' });
+    }
+    expect((await db.checkpointOf(child.id))?.result).toMatchObject({ status: 'FAILED', errorCode: 'CANCELLED' });
+    expect((await db.budgetOf(parentId))?.reserved_json).toEqual({ modelCalls: 0, toolCalls: 0 });
+    expect((await db.events(parentId)).filter(event => event.type === 'subagent_settled')).toHaveLength(1);
+    expect(seen).toEqual([]);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('an executor stage requires the mounted host before workload preparation', async () => {
+  // Inert persisted fixture. The ordinary host has no tools and must leave both tables alone.
+  const runId = randomUUID();
+  const checkpoint = {
+    version: 1, executorStage: randomUUID(), queuedInput: ['continue'], messages: [], pending: [], used: { modelCalls: 0, toolCalls: 0 },
+  };
+  await db.client.query(
+    "INSERT INTO runs (id, tenant_id, status, budget_json, mode, agent, profile) VALUES ($1, $2, 'NEEDS_APPROVAL', $3, 'loop', 'lead', 'C1')",
+    [runId, tenantId, JSON.stringify(checkpoint)]);
+  const events = await db.events(runId);
+  let prepared = 0;
+  const app = createSessionsApp({ token, store: db.store, model: scripted([]), workload() {
+    prepared++;
+    return { tools: [], extensions: [] };
+  } });
+  const response = await app.fetch(post('/v1/sessions/' + runId + '/resume', { input: 'continue' }));
+  expect(response.status).toBe(409);
+  expect(prepared).toBe(0);
+  expect(await db.checkpointOf(runId)).toEqual(checkpoint);
+  expect(await db.events(runId)).toEqual(events);
+});
+
+test('synchronous start returns the admitted run ID when its terminal save fails', async () => {
+  const calls: string[] = [];
+  const model: ModelClient = { async *stream(_req, ctx) {
+    if (!ctx.run_id) throw Error('missing run ID');
+    calls.push(ctx.run_id);
+    yield { text: 'done' };
+  } };
+  const app = createSessionsApp({ token, store: db.store, model });
+  await db.client.query(`CREATE FUNCTION refuse_done() RETURNS trigger AS $$
+    BEGIN RAISE EXCEPTION 'terminal save unavailable'; END $$ LANGUAGE plpgsql`);
+  await db.client.query("CREATE TRIGGER refuse_done BEFORE UPDATE ON runs FOR EACH ROW WHEN (NEW.status='DONE') EXECUTE FUNCTION refuse_done()");
+  try {
+    const started = await app.fetch(post('/v1/sessions', { agent: 'lead', profile: 'C1', input: 'inspect' }));
+    expect(calls).toHaveLength(1);
+    expect(started.status).toBe(200);
+    expect(await started.json()).toEqual({ runId: calls[0] });
+    expect(await (await app.fetch(get('/v1/sessions/' + calls[0]))).json()).toMatchObject({ status: 'RUNNING', usage: { modelCalls: 1 } });
+  } finally {
+    await db.client.query('DROP TRIGGER refuse_done ON runs');
+    await db.client.query('DROP FUNCTION refuse_done()');
+  }
+});
+
+function gate() {
+  let open!: () => void;
+  const ready = new Promise<void>(resolve => { open = resolve; });
+  return { ready, open };
+}
+
+async function pausedWrite(twice = false) {
+  const effects: string[] = [];
+  const write = defineTool({
+    name: 'write_record', description: 'Write a record', schema: z.object({}), sideEffect: true,
+    async run(_args, ctx) { effects.push(ctx.runId); return { ok: true }; },
+  });
+  const model: ModelClient = { async *stream(req) {
+    const count = req.messages.filter(message => message.role === 'tool').length;
+    if (count < (twice ? 2 : 1)) yield { toolCalls: [{ id: `w${count + 1}`, name: 'write_record', args: {} }] };
+    else yield { text: 'done' };
+  } };
+  const options = { model, token, store: db.store, tenantId, tools: [write] };
+  const app = createSessionsApp(options);
+  const start = await app.fetch(post('/v1/sessions', { profile: 'C1', input: 'write the record', agent: 'researcher' }));
+  expect(start.status).toBe(200);
+  const { runId } = await start.json() as { runId: string };
+  const path = `/v1/sessions/${runId}`;
+  expect(await (await app.fetch(get(path))).json()).toMatchObject({ status: 'WAITING_APPROVAL' });
+  return { app, options, effects, runId, path };
+}
+
+test('cold resume reports tool drift and preserves the approval for a valid retry', async () => {
+  const { app, options, effects, runId, path } = await pausedWrite();
+  const before = await db.checkpointOf(runId);
+  const changed = createSessionsApp({ ...options, workload: () => ({ tools: [], extensions: [] }) });
+  const rejected = await changed.fetch(post(path + '/resume', { input: 'rejected' }));
+  expect(rejected.status).toBe(409);
+  expect(await rejected.json()).toEqual({ error: 'CONFLICT' });
+  expect(await db.checkpointOf(runId)).toEqual(before);
+  expect(effects).toEqual([]);
+  expect((await app.fetch(post(path + '/resume', { input: 'accepted' }))).status).toBe(200);
+  expect(effects).toEqual([runId]);
+});
+
+test('cancelling local cold resume during workload setup closes the approval', async () => {
+  const { options, path, effects } = await pausedWrite();
+  const started = gate();
+  const app = createSessionsApp({ ...options, workload: async ({ signal }) => {
+    started.open();
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }));
+    signal.throwIfAborted();
+    throw Error('setup expected cancellation');
+  } });
+  const resume = app.fetch(post(path + '/resume', { input: 'cancel this attempt' }));
+  await started.ready;
+  const cancelled = await app.fetch(post(path + '/cancel', {}));
+  expect(cancelled.status).toBe(200);
+  expect(await cancelled.json()).toMatchObject({ status: 'CANCELLED' });
+  expect((await resume).ok).toBe(false);
+  expect(await (await app.fetch(get(path))).json()).toMatchObject({ status: 'CANCELLED', result: { errorCode: 'CANCELLED' } });
+  expect((await app.fetch(post(path + '/resume', { input: 'retry' }))).status).toBe(409);
+  expect(effects).toEqual([]);
+});
+
+test('cancel closes the pause before a slow local factory returns', async () => {
+  const { options, path, effects } = await pausedWrite();
+  const started = gate(), leave = gate();
+  const app = createSessionsApp({ ...options, workload: async ({ tools }) => {
+    started.open(); await leave.ready; return { tools, extensions: [] };
+  } });
+  const resume = app.fetch(post(path + '/resume', { input: 'confirmation' }));
+  try {
+    await started.ready;
+    const cancelled = await app.fetch(post(path + '/cancel', {}));
+    expect(await cancelled.json()).toMatchObject({ status: 'CANCELLED' });
+  } finally { leave.open(); }
+  expect((await resume).status).toBe(409);
+  expect(await (await app.fetch(get(path))).json()).toMatchObject({ status: 'CANCELLED' });
+  expect(effects).toEqual([]);
+});
+
+test('two failed cold admissions leave only the successful confirmation in the transcript', async () => {
+  const { app, options, effects, runId, path } = await pausedWrite();
+  const before = await db.checkpointOf(runId);
+  function attempt(input: string) {
+    const entered = gate(), leave = gate();
+    const host = createSessionsApp({ ...options, workload: async () => {
+      entered.open();
+      await leave.ready;
+      throw Error('workload unavailable');
+    } });
+    return { entered, leave, done: host.fetch(post(path + '/resume', { input })) };
+  }
+  const a = attempt('rejected A');
+  await a.entered.ready;
+  const b = attempt('rejected B');
+  try {
+    await b.entered.ready;
+    a.leave.open();
+    expect((await a.done).status).toBe(400);
+  } finally { a.leave.open(); b.leave.open(); }
+  expect((await b.done).status).toBe(400);
+  expect(await db.checkpointOf(runId)).toEqual(before);
+  expect(effects).toEqual([]);
+  expect((await app.fetch(post(path + '/resume', { input: 'actual retry' }))).status).toBe(200);
+  expect((await storedRoles(runId)).roles.filter(role => role.startsWith('user:'))).toEqual(['user:write the record', 'user:actual retry']);
+  expect(effects).toEqual([runId]);
+});
+
+test('a late cold admission cannot consume a newer approval', async () => {
+  const { app, options, effects, runId, path } = await pausedWrite(true);
+  const entered = gate(), leave = gate();
+  const slow = createSessionsApp({ ...options, workload: async ({ tools }) => {
+    entered.open(); await leave.ready; return { tools, extensions: [] };
+  } });
+  const late = slow.fetch(post(path + '/resume', { input: 'late approval' }));
+  try {
+    await entered.ready;
+    expect((await app.fetch(post(path + '/resume', { input: 'actual approval' }))).status).toBe(200);
+  } finally { leave.open(); }
+  expect((await late).status).toBe(409);
+  expect(await (await app.fetch(get(path))).json()).toMatchObject({ status: 'WAITING_APPROVAL' });
+  expect(effects).toEqual([runId]);
+  expect((await app.fetch(post(path + '/resume', { input: 'second approval' }))).status).toBe(200);
+  expect((await storedRoles(runId)).roles.filter(role => role.startsWith('user:'))).toEqual(['user:write the record', 'user:actual approval', 'user:second approval']);
+  expect(effects).toEqual([runId, runId]);
+});
+
+test('a fresh host composes tools and extensions for the same run after approval', async () => {
+  const bound: string[] = [];
+  const writes: string[] = [];
+  const prompts: ChatRequest[] = [];
+  const model: ModelClient = {
+    async *stream(req) {
+      prompts.push(structuredClone(req));
+      if (req.messages.some(message => message.role === 'tool')) yield { text: 'write completed' };
+      else yield { toolCalls: [{ id: 'w1', name: 'write_record', args: { q: 'x' } }] };
+    },
+  };
+  function host(label: string) {
+    const workload: SessionWorkloadFactory = async ({ runId, tenantId: actualTenant, profile, approvals }) => {
+      expect(actualTenant).toBe(tenantId);
+      expect(profile.name).toBe('C3-compact');
+      expect(approvals).toHaveLength(label === 'first' ? 0 : 1);
+      bound.push(runId);
+      const tool = defineTool({
+        name: 'write_record', description: 'Write a record', schema: z.object({ q: z.string() }), sideEffect: true,
+        async run(_args, ctx) {
+          expect(ctx.runId).toBe(runId);
+          expect(approvals).toContainEqual({ runId, tenantId, tool: ctx.tool, actionKey: ctx.actionKey, argsHash: ctx.argsHash });
+          writes.push(label);
+          return { handledBy: label };
+        },
+      });
+      return { tools: [tool], extensions: [{ name: 'workload-context', async prepareContext(state) {
+        expect(state.checkpoint).toBeDefined();
+        prepared.push(label);
+        return state;
+      } }] };
+    };
+    return createSessionsApp({ model, token, store: db.store, tenantId, workload });
+  }
+  const prepared: string[] = [];
+  const first = host('first');
+  const response = await first.fetch(post('/v1/sessions', { agent: 'researcher', profile: 'C3-compact', input: 'write the record' }));
+  expect(response.status).toBe(200);
+  const { runId } = await response.json() as { runId: string };
+  expect(await (await first.fetch(get(`/v1/sessions/${runId}`))).json()).toMatchObject({ status: 'WAITING_APPROVAL' });
+  expect(bound).toEqual([runId]);
+  expect(writes).toEqual([]);
+  expect(prepared).toContain('first');
+  expect(prompts[0]?.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['write_record', 'read_artifact', 'spawn_agent']));
+  const originalCheckpoint = await db.checkpointOf(runId);
+  const misconfigured = createSessionsApp({
+    model, token, store: db.store, tenantId, tools: [lookup],
+    workload: ({ tools }) => ({ tools, extensions: [{ name: 'collision', internalTools: () => [lookup] }] }),
+  });
+  const rejected = await misconfigured.fetch(post(`/v1/sessions/${runId}/resume`, { input: 'approve bad host' }));
+  expect(rejected.status).toBe(400);
+  expect(await rejected.json()).toMatchObject({ error: 'INVALID_INPUT', reason: 'INVALID_INPUT' });
+  expect(await db.checkpointOf(runId)).toEqual(originalCheckpoint);
+  expect(writes).toEqual([]);
+  const second = host('second');
+  const resumed = await second.fetch(post(`/v1/sessions/${runId}/resume`, { input: 'approve' }));
+  expect(resumed.status).toBe(200);
+  expect(await (await second.fetch(get(`/v1/sessions/${runId}`))).json()).toMatchObject({ status: 'DONE' });
+  expect(writes).toEqual(['second']);
+  expect(bound).toEqual([runId, runId]);
+  expect(prepared).toContain('second');
+  expect(prompts.at(-1)?.messages.find(message => message.role === 'tool')?.content).toContain('second');
+});
+
+test('failed cold workload setup preserves a cancellation recorded by another host', async () => {
+  let writes = 0;
+  const write = defineTool({
+    name: 'write_record', description: 'Write a record', schema: z.object({}), sideEffect: true,
+    async run() { writes++; return { ok: true }; },
+  });
+  const model: ModelClient = { async *stream() { yield { toolCalls: [{ id: 'w1', name: 'write_record', args: {} }] }; } };
+  const options = { model, token, store: db.store, tenantId, tools: [write] };
+  const first = createSessionsApp(options);
+  const start = await first.fetch(post('/v1/sessions', { profile: 'C1', input: 'write the record', agent: 'researcher' }));
+  expect(start.status).toBe(200);
+  const { runId } = await start.json() as { runId: string };
+  let entered!: () => void, release!: () => void;
+  const started = new Promise<void>(resolve => { entered = resolve; });
+  const released = new Promise<void>(resolve => { release = resolve; });
+  const recovering = createSessionsApp({ ...options, workload: async () => {
+    entered();
+    await released;
+    throw Error('workload unavailable');
+  } });
+  const resumed = recovering.fetch(post(`/v1/sessions/${runId}/resume`, { input: 'approve' }));
+  try {
+    await started;
+    const cancelled = await first.fetch(post(`/v1/sessions/${runId}/cancel`, {}));
+    expect(cancelled.status).toBe(200);
+    expect(await cancelled.json()).toMatchObject({ status: 'CANCELLED' });
+  } finally { release(); }
+  expect((await resumed).status).toBe(400);
+  expect(await (await first.fetch(get(`/v1/sessions/${runId}`))).json()).toMatchObject({
+    status: 'CANCELLED', result: { errorCode: 'CANCELLED' },
+  });
+  expect((await first.fetch(post(`/v1/sessions/${runId}/resume`, { input: 'retry' }))).status).toBe(409);
+  expect(writes).toBe(0);
+});
+
+test('synchronous start rejects invalid tool wiring before returning a run ID', async () => {
+  const seen: ChatRequest[] = [];
+  const collision = defineTool({
+    name: 'read_artifact', description: 'Read a record', schema: z.object({}), sideEffect: false,
+    async run() { throw Error('invalid wiring reached a tool'); },
+  });
+  const app = createSessionsApp({ model: scripted(seen), token, store: db.store, tenantId, tools: [collision] });
+  const response = await app.fetch(post('/v1/sessions', { agent: 'researcher', profile: 'C2', input: 'read' }));
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ error: 'INVALID_INPUT', reason: 'INVALID_INPUT' });
+  expect(seen).toEqual([]);
+});
+
+test('a stored runtime failure remains available at the returned run ID', async () => {
+  const seen: ChatRequest[] = [];
+  const workload: SessionWorkloadFactory = ({ tools }) => ({
+    tools, extensions: [{
+      name: 'invalid-offering',
+      internalTools(state) {
+        // The kernel probes tools once before admission using an empty fingerprint.
+        if (state.checkpoint.fingerprint) throw Error('cannot build tools for this state');
+        return [];
+      },
+    }],
+  });
+  const app = createSessionsApp({ model: scripted(seen), token, store: db.store, tenantId, workload });
+  const response = await app.fetch(post('/v1/sessions', { agent: 'researcher', profile: 'C1', input: 'read' }));
+  expect(response.status).toBe(200);
+  const { runId } = await response.json() as { runId: string };
+  const view = await app.fetch(get(`/v1/sessions/${runId}`));
+  expect(view.status).toBe(200);
+  expect(await view.json()).toMatchObject({ status: 'FAILED', result: { errorCode: 'INVALID_INPUT' } });
+  expect(seen).toEqual([]);
 });
 
 for (const name of profileNames) {
@@ -141,6 +768,18 @@ for (const name of profileNames) {
     const system = seen[0]?.messages.filter(message => message.role === 'system').map(message => message.content).join('\n') ?? '';
     if (profile.systemPrompt) expect(system).toContain('check-before-write');
     else expect(system).toBe('');
+    if (profile.systemPrompt) {
+      const messages = seen[0]!.messages;
+      const marker = '<holdfast-state v="1">';
+      if (profile.promptLayout === 'dynamic_system') {
+        expect(messages[0]).toMatchObject({ role: 'system', content: expect.stringContaining(marker) });
+        expect(messages.filter(message => message.content.includes(marker))).toHaveLength(1);
+        expect(messages.at(-1)?.role).toBe('user');
+      } else {
+        expect(messages[0]!.content).not.toContain(marker);
+        expect(messages.at(-1)).toMatchObject({ role: 'system', content: expect.stringContaining(marker) });
+      }
+    }
     const row = await db.runRow(runId);
     expect(row?.profile ?? null).toBe(name === 'C0' ? null : name);
     const events = await db.events(runId);
@@ -798,6 +1437,15 @@ test('a failed waiting_approval insert leaves the committed continuation in plac
   } finally {
     await db.client.query('DROP TRIGGER IF EXISTS hf_fail_waiting ON run_events').catch(() => undefined);
   }
+  const beforeReplay = await db.events(runId);
+  const cursor = String(beforeReplay.at(-1)!.seq);
+  const subscribers = await Promise.all([0, 1].map(async () => {
+    const replay = await app.fetch(get('/v1/sessions/' + runId + '/events', { 'last-event-id': cursor }));
+    return parseSse(await replay.text());
+  }));
+  expect(subscribers[0]!.map(event => event.type)).toEqual(['waiting_approval']);
+  expect(subscribers[1]).toEqual(subscribers[0]);
+  expect((await db.events(runId)).length).toBe(beforeReplay.length + 1);
 });
 
 test('C0 resume continues runAgent and each human message follows the tool results', async () => {

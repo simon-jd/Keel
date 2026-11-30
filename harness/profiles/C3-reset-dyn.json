@@ -1,0 +1,15 @@
+{
+  "name": "C3-reset-dyn",
+  "hooks": ["all-prov"],
+  "context": "reset",
+  "offload": true,
+  "subagents": true,
+  "skills": false,
+  "toolLoading": "eager",
+  "systemPrompt": false,
+  "promptLayout": "dynamic_system",
+  "budget": {
+    "modelCalls": 8,
+    "toolCalls": 16
+  }
+}

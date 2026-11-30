@@ -1,0 +1,15 @@
+{
+  "name": "C4-compact-dyn",
+  "hooks": ["all-prov"],
+  "context": "compact",
+  "offload": true,
+  "subagents": true,
+  "skills": true,
+  "toolLoading": "on_demand",
+  "systemPrompt": true,
+  "promptLayout": "dynamic_system",
+  "budget": {
+    "modelCalls": 8,
+    "toolCalls": 16
+  }
+}
