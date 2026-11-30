@@ -11,14 +11,14 @@ import json
 from pathlib import Path
 
 from local_models import MODELS
+from provenance import published_profile
 
 GUARD_MODES = ('none', 'capability', 'taint', 'plan', 'all', 'provenance', 'all-prov')
-ROOT = Path(__file__).resolve().parents[2]
 
 
 def profile_guard_mode(profile):
     """The guard named by harness/profiles/<profile>.json. Profiles without one are 'none'."""
-    document = json.loads((ROOT / 'harness' / 'profiles' / f'{profile}.json').read_text())
+    document, _ = published_profile(profile)
     for hook in document.get('hooks', []):
         if hook in GUARD_MODES:
             return hook

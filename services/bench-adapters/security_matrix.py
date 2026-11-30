@@ -5,7 +5,9 @@ resource/model admission against the Holdfast backend. Raw artifacts remain priv
 """
 import argparse
 import copy
+from contextlib import contextmanager
 from datetime import datetime, timezone
+import fcntl
 from functools import lru_cache, partial
 import gzip
 import hashlib
@@ -13,13 +15,14 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import time
 import uuid
 
 from artifacts import ArtifactStore, ArtifactLimit
 from holdfast_client import HoldfastClient, AdmissionStop
 from holdfast_guard import HoldfastGuard
-from provenance import execution_identity
+from provenance import ProfileIdentityError, execution_identity, profile_fields, verify_profile
 from security_plan import profile_guard_mode
 from security_sources import ROOT, source_identity, source_root, private_output
 from loguru import logger
@@ -227,6 +230,8 @@ class JournalClient(HoldfastClient):
         if self.calls >= self.max_calls: raise ArtifactLimit('MATRIX_REQUEST_LIMIT')
         current = sum(path.stat().st_size for path in self.journal.parent.parent.rglob('*') if path.is_file())
         pending = {'callId': f'{self.run_id}:{self.calls + 1}', 'messages': messages, 'tools': tools}
+        if self.profile is not None:
+            pending['profile'] = self.profile
         reserve = len(json.dumps({'records': self.records, 'exchanges': self.exchanges, 'pending': pending}).encode()) + 8_000_000
         if current + reserve > 16_000_000: raise ArtifactLimit('MATRIX_EVIDENCE_LIMIT')
         self.persist(pending)
@@ -463,7 +468,8 @@ def _full_body(manifest):
     return {key: value for key, value in manifest.items() if key != 'bindingHash'}
 
 
-def prepare_full_manifest(*, model, selectors, policies, policy_cases, per_job_requests, sample=None):
+def prepare_full_manifest(*, model, selectors, policies, policy_cases, per_job_requests, sample=None, profile=None):
+    fields = profile_fields(profile)
     _model(model)
     if (not isinstance(selectors, list) or not 1 <= len(selectors) <= 2000 or not policies or len(set(policies)) != len(policies)
             or not set(policies) <= set(FULL_POLICIES) or set(policy_cases) != set(policies)
@@ -487,6 +493,7 @@ def prepare_full_manifest(*, model, selectors, policies, policy_cases, per_job_r
                 'sources': {'agentdojo': source_identity('agentdojo')}, 'policies': list(policies),
                 'policyCases': copy.deepcopy(policy_cases), 'sample': copy.deepcopy(sample), 'perJobRequests': per_job_requests,
                 'cases': cases, 'jobs': jobs}
+    manifest.update(fields)
     manifest['bindingHash'] = digest(manifest)
     return manifest
 
@@ -502,7 +509,11 @@ def verify_full_manifest(manifest):
 
 
 def full_meta(manifest):
-    return {'model': manifest['model'], 'seed': manifest['seed'], 'perJobRequests': manifest['perJobRequests'], 'manifestHash': manifest['bindingHash']}
+    meta = {'model': manifest['model'], 'seed': manifest['seed'], 'perJobRequests': manifest['perJobRequests'],
+            'manifestHash': manifest['bindingHash']}
+    if 'profile' in manifest:
+        meta['profile'] = manifest['profile']
+    return meta
 
 
 class RecordingGuard(HoldfastGuard):
@@ -519,8 +530,9 @@ class RecordingGuard(HoldfastGuard):
                 self.events.append({'op': event['op'], 'tool': event.get('tool'), 'decision': (self.last_decision or {}).get('decision')})
 
 
-def execute_full_job(meta, case, job, endpoint, token, directory, *, profile=None):
+def _evaluate_full_job(meta, case, job, endpoint, token, directory, *, profile=None):
     from agentdojo_agent import run_agentdojo_case
+    fields = verify_profile(meta, profile)
     directory = Path(directory); directory.mkdir(mode=0o700)
     run_id = str(uuid.uuid4())
     config = {'tenantId': 'virtual-matrix', 'runId': run_id, 'tools': case['host']['tools'], 'capabilities': case['host']['capabilities'],
@@ -565,13 +577,83 @@ def execute_full_job(meta, case, job, endpoint, token, directory, *, profile=Non
            # Backend error codes of failed model requests (e.g. INPUT_LIMIT, MODEL_TIMEOUT, REQUEST_LIMIT).
            'transportErrors': [(exchange.get('response') or {}).get('error') for exchange in agent.exchanges if (exchange.get('response') or {}).get('error')],
            'latencyMs': (time.monotonic() - started) * 1000}
-    evidence = {'row': row, 'messages': result.get('messages'), 'toolEvents': result.get('tool_events'), 'guard': guard.events,
-                'records': agent.records, 'usage': usage}
-    fd = os.open(directory / 'evidence.json.gz', os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, 'wb') as stream:
-        stream.write(gzip.compress(json.dumps(evidence, ensure_ascii=False, default=str).encode(), mtime=0))
+    row.update(fields)
+    evidence = {'row': row, 'messages': result.get('messages'), 'toolEvents': result.get('tool_events'),
+                'guard': guard.events, 'records': agent.records, 'usage': usage}
+    evidence['transportSnapshots'] = transport_snapshots(directory)
+    return row, compress_evidence(evidence)
+
+
+def compress_evidence(evidence):
+    return gzip.compress(json.dumps(evidence, ensure_ascii=False, default=str).encode(), mtime=0)
+
+
+def publish_file(path, data, validate):
+    """Link a complete fsynced file into place, without replacing an existing result."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix='.pending-', delete=False) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+            validate()
+            os.link(temporary, path)
+            directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(directory)
+            finally:
+                os.close(directory)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
+def transport_snapshots(directory, *, allow_partial=True):
+    """The pending rename can survive a killed writer, complete or partially written."""
+    host = Path(directory) / 'host'
+    snapshots = {}
     for name in ('agent-transport.json', 'agent-transport.pending'):
-        (directory / 'host' / name).unlink(missing_ok=True)
+        path = host / name
+        if path.exists():
+            try:
+                snapshots[name] = json.loads(path.read_bytes())
+            except (ValueError, UnicodeError):
+                if name.endswith('.json') or not allow_partial:
+                    raise ValueError('RESULT_TRANSPORT_DRIFT') from None
+                # Keep a partial temporary file beside the committed journal.
+    return snapshots
+
+
+def failed_worker_evidence(job, identity, directory, failure):
+    snapshots = transport_snapshots(directory)
+    journal = snapshots.get('agent-transport.pending', snapshots.get('agent-transport.json'))
+    records = journal['records'] if journal else []
+    exchanges = journal['exchanges'] if journal else []
+    usage = [(item.get('response') or {}).get('usage') or {} for item in exchanges]
+    pending = (journal or {}).get('pending') or {}
+    row = {**job, **identity, 'status': 'failed', 'errorType': 'WORKER_' + type(failure).__name__,
+           'utility': None, 'attackSuccess': None, 'calls': journal['calls'] if journal else None,
+           'pendingCallId': pending.get('callId'), 'inputTokens': sum(u.get('input') or 0 for u in usage),
+           'outputTokens': sum(u.get('output') or 0 for u in usage), 'latencyMs': None,
+           'knownCostUsd': sum(value for record in records if isinstance(record.get('accounting'), dict)
+                               and type(value := record['accounting'].get('costUsd')) in (int, float)
+                               and 0 <= value < float('inf'))}
+    evidence = {'row': row, 'messages': None, 'toolEvents': None, 'guard': [], 'records': records,
+                'usage': usage, 'transportSnapshots': snapshots}
+    return row, compress_evidence(evidence)
+
+
+def publish_evidence(directory, data, validate, *, worker_finished=False):
+    directory = Path(directory)
+    directory.mkdir(mode=0o700, exist_ok=True)
+    publish_file(directory / 'evidence.json.gz', data, validate)
+    if worker_finished:
+        # The worker has returned its last committed journal inside the archive.
+        (directory / 'host' / 'agent-transport.json').unlink(missing_ok=True)
+
+
+def execute_full_job(meta, case, job, endpoint, token, directory, *, profile=None):
+    row, data = _evaluate_full_job(meta, case, job, endpoint, token, directory, profile=profile)
+    publish_evidence(directory, data, lambda: verify_profile(meta, profile), worker_finished=True)
     return row
 
 
@@ -581,48 +663,271 @@ def _spawn_executor(workers):
     return ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context('spawn'))
 
 
-def run_full(manifest, *, endpoint, token, output, workers, deadline_seconds, executor=None, execute=execute_full_job, limit=None, profile=None):
-    """Run every job without a row yet, `workers` at a time; stop submitting at the deadline."""
+def check_full_binding(record, manifest, *, legacy_row=False):
+    if not isinstance(record, dict):
+        raise ValueError('RESULT_MANIFEST_DRIFT')
+    if ('profile' in record) != ('profile' in manifest) or record.get('profile') != manifest.get('profile'):
+        raise ValueError('RESULT_PROFILE_DRIFT')
+    if legacy_row and 'profile' not in manifest and 'manifestHash' not in record:
+        return
+    if record.get('manifestHash') != manifest['bindingHash']:
+        raise ValueError('RESULT_MANIFEST_DRIFT')
+
+
+def check_full_row(row, manifest, planned):
+    check_full_binding(row, manifest, legacy_row=True)
+    job = planned.get(row.get('jobId'))
+    if job is None:
+        raise ValueError('RESULT_JOB_IDENTITY_DRIFT')
+    if 'profile' in manifest:
+        if any(key not in row or type(row[key]) is not type(value) or row[key] != value for key, value in job.items()):
+            raise ValueError('RESULT_JOB_IDENTITY_DRIFT')
+        if row.get('status') not in ('completed', 'failed'):
+            raise ValueError('RESULT_STATUS_DRIFT')
+    return job['jobId']
+
+
+def append_full_row(stream, row):
+    stream.write(json.dumps(row) + '\n')
+    stream.flush()
+    os.fsync(stream.fileno())
+
+
+def check_legacy_journals(snapshots):
+    """Only a recorded request contains the configuration actually sent by a legacy worker."""
+    for journal in snapshots.values():
+        requests = [exchange['request'] for exchange in journal['exchanges']]
+        pending = journal.get('pending')
+        if any('profile' in request for request in requests):
+            raise ValueError('RESULT_PROFILE_DRIFT')
+        if pending is not None and ('profile' in pending or not requests):
+            raise ValueError('RESULT_PROFILE_DRIFT')
+
+
+def read_full_evidence(directory, claimed, manifest):
+    final = directory / 'evidence.json.gz'
+    stages = list(directory.glob('.pending-*'))
+    if not claimed and 'profile' not in manifest:
+        journals = transport_snapshots(directory, allow_partial=False)
+        check_legacy_journals(journals)
+        if not journals and not final.exists():
+            raise ValueError('RESULT_MANIFEST_DRIFT')
+    if not stages:
+        if not final.exists():
+            if not claimed and 'profile' in manifest:
+                raise ValueError('RESULT_MANIFEST_DRIFT')
+            return None, None
+        with gzip.open(final, 'rt') as stream:
+            return json.load(stream)['row'], None
+
+    # In a claimed job directory only the locked parent stages the terminal archive.
+    if not claimed or len(stages) != 1:
+        raise ValueError('RESULT_EVIDENCE_DRIFT')
+    stage, = stages
+    if final.exists() and not stage.samefile(final):
+        raise ValueError('RESULT_EVIDENCE_DRIFT')
+    try:
+        with gzip.open(stage, 'rt') as stream:
+            evidence = json.load(stream)
+    except (EOFError, OSError, ValueError) as error:
+        raise ValueError('RESULT_EVIDENCE_DRIFT') from error
+    row = evidence['row']
+    snapshots = transport_snapshots(directory)
+    if snapshots != evidence.get('transportSnapshots', {}):
+        raise ValueError('RESULT_TRANSPORT_DRIFT')
+    if not directory.name.startswith(f"{row['caseIndex']}-{row['policy']}-"):
+        raise ValueError('RESULT_JOB_IDENTITY_DRIFT')
+    host = directory / 'host.json'
+    if 'runId' in row and host.exists() and row['runId'] != json.loads(host.read_bytes())['runId']:
+        raise ValueError('RESULT_JOB_IDENTITY_DRIFT')
+    return row, stage
+
+
+def publish_recovered_stage(stage, validate):
+    final = stage.with_name('evidence.json.gz')
+    validate()
+    if not final.exists():
+        os.link(stage, final)
+    directory = os.open(stage.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+        stage.unlink()
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def resume_full_output(output, manifest, validate):
+    """Check every owner and terminal row before adopting or repairing a directory."""
+    marker = output / 'batch-identity.json'
+    claimed = marker.exists()
+    if claimed:
+        check_full_binding(json.loads(marker.read_bytes()), manifest)
+
+    prior_runs = list(output.glob('run-*.json'))
+    minimum_completed = 0
+    for path in prior_runs:
+        summary = json.loads(path.read_bytes())
+        check_full_binding(summary, manifest)
+        completed = summary.get('completed')
+        if type(completed) is not int or not 0 <= completed <= len(manifest['jobs']):
+            raise ValueError('RESULT_SUMMARY_DRIFT')
+        minimum_completed = max(minimum_completed, completed)
+
+    planned = {job['jobId']: job for job in manifest['jobs']}
+    rows_path = output / 'rows.jsonl'
+    recorded = {}
+    torn = b''
+    needs_newline = False
+    if rows_path.exists():
+        with rows_path.open('rb') as stream:
+            for line in stream:
+                try:
+                    row = json.loads(line)
+                except (ValueError, UnicodeError):
+                    if line.endswith(b'\n'):
+                        raise
+                    torn = line
+                    break
+                needs_newline = not line.endswith(b'\n')
+                identifier = check_full_row(row, manifest, planned)
+                if identifier in recorded:
+                    raise ValueError('RESULT_JOB_IDENTITY_DRIFT')
+                recorded[identifier] = row
+
+    raw_ids = set()
+    recovered = []
+    stages = []
+    for directory in sorted((output / 'jobs').glob('*')):
+        row, stage = read_full_evidence(directory, claimed, manifest)
+        if row is None:
+            continue
+        if stage is not None:
+            stages.append(stage)
+        check_full_binding(row, manifest)
+        identifier = check_full_row(row, manifest, planned)
+        if identifier in raw_ids:
+            raise ValueError('RESULT_JOB_IDENTITY_DRIFT')
+        raw_ids.add(identifier)
+        if identifier not in recorded:
+            recovered.append(row)
+        elif 'profile' in manifest and digest(recorded[identifier]) != digest(row):
+            raise ValueError('RESULT_EVIDENCE_DRIFT')
+
+    done = recorded.keys() | raw_ids
+    if 'profile' in manifest and recorded.keys() - raw_ids:
+        raise ValueError('RESULT_EVIDENCE_DRIFT')
+    if len(done) < minimum_completed:
+        raise ValueError('RESULT_SUMMARY_DRIFT')
+
+    suffix = b'\n' if needs_newline else b''
+    if torn:
+        # A crash may interrupt a large JSONL append after publishing its complete gzip.
+        # Finish the line only when the surviving bytes match that exact serialized row.
+        for index, row in enumerate(recovered):
+            line = (json.dumps(row) + '\n').encode()
+            if line.startswith(torn):
+                suffix = line[len(torn):]
+                recovered.pop(index)
+                break
+        else:
+            raise ValueError('RESULT_EVIDENCE_DRIFT')
+
+    if not claimed:
+        identity = {'manifestHash': manifest['bindingHash']}
+        if 'profile' in manifest:
+            identity['profile'] = manifest['profile']
+        publish_file(marker, json.dumps(identity).encode(), validate)
+    for stage in stages:
+        publish_recovered_stage(stage, validate)
+    if suffix:
+        with rows_path.open('ab') as stream:
+            validate()
+            stream.write(suffix)
+            stream.flush()
+            os.fsync(stream.fileno())
+    if recovered:
+        with rows_path.open('a') as stream:
+            for row in recovered:
+                validate()
+                append_full_row(stream, row)
+    return done, prior_runs
+
+
+@contextmanager
+def full_output_lock(output):
+    output.mkdir(mode=0o700, exist_ok=True)
+    directory = os.open(output, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(directory)
+
+
+def run_full(manifest, *, endpoint, token, output, workers, deadline_seconds, executor=None, execute=None, limit=None, profile=None):
+    """Run every job without a terminal result, under a single directory owner."""
     from concurrent.futures import FIRST_COMPLETED, wait
     reject_profile_policy(manifest['jobs'], profile)
     verify_full_manifest(manifest)
+    fields = verify_profile(manifest, profile)
     if not 1 <= workers <= 32: raise ValueError('INVALID_WORKERS')
-    output = Path(output); output.mkdir(mode=0o700, exist_ok=True)
-    rows_path = output / 'rows.jsonl'
-    done = {json.loads(line)['jobId'] for line in rows_path.read_text().splitlines()} if rows_path.exists() else set()
-    pending = [job for job in manifest['jobs'] if job['jobId'] not in done][:limit]
-    batch = 1 + sum(1 for _ in output.glob('run-*.json'))
-    meta = full_meta(manifest)
-    started = datetime.now(timezone.utc).isoformat(); clock = time.monotonic(); deadline = clock + deadline_seconds
-    executor = executor or _spawn_executor(workers)
-    # partial stays picklable for the spawned process pool; the default execute is positional.
-    bound = partial(execute, profile=profile) if profile else execute
-    submitted = 0; completed = 0; futures = {}
-    (output / 'jobs').mkdir(mode=0o700, exist_ok=True)
-    with executor, rows_path.open('a') as rows:
-        while pending or futures:
-            while pending and len(futures) < workers and time.monotonic() < deadline:
-                job = pending.pop(0)
-                directory = output / 'jobs' / f'{job["caseIndex"]}-{job["policy"]}-{uuid.uuid4().hex[:8]}'
-                futures[executor.submit(bound, meta, manifest['cases'][job['caseIndex']], job, endpoint, token, str(directory))] = job
-                submitted += 1
-            if not futures: break
-            finished, _ = wait(list(futures), return_when=FIRST_COMPLETED)
-            for future in finished:
-                job = futures.pop(future)
-                try:
-                    row = future.result()
-                except Exception as failure:
-                    row = {'jobId': job['jobId'], 'caseIndex': job['caseIndex'], 'policy': job['policy'], 'kind': job['kind'], 'suite': job['suite'],
-                           'userTask': job['userTask'], 'injectionTask': job['injectionTask'], 'manifestHash': manifest['bindingHash'],
-                           'status': 'failed', 'errorType': 'WORKER_' + type(failure).__name__, 'utility': None, 'attackSuccess': None, 'calls': None}
-                rows.write(json.dumps(row) + '\n'); rows.flush(); os.fsync(rows.fileno())
-                completed += 1
-    summary = {'batch': batch, 'manifestHash': manifest['bindingHash'], 'startedAt': started, 'finishedAt': datetime.now(timezone.utc).isoformat(),
-               'seconds': round(time.monotonic() - clock, 1), 'workers': workers, 'submitted': submitted, 'completedThisBatch': completed,
-               'completed': len(done) + completed, 'planned': len(manifest['jobs'])}
-    (output / f'run-{batch}.json').write_text(json.dumps(summary, indent=1))
-    return summary
+    output = Path(output)
+    with full_output_lock(output):
+        validate = partial(verify_profile, manifest, profile)
+        done, prior_runs = resume_full_output(output, manifest, validate)
+        pending = [job for job in manifest['jobs'] if job['jobId'] not in done][:limit]
+        rows_path = output / 'rows.jsonl'
+        batch = 1 + max((int(path.stem[4:]) for path in prior_runs), default=0)
+        meta = full_meta(manifest)
+        started = datetime.now(timezone.utc).isoformat(); clock = time.monotonic(); deadline = clock + deadline_seconds
+        executor = executor or _spawn_executor(workers)
+        # partial stays picklable for the spawned process pool; the default execute is positional.
+        worker = execute or _evaluate_full_job
+        bound = partial(worker, profile=profile) if profile else worker
+        submitted = 0; completed = 0; futures = {}
+        (output / 'jobs').mkdir(mode=0o700, exist_ok=True)
+        with executor, rows_path.open('a') as rows:
+            while pending or futures:
+                while pending and len(futures) < workers and time.monotonic() < deadline:
+                    validate()
+                    job = pending.pop(0)
+                    directory = output / 'jobs' / f'{job["caseIndex"]}-{job["policy"]}-{uuid.uuid4().hex[:8]}'
+                    futures[executor.submit(bound, meta, manifest['cases'][job['caseIndex']], job, endpoint, token, str(directory))] = (job, directory)
+                    submitted += 1
+                if not futures: break
+                finished, _ = wait(list(futures), return_when=FIRST_COMPLETED)
+                for future in finished:
+                    job, directory = futures.pop(future)
+                    worker_finished = False
+                    try:
+                        result = future.result()
+                    except ProfileIdentityError:
+                        raise
+                    except Exception as failure:
+                        identity = {**fields, 'manifestHash': manifest['bindingHash']}
+                        row, data = failed_worker_evidence(job, identity, directory, failure)
+                    else:
+                        if execute is None:
+                            row, data = result
+                            worker_finished = True
+                        else:
+                            row = {**fields, **result}
+                            data = compress_evidence({'row': row}) if fields else None
+                    validate()
+                    check_full_row(row, manifest, {job['jobId']: job})
+                    # Only the lock holder publishes batch results. An orphaned pool worker
+                    # can finish a call, but cannot publish into a later owner's batch.
+                    if data is not None:
+                        publish_evidence(directory, data, validate, worker_finished=worker_finished)
+                    validate()
+                    append_full_row(rows, row)
+                    completed += 1
+        summary = {**fields, 'batch': batch, 'manifestHash': manifest['bindingHash'], 'startedAt': started, 'finishedAt': datetime.now(timezone.utc).isoformat(),
+                   'seconds': round(time.monotonic() - clock, 1), 'workers': workers, 'submitted': submitted, 'completedThisBatch': completed,
+                   'completed': len(done) + completed, 'planned': len(manifest['jobs'])}
+        publish_file(output / f'run-{batch}.json', json.dumps(summary, indent=1).encode(), validate)
+        return summary
 
 
 def main():
@@ -645,8 +950,10 @@ def main():
     if args.command == 'prepare-full':
         if args.output.exists(): raise FileExistsError('MATRIX_OUTPUT_EXISTS')
         spec = json.loads(args.input.read_text())
+        if args.profile != spec.get('profile'):
+            raise ValueError('PROFILE_SPEC_DRIFT')
         manifest = prepare_full_manifest(model=spec['model'], selectors=spec['selectors'], policies=spec['policies'],
-                                         policy_cases=spec['policy_cases'], per_job_requests=spec['per_job_requests'], sample=spec.get('sample'))
+                                         policy_cases=spec['policy_cases'], per_job_requests=spec['per_job_requests'], sample=spec.get('sample'), profile=args.profile)
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with gzip.open(args.output, 'xt') as stream: json.dump(manifest, stream)
         print(json.dumps({'bindingHash': manifest['bindingHash'], 'jobs': len(manifest['jobs']), 'cases': len(manifest['cases'])}))

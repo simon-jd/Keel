@@ -1,6 +1,8 @@
 """Bind every attempt to a fixed population and the implementation actually on disk."""
+from functools import lru_cache
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 
@@ -11,6 +13,62 @@ PRODUCTION_ROOTS=('packages','services','scripts','infra','package.json','pnpm-l
 
 def canonical_hash(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,default=str).encode()).hexdigest()
+
+
+class ProfileIdentityError(ValueError):
+    """An absent or changed arm must abort the batch before publishing results."""
+
+
+# The host publishes these base profiles plus the workload registry. Validate the
+# very bytes we hash with the host schema, once per distinct input per process.
+PROFILE_VALIDATOR_ROOT = ROOT
+PROFILE_VALIDATOR = """
+import {readFileSync} from 'node:fs';
+import {profileSchema} from './packages/runtime/src/profiles.ts';
+import {publishedWorkloadProfiles} from './workloads/common/session.ts';
+const names = ['C0', 'C1', 'C1j', 'C2', 'C2r', 'C3-compact', 'C3-reset',
+               'C4-compact', 'C4-reset', ...publishedWorkloadProfiles];
+const parsed = profileSchema.safeParse(JSON.parse(readFileSync(0, 'utf8')));
+process.exitCode = parsed.success && names.includes(parsed.data.name) ? 0 : 1;
+"""
+
+
+@lru_cache(maxsize=64)
+def validate_published_bytes(raw):
+    validator = PROFILE_VALIDATOR_ROOT / 'node_modules/.bin/tsx'
+    result = subprocess.run([validator, '-e', PROFILE_VALIDATOR], input=raw, cwd=PROFILE_VALIDATOR_ROOT,
+                            capture_output=True, timeout=30)
+    if result.returncode:
+        raise ProfileIdentityError('UNKNOWN_PROFILE')
+
+
+def published_profile(name):
+    """Read the same immutable file bytes identified by the session host."""
+    if not isinstance(name, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,63}', name):
+        raise ProfileIdentityError('UNKNOWN_PROFILE')
+    path = ROOT / 'harness' / 'profiles' / (name + '.json')
+    try:
+        if path.is_symlink():
+            raise ProfileIdentityError('UNKNOWN_PROFILE')
+        raw = path.read_bytes()
+        document = json.loads(raw.decode('utf-8'))
+        if not isinstance(document, dict) or document.get('name') != name:
+            raise ProfileIdentityError('UNKNOWN_PROFILE')
+    except (OSError, UnicodeError, json.JSONDecodeError) as error:
+        raise ProfileIdentityError('UNKNOWN_PROFILE') from error
+    validate_published_bytes(raw)
+    return document, {'name': name, 'sha256': hashlib.sha256(raw).hexdigest()}
+
+
+def profile_fields(name):
+    return {} if name is None else {'profile': published_profile(name)[1]}
+
+
+def verify_profile(manifest, name):
+    expected = profile_fields(name)
+    if ('profile' in manifest) != bool(expected) or manifest.get('profile') != expected.get('profile'):
+        raise ProfileIdentityError('PROFILE_MANIFEST_DRIFT')
+    return expected
 
 
 def production_file(name):
@@ -105,7 +163,9 @@ def validate_resume(manifest,rows):
         expected={'manifest_hash':manifest_hash,'implementation_sha256':manifest['implementation']['sha256'],
                   'model':manifest['model'],'git_sha':manifest['git_sha'],
                   'dataset_commit':manifest['dataset_commits'][job['benchmark']]}
-        if any(row.get(key)!=value for key,value in expected.items()):
+        if 'profile' in manifest:
+            expected['profile'] = manifest['profile']
+        if ('profile' in row) != ('profile' in manifest) or any(row.get(key)!=value for key,value in expected.items()):
             raise ValueError('RESULT_MANIFEST_DRIFT')
         if not isinstance(row.get('execution_git_sha'),str) or not row['execution_git_sha']:
             raise ValueError('RESULT_EXECUTION_IDENTITY_MISSING')
