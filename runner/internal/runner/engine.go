@@ -308,11 +308,15 @@ func (e *Engine) StartOperation(ctx context.Context, r OperationRequest) (Operat
 	o := e.operationRecord(r, treeHash(before))
 	if r.Kind == "apply_patch" {
 		_, after, err := e.patchPlan(r.Args, before)
-		if err != nil {
+		// Benchmark callers consume a durable negative receipt for an atomic
+		// hash rejection. An empty planned hash on this policy's patch is
+		// a pinned rejection: recovery must never re-plan or mutate it.
+		if err == nil {
+			o.ExpectedAfterHash = treeHash(after)
+		} else if !errors.Is(err, errFilePrecondition) || r.PolicyVersion != "write-staleness-v1" {
 			unlock()
 			return Operation{}, err
 		}
-		o.ExpectedAfterHash = treeHash(after)
 	}
 	// A missing-ID inspection serializes on this same lock. Never admit an
 	// expired request delayed by the tree read or patch planning.
@@ -373,6 +377,10 @@ func (e *Engine) existingOperation(ctx context.Context, r OperationRequest, o Op
 	return o, nil
 }
 
+func rejectedPrecondition(o Operation) bool {
+	return o.Request.Kind == "apply_patch" && o.Request.PolicyVersion == "write-staleness-v1" && o.ExpectedAfterHash == ""
+}
+
 func (e *Engine) execute(ctx context.Context, o Operation, before tree) {
 	if e.config.Telemetry != nil {
 		var end func()
@@ -390,6 +398,10 @@ func (e *Engine) execute(ctx context.Context, o Operation, before tree) {
 	}
 	if current.CancelRequested {
 		e.complete(o, Cancelled, json.RawMessage(`{"never_started":true}`), context.Canceled)
+		return
+	}
+	if rejectedPrecondition(o) {
+		e.complete(o, Failed, json.RawMessage(`{"error":"PRECONDITION_FAILED"}`), errFilePrecondition)
 		return
 	}
 	var result json.RawMessage
@@ -841,6 +853,8 @@ func (e *Engine) reconcileLocked(ctx context.Context, o Operation, cancelJob boo
 		}
 		hash := treeHash(after)
 		switch {
+		case rejectedPrecondition(o) && hash == o.BeforeHash:
+			e.complete(o, Failed, json.RawMessage(`{"error":"PRECONDITION_FAILED"}`), errFilePrecondition)
 		case o.Request.Kind == "apply_patch" && hash == o.ExpectedAfterHash:
 			e.complete(o, Succeeded, json.RawMessage(`{"reconciled":true}`), nil)
 		case hash == o.BeforeHash:

@@ -33,15 +33,26 @@ function searchPreview(line: string) {
   return bytes.subarray(0, end).toString('utf8') + '\ufffd'.repeat(4096 - end);
 }
 
+// Use the same UTF-8 boundary for display and for authenticating a stored
+// observation on cold recovery. Its URI always uses the ordinary line range.
+export function rereadPreview(bytes: Buffer) {
+  let end = Math.min(bytes.length, 8192);
+  while (end < bytes.length && (bytes[end]! & 0xc0) === 0x80) end--;
+  return bytes.subarray(0, end);
+}
+
 export class CodingEvidence {
   private readonly prefix: string;
-  private readonly verified = new Map<string, string>();
+  private readonly verified = new Set<string>();
   constructor(private readonly registry: HoldfastEvidenceRegistry, private readonly runId: string, workspaceId: string,
     private readonly hashFiles: HashFiles, private readonly readFile: FileReader) {
     this.prefix = 'file://' + workspaceId + '/';
   }
+  private resource(path: string) {
+    return this.prefix + path.split('/').map(encodeURIComponent).join('/');
+  }
   private uri(anchor: Anchor) {
-    return this.prefix + anchor.path.split('/').map(encodeURIComponent).join('/') + '#L' + anchor.start + '-L' + anchor.end;
+    return this.resource(anchor.path) + '#L' + anchor.start + '-L' + anchor.end;
   }
   private async hashes(paths: string[], signal: AbortSignal) {
     const op = await this.hashFiles(paths, signal);
@@ -81,7 +92,7 @@ export class CodingEvidence {
     return [{ path: r.path, start, end, sha256: file.sha256, excerpt: r.content }];
   }
 
-  private async searchAnchors(args: unknown, op: Operation, signal: AbortSignal) {
+  private async searchAnchors(args: unknown, op: Operation, signal: AbortSignal, target?: string) {
     const { query } = z.object({ query: z.string().min(1) }).parse(args);
     const response = z.object({ matches: z.array(z.unknown()).max(200), truncated: z.boolean().optional() }).safeParse(op.result);
     const snapshot = digest.safeParse(op.afterSha256);
@@ -92,6 +103,7 @@ export class CodingEvidence {
     const paths = new Set(hits.flatMap(hit => hit.success ? [hit.data.path] : []));
     const verified = new Set<z.infer<typeof match>>();
     for (const path of paths) {
+      if (target && this.resource(path) !== target) continue;
       const file = await this.fullFile(path, signal, snapshot.data);
       if (!file) continue;
       const lines = file.content.split('\n');
@@ -118,6 +130,12 @@ export class CodingEvidence {
       ...(unavailable.length ? { unavailable } : {}) } };
   }
 
+  async searchReadsTarget(resource: string, args: unknown, op: Operation, signal: AbortSignal) {
+    if (op.status !== 'SUCCEEDED') return false;
+    const { anchors } = await this.searchAnchors(args, op, signal, resource);
+    return anchors.length > 0;
+  }
+
   async capture(scope: Capture, args: unknown, op: Operation, signal: AbortSignal): Promise<unknown> {
     let anchors: Anchor[] | null, result = op.result;
     if (scope.tool === 'read_file') {
@@ -134,11 +152,9 @@ export class CodingEvidence {
     const rows = await this.active();
     await this.invalidate(rows, new Map(anchors.map(a => [a.path, a.sha256])), 'own_write');
     const items = anchors.map(a => ({ resourceUri: this.uri(a), version: a.sha256 + ':' + sha(a.excerpt) }));
-    for (const { resourceUri, version } of items) {
-      if (rows.some(r => r.uri === resourceUri && r.version !== version))
-        await this.registry.markStale(this.runId, resourceUri, 'own_write');
-      this.verified.set(resourceUri, version);
-    }
+    // A clipped preview and a full range can share a URI and a file
+    // digest while authenticating different bytes of the same last line.
+    for (const { resourceUri, version } of items) this.verified.add(resourceUri + '\0' + version);
     await this.registry.sink({ ...scope, contentHash: hash(result), writes: [], items });
     return result;
   }
@@ -157,10 +173,10 @@ export class CodingEvidence {
     const rows = await this.registry.rows(this.runId);
     return rows.filter(row => !row.stale && row.resourceUri.startsWith(this.prefix)).map(row => {
       const suffix = row.resourceUri.slice(this.prefix.length);
-      const match = /^(.*)#L([1-9]\d*)-L([1-9]\d*)$/.exec(suffix);
+      const match = /^(.*)#L([1-9]\d*)-L([1-9]\d*)(?:;bytes=0-(\d+))?$/.exec(suffix);
       if (!match) throw Error('malformed coding evidence URI');
       return { uri: row.resourceUri, path: relativePath.parse(decodeURIComponent(match[1]!)),
-        start: Number(match[2]), end: Number(match[3]), version: row.version, sha256: row.version.split(':')[0]! };
+        start: Number(match[2]), end: Number(match[3]), prefixBytes: match[4] === undefined ? undefined : Number(match[4]) + 1, version: row.version, sha256: row.version.split(':')[0]! };
     });
   }
   private async invalidate(rows: Awaited<ReturnType<CodingEvidence['active']>>, hashes: Map<string, string | null>, reason: Reason) {
@@ -172,13 +188,23 @@ export class CodingEvidence {
     await this.invalidate(rows, hashes, reason);
     // A cold instance can encounter anchors written by an older producer.
     // Verify their excerpt once before relying on hash-only refreshes.
-    const unchecked = rows.filter(r => hashes.get(r.path) === r.sha256 && this.verified.get(r.uri) !== r.version);
+    const unchecked = rows.filter(r => hashes.get(r.path) === r.sha256 && !this.verified.has(r.uri + '\0' + r.version));
     for (const path of new Set(unchecked.map(r => r.path))) {
       const file = await this.fullFile(path, signal), lines = file?.content.split('\n');
       for (const row of unchecked.filter(r => r.path === path)) {
-        const valid = file && lines && row.start <= row.end && row.end <= lines.length &&
-          file.sha256 + ':' + sha(lines.slice(row.start - 1, row.end).join('\n')) === row.version;
-        if (valid) this.verified.set(row.uri, row.version);
+        const lineRange = lines?.slice(row.start - 1, row.end).join('\n');
+        let valid = file && lines && row.prefixBytes === undefined && row.start <= row.end && row.end <= lines.length &&
+          lineRange !== undefined && file.sha256 + ':' + sha(lineRange) === row.version;
+        if (!valid && file && row.start === 1) {
+          const bytes = Buffer.from(file.content);
+          const preview = rereadPreview(bytes);
+          const text = preview.toString('utf8');
+          // Also accept legacy anchors that included their prefix length in
+          // the URI, provided the bytes and both digests are authentic.
+          valid = preview.length < bytes.length && (row.prefixBytes === undefined || row.prefixBytes === preview.length) &&
+            text.split('\n').length === row.end && file.sha256 + ':' + sha(text) === row.version;
+        }
+        if (valid) this.verified.add(row.uri + '\0' + row.version);
         else await this.registry.markStale(this.runId, row.uri, reason);
       }
     }

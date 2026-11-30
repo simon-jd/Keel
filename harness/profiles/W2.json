@@ -1,0 +1,20 @@
+{
+  "name": "W2",
+  "hooks": [
+    "all-prov",
+    "write-staleness-boundary",
+    "evidence-stale-view",
+    "reread-before-write"
+  ],
+  "context": "compact",
+  "offload": true,
+  "subagents": false,
+  "skills": false,
+  "toolLoading": "eager",
+  "systemPrompt": false,
+  "promptLayout": "stable_prefix",
+  "budget": {
+    "modelCalls": 60,
+    "toolCalls": 120
+  }
+}

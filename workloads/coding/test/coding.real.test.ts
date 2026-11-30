@@ -6,6 +6,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { setTimeout as delay } from 'node:timers/promises';
+import { mintGrant } from 'executor/grant';
+import { createRace } from '../../common/race.js';
 import { sqlLeaseStore } from 'executor/leases';
 import { connectRunner } from 'executor/runnerClient';
 import { RunnerExecutor } from 'executor/runnerExecutor';
@@ -26,6 +29,10 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1')('deployed rootless cod
   let executor: RunnerExecutor;
   let deployment: NonNullable<Parameters<typeof assign>[2]>;
   let limits: typeof bounded;
+  let competitor: (b: ReturnType<typeof binding>, path: string, suffix: string) => Promise<{
+    plane: 'runner'; socketPath: string; binding: ReturnType<typeof binding> & { capabilityGrant: string };
+    sourceId: string; profileId: string; path: string; suffix: string;
+  }>;
   async function assignedWorkspace(b: ReturnType<typeof binding>) {
     return { ...await assign(db, b, deployment), limits };
   }
@@ -40,11 +47,54 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1')('deployed rootless cod
     client = connectRunner({ socketPath: cfg.server.unix_socket,
       protoPath: fileURLToPath(new URL('../../../runner/proto/runner/v1/runner.proto', import.meta.url)) });
     const signingKey = await readFile(cfg.signing_key_file), journalId = await readJournalIdentity(cfg.journal_path);
+    competitor = async (b, path, suffix) => {
+      const now = Date.now();
+      const capabilityGrant = mintGrant({ ...b, permissions: ['prepare', 'inspect', 'execute'],
+        issuedAt: new Date(now).toISOString(), expiresAt: new Date(now + 60000).toISOString() }, signingKey);
+      return { plane: 'runner', socketPath: cfg.server.unix_socket, binding: { ...b, capabilityGrant },
+        sourceId: 'clamp', profileId: 'python-clamp', path, suffix };
+    };
     deployment = { wire: client, journalId, authority: new LocalAssignmentAuthority(cfg.journal_path, journalId, signingKey) };
     executor = new RunnerExecutor({ client, signingKey,
       leases: sqlLeaseStore(db.pool), runner: 'coding-test', policyVersion: 'coding-real-v1' });
   }, 180_000);
   afterAll(async () => { client?.close(); await db?.close(); });
+
+  test('the competing client wins between a real mounted-pool read and conditional patch', async () => {
+    const b = binding(), path = 'app.py', suffix = '\n# concurrent pool edit\n';
+    const dir = await mkdtemp(join(tmpdir(), 'hfdev-b51-pool-'));
+    async function readCurrent() {
+      const ws = await executor.prepareWorkspace(b, 'clamp', 'python-clamp');
+      const operationId = randomUUID(), deadlineMs = Date.now() + 15000;
+      let op = await executor.startOperation({ binding: b, toolKind: 'read_file', args: { path },
+        operationId, expectedRevision: ws.revision, deadlineMs });
+      while (['PREPARED', 'RUNNING'].includes(op.status) && Date.now() < deadlineMs) {
+        await delay(25);
+        op = (await executor.inspectOperation(b, operationId))!;
+      }
+      expect(op.status).toBe('SUCCEEDED');
+      return { file: op.result as { content: string; sha256: string }, revision: op.afterRevision! };
+    }
+    try {
+      await assignedWorkspace(b);
+      try {
+        const before = await readCurrent();
+        const race = await createRace('file://' + b.workspaceId + '/' + path, 'ii', { runId: b.runId, dir },
+          () => competitor(b, path, suffix));
+        await race.reach('ii');
+        const operationId = randomUUID(), expectedRevision = Number(race.receipt!.revision);
+        expect(expectedRevision).toBe(before.revision + 1);
+        await expect(executor.startOperation({ binding: b, toolKind: 'apply_patch', operationId, expectedRevision,
+          args: { files: [{ path, expected_sha256: before.file.sha256, content: 'agent edit' }] }, deadlineMs: Date.now() + 15000 }))
+          .rejects.toMatchObject({ code: 'conflict' });
+        expect(await executor.inspectOperation(b, operationId)).toBeNull();
+        const after = await readCurrent();
+        expect(after.revision).toBe(expectedRevision);
+        expect(after.file.content).toBe(before.file.content + suffix);
+        expect(after.file.sha256).toBe(race.receipt!.after);
+      } finally { await executor.releaseWorkspace(b); }
+    } finally { await rm(dir, { recursive: true, force: true }); }
+  }, 30000);
 
   test('a NUL in file content leaves the paid receipts and other search hits usable', async () => {
     const b = binding(), path = 'codes.dat', text = 'binary\0needle';

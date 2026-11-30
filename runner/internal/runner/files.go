@@ -255,6 +255,8 @@ func (e *Engine) makeWorkspaceWritable(id domain.ID) error {
 	})
 }
 
+var errFilePrecondition = fmt.Errorf("file precondition failed: %w", domain.ErrConflict)
+
 func (e *Engine) patchPlan(raw []byte, before tree) (PatchArgs, tree, error) {
 	var args PatchArgs
 	if err := decodeArgs(raw, &args); err != nil {
@@ -278,8 +280,12 @@ func (e *Engine) patchPlan(raw []byte, before tree) (PatchArgs, tree, error) {
 		if exists {
 			expected = old.SHA256
 		}
-		if expected != edit.ExpectedSHA256 {
-			return args, nil, domain.ErrConflict
+		if edit.ExpectedSHA256 == "*" {
+			if !e.config.AllowUnconditionalPatch {
+				return args, nil, domain.ErrConflict
+			}
+		} else if expected != edit.ExpectedSHA256 {
+			return args, nil, errFilePrecondition
 		}
 		if edit.Delete {
 			if !exists {

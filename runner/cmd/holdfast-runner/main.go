@@ -21,19 +21,20 @@ import (
 )
 
 type configuration struct {
-	Logs             sandbox.LogPolicy          `json:"logs,omitempty"`
-	RootDir          string                     `json:"root_dir"`
-	JournalPath      string                     `json:"journal_path"`
-	ArtifactRoot     string                     `json:"artifact_root"`
-	SigningKeyFile   string                     `json:"signing_key_file"`
-	Sources          map[string]string          `json:"sources"`
-	Profiles         map[string]sandbox.Profile `json:"profiles"`
-	Server           runnerclient.ServerConfig  `json:"server"`
-	DockerHost       string                     `json:"docker_host,omitempty"`
-	VolumeSlots      []sandbox.VolumeSpec       `json:"volume_slots"`
-	DockerBinary     string                     `json:"docker_binary,omitempty"`
-	MaxArtifactBytes int64                      `json:"max_artifact_bytes,omitempty"`
-	AllowTestBackend bool                       `json:"allow_test_backend,omitempty"`
+	Logs                    sandbox.LogPolicy          `json:"logs,omitempty"`
+	RootDir                 string                     `json:"root_dir"`
+	JournalPath             string                     `json:"journal_path"`
+	ArtifactRoot            string                     `json:"artifact_root"`
+	SigningKeyFile          string                     `json:"signing_key_file"`
+	Sources                 map[string]string          `json:"sources"`
+	Profiles                map[string]sandbox.Profile `json:"profiles"`
+	Server                  runnerclient.ServerConfig  `json:"server"`
+	DockerHost              string                     `json:"docker_host,omitempty"`
+	VolumeSlots             []sandbox.VolumeSpec       `json:"volume_slots"`
+	DockerBinary            string                     `json:"docker_binary,omitempty"`
+	MaxArtifactBytes        int64                      `json:"max_artifact_bytes,omitempty"`
+	AllowUnconditionalPatch bool                       `json:"allow_unconditional_patch,omitempty"`
+	AllowTestBackend        bool                       `json:"allow_test_backend,omitempty"`
 }
 
 func main() {
@@ -169,7 +170,7 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	engine, err := runner.Open(runner.Config{Telemetry: metrics, RootDir: c.RootDir, JournalPath: c.JournalPath, Artifacts: store, Backend: backend, Signer: signer, Profiles: c.Profiles, Sources: c.Sources, VolumeSlots: c.VolumeSlots, OperatorFault: operatorFault, Logs: &logPolicy})
+	engine, err := runner.Open(runner.Config{AllowUnconditionalPatch: c.AllowUnconditionalPatch, Telemetry: metrics, RootDir: c.RootDir, JournalPath: c.JournalPath, Artifacts: store, Backend: backend, Signer: signer, Profiles: c.Profiles, Sources: c.Sources, VolumeSlots: c.VolumeSlots, OperatorFault: operatorFault, Logs: &logPolicy})
 	if err != nil {
 		return err
 	}

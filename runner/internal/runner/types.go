@@ -20,17 +20,18 @@ type Config struct {
 	Logs        *sandbox.LogPolicy
 	VolumeSlots []sandbox.VolumeSpec
 	// TestVolumeVerifier is only accepted with the explicit no-process TestBackend.
-	TestVolumeVerifier func(context.Context, sandbox.VolumeSpec) error
-	RootDir            string
-	JournalPath        string
-	Artifacts          artifact.Store
-	Backend            sandbox.Backend
-	Signer             *Signer
-	Profiles           map[string]sandbox.Profile
-	Sources            map[string]string
-	Now                func() time.Time
-	MaxFileBytes       int64
-	MaxWorkspaceBytes  int64
+	TestVolumeVerifier      func(context.Context, sandbox.VolumeSpec) error
+	RootDir                 string
+	JournalPath             string
+	Artifacts               artifact.Store
+	Backend                 sandbox.Backend
+	Signer                  *Signer
+	Profiles                map[string]sandbox.Profile
+	Sources                 map[string]string
+	Now                     func() time.Time
+	AllowUnconditionalPatch bool
+	MaxFileBytes            int64
+	MaxWorkspaceBytes       int64
 	// Fault is an explicit test hook at durable boundaries. It is nil in normal
 	// deployment and is not configurable by requests or repository content.
 	Fault func(string) error

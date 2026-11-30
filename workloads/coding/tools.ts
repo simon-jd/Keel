@@ -13,11 +13,14 @@ import type { Approval } from 'runtime/types';
 import { defineTool, type ToolContext } from 'runtime/tools';
 import { z } from 'zod';
 import { isInstalledOwner } from '../../packages/executor/src/assignment.js';
+import { cancelFrame } from 'runtime/frames';
+import { rereadBeforeWrite, type Study } from '../common/rereadBeforeWrite.js';
 import { createCommandApproval, type CommandPolicy } from './autoApprove.js';
-import { CodingEvidence, digest, relativePath } from './evidence.js';
+import { CodingEvidence, digest, relativePath, rereadPreview } from './evidence.js';
 
 const empty = z.object({}).strict();
 const read = z.object({ path: relativePath, start_line: z.number().int().positive().optional(), end_line: z.number().int().positive().optional() }).strict();
+const readResult = z.object({ path: relativePath, sha256: digest, content: z.string() });
 const search = z.object({ query: z.string().min(1), max_results: z.number().int().min(1).max(200).optional() }).strict();
 const edit = z.object({ path: relativePath, expected_sha256: z.union([digest, z.literal('absent')]),
   content: z.string().optional(), delete: z.boolean().optional(), executable: z.boolean().optional() }).strict()
@@ -59,6 +62,7 @@ export interface CodingConfig extends CommandPolicy {
   registry: HoldfastEvidenceRegistry;
   refreshEvidence?: boolean;
   verifyTarget?: boolean;
+  writeStaleness?: Study;
 }
 
 /** One instance belongs to one prepared workspace and kernel run. */
@@ -67,6 +71,16 @@ export function createCodingWorkload(config: CodingConfig) {
   const { executor } = reconciliation;
   const binding = structuredClone(config.binding);
   const approval = createCommandApproval(config);
+  const study = config.writeStaleness;
+  if (study && (!refreshEvidence || config.mode !== 'evaluation' || reconciliation.policyVersion !== 'write-staleness-v1' || !/^W[0-3]$/.test(study.profile.name)))
+    throw Error('write-staleness requires its evaluation policy');
+  const staleView = study ? study.profile.hooks.includes('evidence-stale-view') : refreshEvidence;
+  const fileUri = (path: string) => 'file://' + binding.workspaceId + '/' + path.split('/').map(encodeURIComponent).join('/');
+  function patchArgs(args: unknown) {
+    const edits = patch.parse(args);
+    if (!study || study.profile.hooks.includes('evidence-precondition')) return edits;
+    return { files: edits.files.map(edit => ({ ...edit, expected_sha256: '*' })) };
+  }
   function checkOwner() {
     const owner = reconciliation.owners.get(binding.workspaceId);
     if (!owner || !isInstalledOwner(owner) || hash(owner.binding) !== hash(binding))
@@ -93,7 +107,7 @@ export function createCodingWorkload(config: CodingConfig) {
     return { ...op, result: await receiptResult(op, signal) };
   }
 
-  async function operation(toolKind: 'read_file' | 'get_diff' | 'hash_files', args: unknown, signal: AbortSignal,
+  async function operation(toolKind: 'read_file' | 'search_code' | 'get_diff' | 'hash_files', args: unknown, signal: AbortSignal,
     id: string = randomUUID(), pinnedRevision?: number): Promise<Operation> {
     if (reconciliation.signal) signal = AbortSignal.any([reconciliation.signal, signal]);
     signal.throwIfAborted();
@@ -146,6 +160,47 @@ export function createCodingWorkload(config: CodingConfig) {
       return { kind: 'deny', reason: 'workspace already submitted for delivery' };
     return approval.hook.run(ctx, raw);
   } };
+  async function observeFile(path: string, signal: AbortSignal) {
+    const resource = fileUri(path);
+    const file = await withResult(await operation('read_file', { path }, signal), signal);
+    if (file.status === 'SUCCEEDED') {
+      const row = readResult.parse(file.result);
+      if (row.path !== path || createHash('sha256').update(row.content).digest('hex') !== row.sha256) throw Error('incomplete re-read');
+      const bytes = Buffer.from(row.content);
+      // Bound what enters the model context. The immutable receipt retains
+      // the complete re-read, including files with non-displayable characters.
+      const excerpt = rereadPreview(bytes);
+      const text = excerpt.toString('utf8');
+      const value = { content: text.replaceAll('\0', '\\0'), ...(text.includes('\0') ? { content_base64: excerpt.toString('base64') } : {}),
+        truncated: excerpt.length < bytes.length, receipt: file.receiptRef ?? null, lines: text.split('\n').length, bytes: excerpt.length };
+      return { resource, version: row.sha256, value };
+    }
+    const hashes = await withResult(await operation('hash_files', { paths: [path] }, signal), signal);
+    const row = z.object({ files: z.tuple([z.object({ path: relativePath, missing: z.literal(true) })]) }).parse(hashes.result);
+    if (hashes.status !== 'SUCCEEDED' || row.files[0].path !== path) throw Error('unconfirmed missing file');
+    return { resource, version: 'absent' };
+  }
+  const studyGuard = study && rereadBeforeWrite({ ...study, runId: sessionId, registry, commandHook,
+    async readsTarget(call) {
+      if (call.name === 'read_file') return fileUri(read.parse(call.args).path) === study.race.resource;
+      if (call.name !== 'search_code') return false;
+      // Use the runner's own search order, result limit and authenticated
+      // excerpts. This preflight never enters the model's evidence registry.
+      const args = search.parse(call.args);
+      const signal = cancelFrame.getStore() ?? AbortSignal.timeout(12000);
+      const op = await withResult(await operation('search_code', args, signal), signal);
+      return evidence.searchReadsTarget(study.race.resource, args, op, signal);
+    },
+    async targets(call) {
+      if (call.name !== 'apply_patch') return [];
+      return patch.parse(call.args).files.map(f => ({ resource: fileUri(f.path), expected: f.expected_sha256 }));
+    },
+    async observe({ resource }) {
+      const path = decodeURIComponent(resource.slice(('file://' + binding.workspaceId + '/').length));
+      const signal = cancelFrame.getStore() ?? AbortSignal.timeout(12000);
+      return observeFile(path, signal);
+    },
+  });
   type Name = Exclude<ToolKind, 'verify' | 'hash_files'> | 'finish';
   function managed(name: Name): ToolRecovery {
     const adapterVersion = 'coding-' + name + '-v1';
@@ -161,8 +216,13 @@ export function createCodingWorkload(config: CodingConfig) {
         if (name === 'apply_patch') {
           // Reject a stale edit with a read-only observation. Pin that decision
           // before the charge so recovery can never turn rejection into a write.
-          const stale = await evidence.conflicting(patch.parse(args).files, signal, refreshEvidence);
+          const edits = patch.parse(args).files;
+          const uris = edits.map(f => fileUri(f.path));
+          const stale = studyGuard
+            ? (await studyGuard.beforeDispatch(key, uris)).changed.map(o => edits[uris.indexOf(o.resource)]!.path)
+            : await evidence.conflicting(edits, signal, refreshEvidence);
           if (stale.length) { kind = 'hash_files'; effective = { paths: stale }; }
+          else if (study) effective = patchArgs(args);
         }
         signal.throwIfAborted();
         const { revision } = await executor.prepareWorkspace(binding, sourceId, profileId);
@@ -175,7 +235,7 @@ export function createCodingWorkload(config: CodingConfig) {
           request.binding.workspaceId !== binding.workspaceId || request.binding.runId !== binding.runId ||
           request.binding.tenantId !== binding.tenantId) throw Error('coding intent changed');
         const expectedKind = name === 'finish' ? 'verify' : name;
-        const expectedArgs = name === 'finish' ? { target: verifyTarget } : args;
+        const expectedArgs = name === 'finish' ? { target: verifyTarget } : study && name === 'apply_patch' ? patchArgs(args) : args;
         if (name === 'apply_patch' && request.toolKind === 'hash_files') {
           const edits = new Set(patch.parse(args).files.map(f => f.path));
           const { paths } = z.object({ paths: z.array(relativePath).min(1) }).strict().parse(request.args);
@@ -185,34 +245,53 @@ export function createCodingWorkload(config: CodingConfig) {
         }
         return request;
       },
-      ...((name === 'read_file' || name === 'search_code') && refreshEvidence
+      ...((name === 'read_file' || name === 'search_code' || (studyGuard && name === 'apply_patch')) && refreshEvidence
         ? { presentationEvents: evidence.presentationEvents.bind(evidence) } : {}),
       async render(outcome) {
         const { request, signal, seq, callId, sourceDigest } = await reservedToolIntent(outcome.actionKey, adapter);
         if (outcome.status === 'FAILED' && outcome.outcome === 'receipt' && !outcome.operation &&
           outcome.reason === 'invalid_argument') {
-          if (refreshEvidence) await evidence.refresh(signal);
+          if (staleView) await evidence.refresh(signal);
           return { status: 'FAILED', error: outcome.reason };
         }
         if (!outcome.operation || !['receipt', 'resent'].includes(outcome.outcome)) {
-          if (refreshEvidence && outcome.reason === 'runner_conflict') await evidence.refresh(signal, 'precondition_failed');
+          if (staleView && outcome.reason === 'runner_conflict') await evidence.refresh(signal, 'precondition_failed');
           throw Error('ACTION_UNKNOWN');
         }
         if (name === 'apply_patch' && request.toolKind === 'hash_files') {
           if (outcome.operation.status !== 'SUCCEEDED') throw Error('file precondition observation failed');
-          if (refreshEvidence) await evidence.refresh(signal, 'precondition_failed');
+          if (staleView) await evidence.refresh(signal, 'precondition_failed');
+          if (studyGuard) {
+            const { paths } = z.object({ paths: z.array(relativePath) }).parse(request.args);
+            const observations = [];
+            for (const path of paths) observations.push(await observeFile(path, signal));
+            const result = { error: 'REREAD_CHANGED', observations };
+            await registry.sink({ runId: sessionId, seq, tool: name, toolCallId: callId, contentHash: hash(result), writes: [],
+              items: observations.flatMap(({ resource, version, value }) => {
+                if (!value) return [];
+                const excerpt = value.content_base64 ? Buffer.from(value.content_base64, 'base64') : Buffer.from(value.content);
+                const range = '#L1-L' + value.lines;
+                return [{ resourceUri: resource + range, version: version + ':' + createHash('sha256').update(excerpt).digest('hex') }];
+              }) });
+            return result;
+          }
           return { error: 'PRECONDITION_FAILED', paths: z.object({ paths: z.array(relativePath) }).parse(request.args).paths };
         }
         if (name === 'finish') {
           const result = await submission(outcome.actionKey, outcome.operation, sourceDigest, signal);
-          if (refreshEvidence) await refresh(signal, Boolean(result.submission));
+          if (staleView) await refresh(signal, Boolean(result.submission));
           return result;
         }
         const op = await withResult(outcome.operation, signal);
+        if (studyGuard && name === 'apply_patch' && op.status === 'FAILED' &&
+          z.object({ error: z.literal('PRECONDITION_FAILED') }).safeParse(op.result).success) {
+          await evidence.refresh(signal, 'precondition_failed');
+          return { error: 'PRECONDITION_FAILED' };
+        }
         const result = refreshEvidence && op.status === 'SUCCEEDED' && (name === 'read_file' || name === 'search_code')
           ? await evidence.capture({ runId: sessionId, seq, toolCallId: callId, tool: name }, request.args, op, signal)
           : render(name, op);
-        if (refreshEvidence) await refresh(signal);
+        if (staleView) await refresh(signal);
         return result;
       }
     };
@@ -297,10 +376,10 @@ export function createCodingWorkload(config: CodingConfig) {
     tool('get_diff', 'Compare the current workspace files with their baseline.', empty),
     tool('finish', 'Submit the current workspace for independent runner verification.', empty, true),
   ];
-  const extension: HarnessExtension = { name: 'coding', hooks: [commandHook], async prepareContext(state) {
+  const extension: HarnessExtension = { name: 'coding', hooks: studyGuard ? studyGuard.extension.hooks! : [commandHook], async prepareContext(state) {
     const ids = (state.checkpoint as { artifactIds?: { tenantId: string; runId: string } }).artifactIds;
     if (ids?.runId !== sessionId || ids.tenantId !== binding.tenantId) throw Error('coding context binding mismatch');
-    if (!refreshEvidence) return state;
+    if (!staleView) return state;
     const signal = (state as { abortSignal: AbortSignal } & typeof state).abortSignal;
     await refresh(signal);
     return registry.applyToContext(state);
@@ -310,5 +389,5 @@ export function createCodingWorkload(config: CodingConfig) {
   function allowsRead(a: Approval, args: unknown) {
     return a.runId === sessionId && a.tenantId === binding.tenantId && readNames.has(a.tool) && a.argsHash === hash(args);
   }
-  return { tools, extension, adapters: registered, approvals: approval.approvals, allowsCommand: approval.allowsCommand, allowsRead };
+  return { tools, extension, studyContext: studyGuard && { name: 'write-staleness-context', prepareContext: studyGuard.extension.prepareContext! }, adapters: registered, approvals: approval.approvals, allowsCommand: approval.allowsCommand, allowsRead };
 }

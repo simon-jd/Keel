@@ -16,15 +16,18 @@ export function createCodingLoop(config: Omit<CodingConfig, 'humanApprovals'> & 
   if (!recipeVersion || canonical(assignment.binding) !== canonical(config.binding) ||
     assignment.sourceId !== config.sourceId || assignment.profileId !== config.profileId ||
     task.tenantId !== assignment.binding.tenantId) throw Error('inconsistent coding recipe');
+  if (/^W[0-3]$/.test(profile.name) !== Boolean(config.writeStaleness) ||
+    (config.writeStaleness && config.writeStaleness.profile !== profile)) throw Error('write-staleness profile mismatch');
   const workload = createCodingWorkload({ ...config, humanApprovals: () => activeEntry.getStore()?.approvals ?? [] });
   const hooks = workload.extension.hooks!;
   if (!hooks.every(hook => profile.hooks.includes(hook.name))) throw Error('coding command approval hook is required');
-  const extensions = [workload.extension, ...config.extensions ?? []];
+  const extensions = [workload.extension, ...config.extensions ?? [], ...workload.studyContext ? [workload.studyContext] : []];
   const { binding, sandbox } = config;
   const policyVersion = hash([recipeVersion, config.reconciliation.policyVersion, config.mode, config.profileId,
     sandbox ? [sandbox.network, sandbox.cpus, sandbox.memoryBytes, sandbox.pids, sandbox.workspaceBytes] : null]);
   const digest = hash({ version: 'coding/v1', recipeVersion, policyVersion, task, profile, sampling: sampling ?? null,
     workspace: [binding.tenantId, binding.runId, binding.workspaceId, assignment.runner, assignment.journalId, assignment.sourceId, assignment.sourceDigest],
+    ...(config.writeStaleness ? { race: [config.writeStaleness.race.resource, config.writeStaleness.race.timing] } : {}),
     evidence: config.refreshEvidence ?? true, target: config.verifyTarget ?? false,
     extensions: extensions.map(e => e.name), tools: workload.tools.map(t => t.definition) });
   let harness: Harness;

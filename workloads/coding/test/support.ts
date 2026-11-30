@@ -2,7 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { Client, Pool } from 'pg';
-import { createEvidenceRegistry } from 'context/evidence';
+import type { Study } from '../../common/rereadBeforeWrite.js';
+import { createEvidenceRegistry, evidenceHooks } from 'context/evidence';
 import type { Executor, WorkspaceBinding } from 'executor/types';
 import type { ChatRequest, ModelClient, ToolCall } from 'models/types';
 import { createHarness, type HarnessExtension } from 'runtime/kernel';
@@ -59,8 +60,9 @@ export async function assign(db: Awaited<ReturnType<typeof database>>, b: Worksp
 }
 
 export function scripted(db: Awaited<ReturnType<typeof database>>, executor: Executor, b: WorkspaceBinding,
-  turns: ToolCall[][], extra?: HarnessExtension, assignment?: TestAssignment) {
+  turns: ToolCall[][], extra?: HarnessExtension, assignment?: TestAssignment, study?: Study) {
   const registry = createEvidenceRegistry(db.pool);
+  const policyVersion = study ? 'write-staleness-v1' : 'coding-real-v1';
   const seen: ChatRequest[] = [];
   const model: ModelClient = { async *stream(req) {
     const calls = turns[seen.length];
@@ -69,20 +71,21 @@ export function scripted(db: Awaited<ReturnType<typeof database>>, executor: Exe
   } };
   const human: Approval[] = [];
   const owners = new Map<string, WorkspaceOwner>();
-  const workload = createCodingWorkload({ reconciliation: { executor, db: db.client, owners, policyVersion: 'coding-real-v1' },
+  const workload = createCodingWorkload({ reconciliation: { executor, db: db.client, owners, policyVersion },
     sessionId: b.runId, binding: b, sourceId: 'clamp', profileId: 'python-clamp',
     registry, mode: 'evaluation', sandbox: { ...(assignment?.limits ?? bounded), binding: b, profileId: 'python-clamp' },
-    humanApprovals: () => human });
-  const extensions = [workload.extension, ...(extra ? [extra] : [])];
+    ...(study ? { writeStaleness: study } : {}), humanApprovals: () => human });
+  const extensions: HarnessExtension[] = [workload.extension, ...(extra ? [extra] : []), ...(workload.studyContext ? [workload.studyContext,
+    { name: 'test-context', hooks: [...evidenceHooks(registry), { name: 'all-prov', events: ['PreTool'], async run() { return { kind: 'allow' }; } }] } satisfies HarnessExtension] : [])];
   const task = { tenantId: b.tenantId, input: 'Repair the fixture.', model: 'local', capabilities: [] };
   const store = new ReconcileStore(db.url, new Map(workload.adapters.map(({ tool, recovery }) => [tool.name, recovery])));
   const entry: KernelEntry = { runId: b.runId, tenantId: b.tenantId, signal: new AbortController().signal, recipe: 'coding-test', digest: hash(task),
     async enter() {}, async authorization(a, args) {
-      if (workload.allowsCommand(a, args) || workload.allowsRead(a, args)) return { kind: 'policy', version: 'coding-real-v1' };
+      if (workload.allowsCommand(a, args) || workload.allowsRead(a, args)) return { kind: 'policy', version: policyVersion };
       return human.some(approved => canonical(a) === canonical(approved)) ? { kind: 'human', decisionId: a.actionKey } : null;
     } };
   const harness = createHarness({ model, store, tools: workload.tools, approvals: workload.approvals, extensions,
-    profile: { name: 'coding-test', hooks: extensions.flatMap(e => e.hooks?.map(h => h.name) ?? []), context: 'none',
+    profile: study?.profile ?? { name: 'coding-test', hooks: extensions.flatMap(e => e.hooks?.map(h => h.name) ?? []), context: 'none',
       offload: false, subagents: false, skills: false, toolLoading: 'eager', systemPrompt: false,
       promptLayout: 'stable_prefix', budget: { modelCalls: 12, toolCalls: 16 } } });
   return { registry, seen, human, workload, async run() {

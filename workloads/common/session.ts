@@ -18,8 +18,10 @@ import { canonical } from '../../packages/runtime/src/actions.js';
 import type { PostgresStore, RunSession } from '../../packages/runtime/src/store.js';
 import type { Approval, Budget, Checkpoint } from '../../packages/runtime/src/types.js';
 import type { Tool, ToolContext } from '../../packages/runtime/src/tools.js';
+import { saasSessionWorkload, writeStalenessProfiles } from './saasStaleness.js';
 
 export const publishedWorkloadProfiles = [
+  ...writeStalenessProfiles,
   'C3-compact-dyn', 'C3-reset-dyn', 'C4-compact-dyn', 'C4-reset-dyn',
 ];
 
@@ -47,12 +49,15 @@ export type SessionWorkloadFactory = (input: SessionWorkloadInput) => SessionWor
 export async function composeSessionWorkload(
   input: SessionWorkloadInput, artifacts: ArtifactStore, model: ModelClient, factory?: SessionWorkloadFactory,
 ): Promise<SessionWorkload> {
-  const workload = factory ? await factory(input) : { tools: input.tools, extensions: [] };
   const { profile, capabilities } = input;
+  const study = writeStalenessProfiles.includes(profile.name);
+  const bind = factory ?? (study ? saasSessionWorkload : undefined);
+  const workload = bind ? await bind(input) : { tools: input.tools, extensions: [] };
   const tools = capabilities ? workload.tools.filter(tool => capabilities.includes(tool.name)) : workload.tools;
   if (!profile.offload && profile.context === 'none') return { tools, extensions: workload.extensions };
 
-  const wantsEvidence = profile.hooks.includes('evidence-stale-view') || profile.hooks.includes('evidence-precondition');
+  // Even the W0 control needs observation IDs for identifying a citing summary.
+  const wantsEvidence = study || profile.hooks.includes('evidence-stale-view') || profile.hooks.includes('evidence-precondition');
   const context = contextExtension({
     store: artifacts, mode: profile.context, offload: profile.offload,
     ...(wantsEvidence ? { evidence: input.evidence() } : {}),

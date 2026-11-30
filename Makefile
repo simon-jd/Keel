@@ -48,6 +48,7 @@ test-resources:
 test-bench:
 	cd $(ROOT)/services/bench-adapters && PYTHONPATH=$(BFCL_ROOT) $(BENCH_PY) -m unittest discover -s tests
 	cd $(ROOT)/bench/saas-long && $(BENCH_PY) -m unittest discover -s tests
+	cd $(ROOT)/bench/write-staleness && $(BENCH_PY) -m unittest discover -s tests
 	cd $(ROOT)/bench/cross-plane-faults && $(BENCH_PY) -m unittest discover -s tests
 
 test-pii:
@@ -72,7 +73,7 @@ test-real-vllm:
 # `flock pool.lock make test-real` does not deadlock. Not part of `make test`.
 test-real: tools-check
 	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 $(ROOT)/runner/scripts/with-pool-lock.sh /usr/bin/python3 -IB $(ROOT)/bench/cross-plane-faults/real_gate.py $(PNPM) --filter executor exec vitest run --no-file-parallelism --reporter=verbose test/runnerExecutor.real.test.ts test/reconcile.real.test.ts
-	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 $(ROOT)/runner/scripts/with-pool-lock.sh $(PNPM) --filter coding exec vitest run --reporter=verbose test/coding.real.test.ts test/submission.real.test.ts
+	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 $(ROOT)/runner/scripts/with-pool-lock.sh $(PNPM) --filter coding exec vitest run --reporter=verbose test/coding.real.test.ts test/submission.real.test.ts test/writeStaleness.real.test.ts
 
 typecheck:
 	cd $(ROOT) && $(PNPM) -r typecheck
