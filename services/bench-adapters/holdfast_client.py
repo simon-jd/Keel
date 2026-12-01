@@ -13,6 +13,9 @@ class NoRedirect(HTTPRedirectHandler):
         raise RuntimeError('HOLDFAST_REDIRECT_DENIED')
 
 class HoldfastClient:
+    decode_response = staticmethod(json.loads)
+    allow_nan_in_requests = True
+
     def __init__(self, endpoint, token, *, model='local', temperature=0.0, max_tokens=2048, seed=0, max_calls=1000, session_id=None, profile=None, host=None):
         url = urlsplit(endpoint)
         if url.scheme != 'http' or url.hostname not in ('127.0.0.1', 'localhost', '::1') or url.path not in ('', '/') or url.query or url.fragment or url.username or not token:
@@ -36,7 +39,7 @@ class HoldfastClient:
         if self.session_id is not None: payload['session_id'] = self.session_id
         if self.profile is not None: payload['profile'] = self.profile
         if self.host is not None: payload['host'] = self.host
-        encoded=json.dumps(payload).encode()
+        encoded=json.dumps(payload, allow_nan=self.allow_nan_in_requests).encode()
         if self.exchange_bytes+len(encoded)+2000000>32000000:
             from artifacts import ArtifactLimit
             raise ArtifactLimit('EXCHANGE_MEMORY_LIMIT')
@@ -49,12 +52,12 @@ class HoldfastClient:
             with self.opener.open(request, timeout=180) as response:
                 raw = response.read(2_000_001)
                 if len(raw) > 2_000_000: raise RuntimeError('HOLDFAST_RESPONSE_LIMIT')
-                result = json.loads(raw)
+                result = self.decode_response(raw)
         except HTTPError as error:
             admission=None
             try:
                 raw=error.read(2_000_001)
-                result=json.loads(raw) if len(raw)<=2_000_000 else {}
+                result=self.decode_response(raw) if len(raw)<=2_000_000 else {}
                 if isinstance(result,dict):
                     if result.get('error') in {'BUDGET_EXHAUSTED','BUDGET_DENIED','MODEL_INPUT_REJECTED','BUDGET_EXCEEDED'}:admission=result['error']
                     self.records.append({key:result.get(key) for key in ('accounting','call_id','latency_ms','prompt_hash')})

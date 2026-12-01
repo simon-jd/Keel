@@ -7,10 +7,13 @@ import gzip
 import hashlib
 import json
 import logging
+import math
 import os
 from pathlib import Path
+import re
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 import uuid
@@ -18,6 +21,7 @@ import zlib
 from loguru import logger
 logger.remove()
 logging.disable(logging.CRITICAL)
+import receipt_json
 from holdfast_client import HoldfastClient
 from artifacts import ArtifactStore, ArtifactLimit
 from provenance import ProfileIdentityError, execution_identity, verify_execution, validate_resume, profile_fields, verify_profile
@@ -33,12 +37,13 @@ from tau2.runner.simulation import run_simulation
 from tau2.orchestrator.orchestrator import Orchestrator
 from tau2.runner.build import build_text_orchestrator
 from tau2.data_model.semantic_communication import CommunicateScoring, SemanticCommunicateSettings
+from tau2.data_model.message import AssistantMessage, UserMessage
 
 ROOT=Path(__file__).resolve().parents[2]
 PINS={'tau2':'cc1df47baa1544a34bb8c8e5c4ca72ad223b96a2','bfcl':'6ea57973c7a6097fd7c5915698c54c17c5b1b6c8'}
 MODEL=MODELS['qwen3-8b-awq']
 
-def digest(value):return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False,default=str).encode()).hexdigest()
+def digest(value):return hashlib.sha256(receipt_json.encode(value, sort_keys=True, ensure_ascii=False, default=str)).hexdigest()
 def bfcl_data():
     import bfcl_eval
     return Path(bfcl_eval.__file__).parent/'data'
@@ -97,15 +102,95 @@ def only_holdfast_network():
     try:yield
     finally:socket.socket.connect=original;socket.socket.connect_ex=original_ex
 
+def track_turn_receipts(participant, records, turns):
+    """Associate each returned trajectory message with the receipts of its own turn."""
+    generate = participant.generate_next_message
+
+    def generate_turn(*args, **kwargs):
+        start = len(records)
+        message, state = generate(*args, **kwargs)
+        # Hold the message so that its id cannot be reused by a later object.
+        turns[id(message)] = (message, records[start:])
+        return message, state
+
+    participant.generate_next_message = generate_turn
+
+
+def float_total(prices):
+    """Add receipt prices as the simulator does, or None if one is not a finite number."""
+    total = 0.0
+    for price in prices:
+        if not (type(price) is int or (type(price) is float and math.isfinite(price))):
+            return None
+        try:
+            total += price
+        except OverflowError:
+            return None
+    return total
+
+
+def turn_prices(message, turns):
+    """The receipt prices behind one simulator message cost, or that cost itself."""
+    message_turn = turns.get(id(message))
+    if message_turn is not None and message_turn[0] is message:
+        prices = [call['accounting'].get('costUsd') for call in message_turn[1]
+                  if isinstance(call.get('accounting'), dict)
+                  and call['accounting'].get('costStatus') == 'known']
+        # Use the receipts only when the simulator's own float addition reproduces the message cost.
+        if prices and float_total(prices) == message.cost:
+            return prices
+    # An opening message can carry a price without a dispatch.
+    return [message.cost]
+
+
+def tau_simulation_evidence(result, trajectory, turns):
+    """Dump the simulation with a role cost that overflowed in float addition replaced by its exact sum."""
+    simulation = result.model_dump(mode='json')
+    # The same message classes that tau2's get_cost adds up for each side.
+    for kind, field in ((UserMessage, 'user_cost'), (AssistantMessage, 'agent_cost')):
+        cost = simulation[field]
+        if not isinstance(cost, float) or math.isfinite(cost):
+            continue
+        prices = [price for message in trajectory if isinstance(message, kind)
+                  for price in turn_prices(message, turns)]
+        simulation[field] = receipt_json.exact_cost_sum(prices)
+    return simulation
+
+
 def run_tau(job,client):
     config=next(c for c in released_plan().configs if c.domain==job['domain'])
     task=next(t for t in released_tasks(config) if t.id==job['task_id'])
     if digest(task.model_dump(mode='json'))!=job['task_hash']:raise RuntimeError('TASK_DRIFT')
     client.benchmark_artifact={'task':task.model_dump(mode='json'),'config':config.model_dump(mode='json')}
     orch=build_text_orchestrator(config,task,seed=job['seed'])
+    turns = {}
+    records = getattr(client, 'records', [])
+    for participant in (orch.user, orch.agent):
+        track_turn_receipts(participant, records, turns)
     with model_boundary(client):result=run_simulation(orch)
+    simulation = tau_simulation_evidence(result, orch.trajectory, turns)
     return {'success':result.reward_info.reward==1.0,'reward':result.reward_info.reward,'termination':result.termination_reason.value,'trajectory_hash':digest([m.model_dump(mode='json') for m in result.messages]),'policy_hash':hashlib.sha256(orch.environment.get_policy().encode()).hexdigest(),
-       '_artifact':{'task':task.model_dump(mode='json'),'simulation':result.model_dump(mode='json'),'config':config.model_dump(mode='json')}}
+       '_artifact':{'task':task.model_dump(mode='json'),'simulation':simulation,'config':config.model_dump(mode='json')}}
+
+def scorer_evidence(verdict, restored):
+    """The verdict to archive, with each model call it copies read from the original argument text."""
+    errors = verdict.get('error') if isinstance(verdict, dict) else None
+    for entry in errors if isinstance(errors, list) else ():
+        if not isinstance(entry, dict):
+            continue
+        for key, detail in entry.items():
+            # The pinned parallel checker copies its decoded call for each unmatched index.
+            index = re.fullmatch(r'Model Result Index ([0-9]+)', key)
+            if index is None or int(index.group(1)) not in restored or not isinstance(detail, dict):
+                continue
+            name, text = restored[int(index.group(1))]
+            if detail.get('model_output_item') == {name: json.loads(text)}:
+                detail['model_output_item'] = {name: receipt_json.loads(text)}
+    if receipt_json.contains_nonfinite(verdict):
+        # A strict JSON reader could not open the archive.
+        raise ValueError('NONFINITE_SCORER_EVIDENCE')
+    return verdict
+
 
 def run_bfcl(job,client,prompt_variant='original'):
     if prompt_variant not in PROMPT_VARIANTS:raise ValueError('PROMPT_VARIANT_UNKNOWN')
@@ -119,7 +204,18 @@ def run_bfcl(job,client,prompt_variant='original'):
     # The variant changes only what the model sees; scoring always uses the original entry.
     sent=entry if prompt_variant=='original' else {**entry,'function':strip_tool_descriptions(entry['function'])}
     result,_=handler.inference(sent,include_input_log=False,exclude_state_log=True)
-    verdict=evaluate_ast(handler,entry,result,answer['ground_truth'])
+    # This matrix contains only single-turn AST tasks. The handler serializes its
+    # native view of each call. Restore exceptional argument tokens for the scorer.
+    restored = {}
+    exchanges = getattr(client, 'exchanges', None)
+    if exchanges and isinstance(result, list):
+        calls = exchanges[-1]['response']['action'].get('toolCalls') or []
+        for index, call in enumerate(calls):
+            if receipt_json.contains_wire_number(call['args']):
+                text = receipt_json.encode(call['args']).decode()
+                result[index][call['name']] = text
+                restored[index] = (call['name'], text)
+    verdict=scorer_evidence(evaluate_ast(handler,entry,result,answer['ground_truth']), restored)
     return {'success':verdict['valid'],'reward':float(verdict['valid']),'response_hash':digest(result),'error_type':verdict.get('error_type'),'_artifact':{'entry':entry,'response':result,'ground_truth':answer['ground_truth'],'verdict':verdict}}
 
 def sync_directory(path):
@@ -166,10 +262,16 @@ def verify_matrix_plan(manifest):
         raise RuntimeError('RELEASED_PLAN_DRIFT')
 
 
+class MatrixArtifactStore(ArtifactStore):
+    @staticmethod
+    def encode(value):
+        return receipt_json.encode(value, ensure_ascii=False, default=str)
+
+
 def archive_row(archive, filename):
     compressed = archive.read_bytes()
     raw = gzip.decompress(compressed)
-    row = json.loads(raw)['metadata']
+    row = receipt_json.loads(raw)['metadata']
     row['artifact'] = {'file': filename, 'sha256': hashlib.sha256(compressed).hexdigest(),
                        'raw_sha256': hashlib.sha256(raw).hexdigest(),
                        'compressed_bytes': len(compressed), 'raw_bytes': len(raw)}
@@ -225,7 +327,7 @@ class MatrixResults:
         with tempfile.NamedTemporaryFile(dir=self.marker.parent, prefix='.matrix-', delete=False) as stream:
             path = Path(stream.name)
             try:
-                stream.write(json.dumps(state).encode())
+                stream.write(receipt_json.encode(state))
                 stream.flush()
                 os.fsync(stream.fileno())
                 self.validate()
@@ -310,14 +412,14 @@ class MatrixResults:
         if any(row[key] != pending[key] for key in ('run_id', 'job_id', 'attempt')):
             raise ValueError('RESULT_ATTEMPT_INVALID')
         validate_resume(self.manifest, [*rows, row])
-        line = (json.dumps(row) + '\n').encode()
+        line = receipt_json.encode(row) + b'\n'
         if not line.startswith(tail):
             raise ValueError('RESULT_EVIDENCE_DRIFT')
         return line
 
     def resume(self, current_store):
         self.output.seek(0)
-        state = json.loads(self.marker.read_bytes()) if self.marker.exists() else {}
+        state = receipt_json.loads(self.marker.read_bytes()) if self.marker.exists() else {}
         if state and state['identity'] != self.identity:
             raise ValueError('RESULT_MANIFEST_DRIFT')
         # flock protects the inode even across aliases. Its durable owner must refer
@@ -341,7 +443,7 @@ class MatrixResults:
         sealed = 'prefix_sha256' in state
         if sealed and state['prefix_sha256'] != self.prefix_hash.hexdigest():
             raise ValueError('RESULT_EVIDENCE_DRIFT')
-        rows = [json.loads(line) for line in prefix.splitlines() if line.strip()]
+        rows = [receipt_json.loads(line) for line in prefix.splitlines() if line.strip()]
         result = validate_resume(self.manifest, rows)
         verify_matrix_plan(self.manifest)
         self.verify_archived_rows(rows, current_store, sealed)
@@ -375,21 +477,53 @@ def run(manifest_path,result_path,max_jobs,artifacts=None,profile=None):
         return run_jobs(ledger, execution, done, attempts, max_jobs, artifacts)
 
 
+def measurable_cost(amount):
+    return type(amount) in (int, float) and 0 <= amount <= sys.float_info.max
+
+
 class MatrixClient(HoldfastClient):
+    decode_response = staticmethod(receipt_json.loads)
+    allow_nan_in_requests = False
+    single_turn_bfcl = False
+
     def step(self, messages, tools=None):
         before = self.calls
         call_id = f'{self.run_id}:{before + 1}'
         self.checkpoint(call_id)
         try:
-            return super().step(messages, tools)
+            reply = super().step(messages, tools)
+            receipt = reply.get('accounting')
+            if isinstance(receipt, dict) and 'costUsd' in receipt and not measurable_cost(receipt['costUsd']):
+                raise ValueError('INVALID_RECEIPT_COST')
+            visible = receipt_json.native_model_fields(reply, single_turn_bfcl=self.single_turn_bfcl)
+            if visible is not reply and isinstance(visible.get('decisions'), list):
+                self.decisions = visible['decisions']
+            return visible
         finally:
             self.checkpoint(None, unsent=call_id if self.calls == before else None)
 
 
 def accounting_fields(client):
-    receipts = [r.get('accounting') or {} for r in client.records]
-    known = len(receipts) == client.calls and all(r.get('costStatus') == 'known' for r in receipts)
-    return {'calls': client.records, 'cost_known_usd': sum(r.get('costUsd', 0) for r in receipts),
+    prices = []
+    known = len(client.records) == client.calls
+    for call in client.records:
+        receipt = call.get('accounting')
+        amount = receipt.get('costUsd') if isinstance(receipt, dict) else None
+        if measurable_cost(amount):
+            prices.append(amount)
+            known = known and receipt.get('costStatus') == 'known'
+        else:
+            known = False
+    try:
+        # The built-in sum, as before, so that a healthy subtotal keeps its exact bytes.
+        subtotal = sum(prices)
+    except OverflowError:
+        # An exact integer subtotal beyond the binary range met a float price.
+        subtotal = math.inf
+    if isinstance(subtotal, float) and not math.isfinite(subtotal):
+        # Each price is finite. Only their binary sum overflowed.
+        subtotal = receipt_json.exact_cost_sum(prices)
+    return {'calls': client.records, 'cost_known_usd': subtotal,
             'cost_status': 'known' if known else 'unknown', 'api_pricing_usd': 0, 'local_gpu_dollars': None}
 
 
@@ -398,11 +532,11 @@ def run_jobs(ledger, execution, done, attempts, max_jobs, artifacts):
     variant = manifest.get('prompt_variant', 'original')
     token=(ROOT/'.secrets/benchmark-token').read_text().strip()
     # A long run gets its own directory (and its own store limit) instead of a larger shared limit.
-    store=ArtifactStore(artifacts or ROOT/'.tools/benchmark-artifacts')
+    store=MatrixArtifactStore(artifacts or ROOT/'.tools/benchmark-artifacts')
     count=0
     finished=0
     dispatched=0
-    staging = ArtifactStore(store.directory / '.matrix-staging', job_limit=store.job_limit)
+    staging = MatrixArtifactStore(store.directory / '.matrix-staging', job_limit=store.job_limit)
     for job in manifest['jobs']:
         if job['job_id'] in done:
             continue
@@ -412,6 +546,7 @@ def run_jobs(ledger, execution, done, attempts, max_jobs, artifacts):
         count+=1
         start=time.monotonic()
         client=MatrixClient('http://127.0.0.1:18080',token,seed=job['seed'],max_calls=1000-dispatched,session_id=str(job['job_id']),**({'profile':profile} if profile else {}))
+        client.single_turn_bfcl = job['benchmark'] == 'bfcl'
         record={
             **job,
             **ledger.identity,
@@ -478,7 +613,7 @@ def run_jobs(ledger, execution, done, attempts, max_jobs, artifacts):
                 record.pop('reward',None)
                 stop=True
                 ledger.save(offset, {**pending, 'row': record})
-        ledger.append((json.dumps(record) + '\n').encode())
+        ledger.append(receipt_json.encode(record) + b'\n')
         print(json.dumps({'event':'job_finished','job_id':job['job_id'],'status':record['status'],'reward':record.get('reward'),'calls':client.calls,'latency_ms':round(record['latency_ms'])}),flush=True)
         if record['status'] in ('completed','failed'):
             finished+=1
