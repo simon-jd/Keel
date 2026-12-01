@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import gzip
 import hashlib
+from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -637,6 +638,291 @@ class BatchProfileTests(unittest.TestCase):
             run_matrix.run(first, rows, 1, new, 'C1')
         self.assertEqual(job.call_count, 3)
 
+    def receipt_cases(self):
+        usage = {'input': 8, 'output': 3}
+        paid = {'attempt': 1, 'outcome': 'success', 'costStatus': 'known', 'usage': usage, 'costUsd': 0.75}
+        receipt = {'status': 'success', 'costStatus': 'known', 'costUsd': 0.75, 'usage': usage, 'attempts': [paid]}
+        # accounting, expected cost status, known subtotal, input and output tokens
+        return receipt, {
+            'call-null-cost': ({**receipt, 'costUsd': None}, 'unknown', 0.75, 8, 3),
+            'call-missing-cost': ({k: v for k, v in receipt.items() if k != 'costUsd'}, 'unknown', 0.75, 8, 3),
+            'call-string-output': ({**receipt, 'usage': {'input': 8, 'output': '3'}}, 'known', 0.75, 8, 0),
+            'call-boolean-input': ({**receipt, 'usage': {'input': True, 'output': 3}}, 'known', 0.75, 0, 3),
+            'call-null-usage': ({**receipt, 'usage': None}, 'known', 0.75, 0, 0),
+            'attempt-null-cost': ({**receipt, 'attempts': [{**paid, 'costUsd': None}]}, 'unknown', 0.75, 8, 3),
+            'attempt-negative-cost': ({**receipt, 'attempts': [{**paid, 'costUsd': -0.75}]}, 'unknown', 0.75, 8, 3),
+            'attempt-boolean-input': ({**receipt, 'attempts': [{**paid, 'usage': {'input': True, 'output': 3}}]},
+                                      'known', 0.75, 8, 3),
+            'attempts-not-a-list': ({**receipt, 'attempts': 'unknown'}, 'unknown', 0.75, 8, 3),
+            'not-an-object': (['unavailable'], 'unknown', 0, 0, 0),
+        }
+
+    def test_reported_amount_that_cannot_be_counted_fails_the_attempt_once(self):
+        from io import BytesIO
+        from benchmark_summary import compact, summarize
+
+        manifest, _, _, job = self.matrix_job_fixture()
+        healthy, cases = self.receipt_cases()
+        cases['healthy'] = (healthy, 'known', 0.75, 8, 3)
+        for name, (accounting, cost_status, subtotal, tokens_in, tokens_out) in cases.items():
+            with self.subTest(case=name):
+                folder = self.directory / name
+                folder.mkdir()
+                rows, store = folder / 'rows', folder / 'store'
+                marker = rows.with_name(rows.name + '.batch.json')
+                body = {'action': {'role': 'assistant', 'content': '', 'toolCalls': []}, 'accounting': accounting}
+
+                def evaluate(item, client, variant):
+                    body['call_id'] = client.run_id + ':1'
+                    with patch.object(client.opener, 'open', return_value=BytesIO(json.dumps(body).encode())) as send:
+                        # The evaluator still receives the reply; only its receipt is unusable.
+                        self.assertEqual(client.step([])['action'], body['action'])
+                        if name != 'healthy':
+                            with self.assertRaises(ValueError):
+                                client.step([])
+                        self.assertEqual((client.calls, send.call_count), (1, 1))
+                    return {'success': True, 'reward': 1}
+
+                job.reset_mock()
+                job.side_effect = evaluate
+                run_matrix.run(manifest, rows, 1, store, 'C1')
+                published = rows.read_bytes()
+                run_matrix.run(manifest, rows, 1, store, 'C1')
+                job.assert_called_once()
+                self.assertEqual(rows.read_bytes(), published)
+                self.assertIsNone(json.loads(marker.read_bytes())['pending'])
+                row = json.loads(published)
+                archive, = store.glob('*.json.gz')
+                self.assertEqual(archive.name, row['artifact']['file'])
+                raw = json.loads(gzip.decompress(archive.read_bytes()))
+                self.assertEqual(raw['metadata'], {k: v for k, v in row.items() if k != 'artifact'})
+                exchange, = raw['exchanges']
+                self.assertEqual(exchange['response']['accounting'], accounting)
+                self.assertEqual(row['calls'][0]['accounting'], accounting)
+                self.assertEqual((row['cost_status'], row['cost_known_usd']), (cost_status, subtotal))
+                summary = summarize([compact(row)])['benchmarks']['bfcl']
+                self.assertEqual((summary['input_tokens'], summary['output_tokens']), (tokens_in, tokens_out))
+                if name == 'healthy':
+                    self.assertEqual((row['status'], row['reward']), ('completed', 1))
+                    self.assertEqual((summary['failed'], summary['original_evaluations']), (0, 1))
+                else:
+                    self.assertEqual((row['status'], row['success'], row['error_code']), ('failed', False, 'ValueError'))
+                    self.assertNotIn('reward', row)
+                    self.assertEqual((summary['jobs'], summary['failed'], summary['original_evaluations']), (1, 1, 0))
+
+    def test_reply_usage_that_is_not_a_count_ends_the_job_before_the_evaluator(self):
+        from io import BytesIO
+        import artifacts
+
+        manifest, _, _, job = self.matrix_job_fixture()
+        accounting = {'costStatus': 'known', 'costUsd': 0.75}
+        cases = {'negative': b'{"input": 8, "output": -1}', 'boolean': b'{"input": true, "output": 3}',
+                 'string': b'{"input": "8", "output": 3}', 'missing': b'{"input": 8}', 'nan': b'{"input": 8, "output": NaN}',
+                 'not-an-object': b'"unknown"', 'negative-retained': b'{"input": -1e-400, "output": 3}',
+                 'fraction': b'{"input": 8, "output": 0.5}', 'list-retained': b'{"input": [1e400], "output": 3}',
+                 'object-retained': b'{"input": {"n": 1e400}, "output": 3}',
+                 # Another usage field without a native value that strict JSON can hold.
+                 'nested-retained': b'{"input": 8, "output": 3, "details": {"cached": [1e400]}}',
+                 # Controls: no usage, ordinary counts, a whole float and a retained count with an ordinary native value.
+                 'null': b'null', 'counts': b'{"input": 8, "output": 3}', 'whole-float': b'{"input": 8.0, "output": 3}',
+                 'retained': b'{"input": 1e-400, "output": 3}'}
+        controls = ('null', 'counts', 'whole-float', 'retained')
+
+        class Killed(BaseException):
+            pass
+
+        for name, usage in cases.items():
+            with self.subTest(case=name):
+                rows, store = self.directory / f'{name}.jsonl', self.directory / f'{name}-store'
+                received = []
+
+                def evaluate(item, client, variant):
+                    body = json.dumps({'action': {}, 'accounting': accounting, 'usage': 'USAGE'}).encode()
+                    with patch.object(client.opener, 'open', return_value=BytesIO(body.replace(b'"USAGE"', usage))):
+                        received.append(client.step([]))
+                    return {'success': True, 'reward': 1}
+
+                job.reset_mock()
+                job.side_effect = evaluate
+                if name in controls:
+                    run_matrix.run(manifest, rows, 1, store, 'C1')
+                else:
+                    # A kill before the archive cannot turn the settled failure into a job to run again.
+                    with patch.object(artifacts.ArtifactStore, 'write', side_effect=Killed), self.assertRaises(Killed):
+                        run_matrix.run(manifest, rows, 1, store, 'C1')
+                run_matrix.run(manifest, rows, 1, store, 'C1')
+                job.assert_called_once()
+                row = json.loads(rows.read_bytes())
+                archive, = store.glob('*.json.gz')
+                raw = gzip.decompress(archive.read_bytes())
+                self.assertIn(b'"usage": ' + usage, raw)
+                if name in controls:
+                    self.assertEqual((row['status'], row['reward'], len(received)), ('completed', 1, 1))
+                else:
+                    self.assertEqual((row['status'], row['error_code'], received), ('failed', 'ValueError', []))
+                    self.assertNotIn('reward', row)
+
+    def test_failed_receipt_is_recovered_from_its_checkpoint_after_a_kill(self):
+        from io import BytesIO
+        import artifacts
+
+        manifest, _, _, job = self.matrix_job_fixture()
+        healthy, cases = self.receipt_cases()
+        damaged = cases['call-null-cost'][0]
+
+        class Killed(BaseException):
+            pass
+
+        windows = ('evaluator', 'archive-entry', 'partial-gzip', 'empty-gzip', 'staged-gzip')
+        for receipt in ('damaged', 'healthy'):
+            for window in windows:
+                with self.subTest(receipt=receipt, window=window):
+                    accounting = damaged if receipt == 'damaged' else healthy
+                    folder = self.directory / f'{receipt}-{window}'
+                    folder.mkdir()
+                    rows, store = folder / 'rows', folder / 'store'
+                    marker = rows.with_name(rows.name + '.batch.json')
+                    saved = []
+
+                    def evaluate(item, client, variant):
+                        body = {'call_id': client.run_id + ':1', 'action': {}, 'accounting': accounting}
+                        with patch.object(client.opener, 'open', return_value=BytesIO(json.dumps(body).encode())):
+                            client.step([])
+                        if window == 'evaluator' and job.call_count == 1:
+                            raise Killed
+                        return {'success': True, 'reward': 1}
+
+                    def truncate_before_rename(src, dst):
+                        saved.append((Path(src), Path(src).read_bytes()[:0 if window == 'empty-gzip' else 40]))
+                        raise Killed
+
+                    job.reset_mock()
+                    job.side_effect = evaluate
+                    kill = {'evaluator': ExitStack(),
+                            'archive-entry': patch.object(artifacts.ArtifactStore, 'write', side_effect=Killed),
+                            'partial-gzip': patch.object(os, 'rename', truncate_before_rename),
+                            'empty-gzip': patch.object(os, 'rename', truncate_before_rename),
+                            'staged-gzip': patch.object(run_matrix, 'promote_artifact', side_effect=Killed)}[window]
+                    with kill, self.assertRaises(Killed):
+                        run_matrix.run(manifest, rows, 1, store, 'C1')
+                    for path, data in saved:
+                        # A killed compressor leaves its partial temporary file behind.
+                        path.write_bytes(data)
+                    self.assertEqual(rows.read_bytes(), b'')
+                    pending = json.loads(marker.read_bytes())['pending']
+                    if receipt == 'damaged':
+                        evidence = pending['failed']
+                        self.assertEqual((evidence['metadata']['status'], evidence['metadata']['error_code']),
+                                         ('failed', 'ValueError'))
+                        self.assertNotIn('reward', evidence['metadata'])
+                        self.assertEqual(evidence['exchanges'][0]['response']['accounting'], accounting)
+                    else:
+                        self.assertNotIn('failed', pending)
+                    run_matrix.run(manifest, rows, 0, store, 'C1')
+                    recovered = rows.read_bytes()
+                    run_matrix.run(manifest, rows, 0, store, 'C1')
+                    self.assertEqual(rows.read_bytes(), recovered)
+                    row = json.loads(recovered)
+                    self.assertEqual(job.call_count, 1)
+                    left = [path.name for path in (store / '.matrix-staging').iterdir()]
+                    # The recovered archive replaced a killed compressor's fragment; a healthy one keeps it, as before.
+                    kept = receipt == 'healthy' and window in ('partial-gzip', 'empty-gzip')
+                    self.assertEqual(left, [row['run_id'] + '.pending'] if kept else [])
+                    if receipt == 'damaged' or window == 'staged-gzip':
+                        expected = 'failed' if receipt == 'damaged' else 'completed'
+                        self.assertEqual(row['status'], expected)
+                        archive = store / row['artifact']['file']
+                        raw = json.loads(gzip.decompress(archive.read_bytes()))
+                        self.assertEqual(raw['metadata'], {k: v for k, v in row.items() if k != 'artifact'})
+                        self.assertEqual(raw['exchanges'][0]['response']['accounting'], accounting)
+                        self.assertEqual(row['calls'][0]['accounting'], accounting)
+                        if receipt == 'damaged':
+                            self.assertNotIn('reward', row)
+                        # A further run has nothing left to dispatch.
+                        run_matrix.run(manifest, rows, 1, store, 'C1')
+                        self.assertEqual((rows.read_bytes(), job.call_count), (recovered, 1))
+                    else:
+                        # As before, a healthy attempt without published evidence runs again.
+                        self.assertEqual(row['status'], 'incomplete')
+                        self.assertNotIn('artifact', row)
+                        run_matrix.run(manifest, rows, 1, store, 'C1')
+                        attempts = [json.loads(line) for line in rows.read_bytes().splitlines()]
+                        self.assertEqual([(r['attempt'], r['status']) for r in attempts], [(1, 'incomplete'), (2, 'completed')])
+                        self.assertEqual(job.call_count, 2)
+
+    def test_failed_receipt_recovery_without_store_capacity_matches_the_main_path(self):
+        from io import BytesIO
+        import artifacts
+
+        manifest, _, _, job = self.matrix_job_fixture()
+        _, cases = self.receipt_cases()
+        accounting = cases['attempt-null-cost'][0]
+
+        class Killed(BaseException):
+            pass
+
+        def evaluate(item, client, variant):
+            body = {'action': {}, 'accounting': accounting}
+            with patch.object(client.opener, 'open', return_value=BytesIO(json.dumps(body).encode())):
+                client.step([])
+            return {'success': True, 'reward': 1}
+
+        job.side_effect = evaluate
+
+        def append_then_kill(ledger, data):
+            ledger.output.write(data)
+            ledger.output.flush()
+            raise Killed
+
+        for kill_after_append in (False, True):
+            with self.subTest(kill_after_append=kill_after_append):
+                job.reset_mock()
+                folder = self.directory / str(kill_after_append)
+                folder.mkdir()
+                rows, store = folder / 'rows', folder / 'store'
+                marker = rows.with_name(rows.name + '.batch.json')
+                with patch.object(artifacts.ArtifactStore, 'write', side_effect=Killed), self.assertRaises(Killed):
+                    run_matrix.run(manifest, rows, 1, store, 'C1')
+                with (store / 'prior-artifact').open('wb') as stream:
+                    stream.truncate(64_000_000)
+                if kill_after_append:
+                    with patch.object(run_matrix.MatrixResults, 'append', append_then_kill), self.assertRaises(Killed):
+                        run_matrix.run(manifest, rows, 1, store, 'C1')
+                    # The decision was saved before its row, so the full row on disk resumes as is.
+                    self.assertEqual(json.loads(marker.read_bytes())['pending']['row']['status'], 'incomplete')
+                    written = rows.read_bytes()
+                    run_matrix.run(manifest, rows, 0, store, 'C1')
+                    self.assertEqual(rows.read_bytes(), written)
+                else:
+                    # Like the main path, the batch ends: the job is not dispatched again in this run.
+                    run_matrix.run(manifest, rows, 1, store, 'C1')
+                row = json.loads(rows.read_bytes())
+                self.assertEqual((row['status'], row['error_code'], row['calls'][0]['accounting']),
+                                 ('incomplete', 'ARTIFACT_CAPACITY', accounting))
+                self.assertNotIn('artifact', row)
+                self.assertFalse(list(store.glob('*.json.gz')))
+                self.assertIsNone(json.loads(marker.read_bytes())['pending'])
+                job.assert_called_once()
+
+    def test_matrix_keeps_valid_subtotals_beside_an_invalid_amount(self):
+        from types import SimpleNamespace
+
+        for bad in (None, True, '1', -3, float('nan'), float('inf')):
+            with self.subTest(cost=bad):
+                calls = [{'accounting': {'costUsd': 0.5, 'costStatus': 'unknown'}},
+                         {'accounting': {'costUsd': bad, 'costStatus': 'known'}}]
+                fields = run_matrix.accounting_fields(SimpleNamespace(calls=2, records=calls))
+                self.assertEqual((fields['cost_status'], fields['cost_known_usd']), ('unknown', 0.5))
+                self.assertIs(fields['calls'], calls)
+                # Valid attempt amounts of an unusable call total stay in the subtotal.
+                calls[1]['accounting']['attempts'] = [{'costUsd': 0.25}, {'costUsd': bad}, {'costStatus': 'unknown'}]
+                fields = run_matrix.accounting_fields(SimpleNamespace(calls=2, records=calls))
+                self.assertEqual((fields['cost_status'], fields['cost_known_usd']), ('unknown', 0.75))
+        # A complete, healthy price stays known.
+        calls = [{'accounting': {'costUsd': 0.25, 'costStatus': 'known', 'attempts': [{'costUsd': 0.25}]}}]
+        fields = run_matrix.accounting_fields(SimpleNamespace(calls=1, records=calls))
+        self.assertEqual((fields['cost_status'], fields['cost_known_usd']), ('known', 0.25))
+
     def test_matrix_checkpoints_sent_call_before_transport_and_keeps_its_receipt(self):
         from io import BytesIO
         first, _, _, job = self.matrix_job_fixture()
@@ -667,3 +953,151 @@ class BatchProfileTests(unittest.TestCase):
         row = json.loads(rows.read_bytes())
         self.assertEqual((row['status'], row['cost_known_usd'], len(row['calls'])), ('incomplete', 0.01, 1))
         job.assert_called_once()
+
+
+def strict_json(data):
+    """Read like an independent strict reader: UTF-8, exact numbers, no NaN or Infinity."""
+    from decimal import Decimal
+
+    def reject(token):
+        raise ValueError(token)
+    return json.loads(bytes(data).decode('utf-8'), parse_float=Decimal, parse_int=Decimal, parse_constant=reject)
+
+
+class MatrixReceiptEntryTests(unittest.TestCase):
+    """Reported amounts through the real matrix entry, scorer, simulator, resume and summary."""
+
+    def single_job(self, *, tau=False):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(run_matrix, 'execution_identity', return_value=IDENTITY))
+        manifest = root / 'manifest.json'
+        run_matrix.prepare(manifest, per_domain=int(tau), bfcl_count=int(not tau), profile='C0',
+                           bfcl_categories=('simple_python',))
+        if tau:
+            plan = json.loads(manifest.read_bytes())
+            plan['jobs'] = plan['jobs'][:1]
+            manifest.write_text(json.dumps(plan))
+        (root / '.secrets').mkdir()
+        (root / '.secrets/benchmark-token').write_text('fixture')
+        self.enterContext(patch.object(run_matrix, 'ROOT', root))
+        self.enterContext(patch('artifacts.current_disk_usage', return_value=0))
+        return root, manifest
+
+    def summarize(self, result):
+        import benchmark_summary
+
+        out = result.with_name(result.name + '-summary')
+        source = result.read_bytes()
+        with patch.object(sys, 'argv', ['benchmark_summary.py', str(result), str(out)]), patch('builtins.print'):
+            benchmark_summary.main()
+        self.assertEqual(result.read_bytes(), source)
+        for line in (out / 'jobs.jsonl').read_bytes().splitlines():
+            strict_json(line)
+        return strict_json((out / 'summary.json').read_bytes())['benchmarks']
+
+    def test_bfcl_receipt_amounts_through_publication_resume_and_summary(self):
+        from decimal import Decimal
+
+        root, manifest = self.single_job()
+        action = {'role': 'assistant', 'content': '', 'toolCalls': [
+            {'id': 'area', 'name': 'calculate_triangle_area', 'args': {'base': 10, 'height': 5, 'unit': 'units'}}]}
+        usage = {'input': 240, 'output': 34}
+        paid = {'attempt': 1, 'outcome': 'success', 'costStatus': 'known', 'usage': usage, 'costUsd': 0.75}
+        accounting = {'status': 'success', 'costStatus': 'known', 'costUsd': 0.75, 'usage': usage, 'attempts': [paid]}
+
+        def reply(**changes):
+            receipt = {'action': action, 'latency_ms': 1, 'usage': usage, 'accounting': accounting}
+            return json.dumps({**receipt, **changes}).encode()
+
+        known, unknown = '$0.75 known', 'unknown; known subtotal $0.75'
+        cases = {
+            'healthy': (reply(), known),
+            'call-null-cost': (reply(accounting={**accounting, 'costUsd': None}), unknown),
+            'attempt-null-cost': (reply(accounting={**accounting, 'attempts': [{**paid, 'costUsd': None}]}), unknown),
+            'attempt-boolean-input': (reply(accounting={**accounting, 'attempts': [
+                {**paid, 'usage': {'input': True, 'output': 34}}]}), known),
+            'reply-negative-output': (reply(usage={'input': 240, 'output': -1}), known),
+            # The two wire forms of the first review: an escaped lone surrogate and an overflowing number.
+            'wire-lone-surrogate': (reply(accounting={**accounting, 'costUsd': 'PRICE'}).replace(b'"PRICE"', b'"\\ud800"'), unknown),
+            'wire-overflow': (reply(accounting={**accounting, 'costUsd': 'PRICE'}).replace(b'"PRICE"', b'1e400'), unknown),
+        }
+        for index, (name, (body, cost)) in enumerate(cases.items()):
+            with self.subTest(case=name):
+                result, store = root / f'{index}.jsonl', root / f'archives-{index}'
+                with patch('urllib.request.OpenerDirector.open', return_value=BytesIO(body)) as transport:
+                    run_matrix.run(manifest, result, 1, store, 'C0')
+                    original = result.read_bytes()
+                    run_matrix.run(manifest, result, 1, store, 'C0')
+                    transport.assert_called_once()
+                self.assertEqual(result.read_bytes(), original)
+                row = strict_json(original)
+                strict_json(result.with_name(result.name + '.batch.json').read_bytes())
+                archive, = store.glob('*.gz')
+                raw = gzip.decompress(archive.read_bytes())
+                saved = strict_json(raw)
+                response = saved['exchanges'][0]['response']
+                self.assertEqual(response['accounting'], strict_json(body)['accounting'])
+                self.assertEqual(response['usage'], strict_json(body)['usage'])
+                self.assertEqual(row['calls'][0]['accounting'], strict_json(body)['accounting'])
+                self.assertEqual(saved['metadata'], {k: v for k, v in row.items() if k != 'artifact'})
+                metrics = self.summarize(result)['bfcl']
+                self.assertEqual((metrics['jobs'], metrics['cost']), (1, cost))
+                if name == 'healthy':
+                    self.assertEqual((row['status'], row['reward'], row['cost_known_usd']), ('completed', 1, Decimal('0.75')))
+                    self.assertEqual((metrics['failed'], metrics['original_evaluations'], metrics['successes']), (0, 1, 1))
+                else:
+                    self.assertEqual((row['status'], row['success'], row['error_code']), ('failed', False, 'ValueError'))
+                    self.assertNotIn('reward', row)
+                    self.assertEqual((metrics['failed'], metrics['original_evaluations'], metrics['successes']), (1, 0, 0))
+                if name == 'wire-lone-surrogate':
+                    self.assertIn(b'"costUsd": "\\ud800"', raw)
+                    self.assertNotIn(b'\xed\xa0\x80', raw + original)
+
+    def test_tau_receipt_damage_ends_the_conversation_without_another_dispatch(self):
+        root, manifest = self.single_job(tau=True)
+        cases = {'healthy': 3, 'attempt-null-cost': 2, 'call-missing-cost': 2, 'reply-nan-output': 2}
+        for name, dispatches in cases.items():
+            with self.subTest(case=name):
+                result, store = root / f'{name}.jsonl', root / f'archives-{name}'
+                sent = []
+
+                def respond(request, timeout):
+                    position = len(sent)
+                    sent.append(strict_json(request.data))
+                    content = 'Please help me look up a flight.' if position == 0 else '###STOP###'
+                    accounting = {'costStatus': 'known', 'costUsd': 0.75, 'attempts': [{'costUsd': 0.75}]}
+                    if position == 1 and name == 'attempt-null-cost':
+                        accounting['attempts'] = [{'costUsd': None}]
+                    if position == 1 and name == 'call-missing-cost':
+                        del accounting['costUsd']
+                    body = json.dumps({'action': {'role': 'assistant', 'content': content}, 'latency_ms': 1,
+                                       'usage': {'input': 3, 'output': 1}, 'call_id': sent[-1]['call_id'],
+                                       'accounting': accounting}).encode()
+                    if position == 1 and name == 'reply-nan-output':
+                        body = body.replace(b'"output": 1', b'"output": NaN')
+                    return BytesIO(body)
+
+                with patch('urllib.request.OpenerDirector.open', side_effect=respond):
+                    run_matrix.run(manifest, result, 1, store, 'C0')
+                    original = result.read_bytes()
+                    run_matrix.run(manifest, result, 1, store, 'C0')
+                self.assertEqual((len(sent), result.read_bytes()), (dispatches, original))
+                row = strict_json(original)
+                archive, = store.glob('*.gz')
+                raw = gzip.decompress(archive.read_bytes())
+                self.assertEqual(len(row['calls']), dispatches)
+                if name == 'healthy':
+                    self.assertEqual((row['status'], row['reward'], row['cost_status']), ('completed', 1, 'known'))
+                    strict_json(raw)
+                else:
+                    self.assertEqual((row['status'], row['error_code']), ('failed', 'ValueError'))
+                    self.assertNotIn('reward', row)
+                    # The simulator never returned a trajectory for this attempt.
+                    self.assertNotIn(b'"completion_tokens"', raw)
+                    if name == 'reply-nan-output':
+                        # The receipt keeps the legacy constant as received, as in the base.
+                        self.assertIn(b'"output": NaN', raw)
+                    else:
+                        strict_json(raw)
+                metrics = self.summarize(result)['tau2']
+                self.assertEqual((metrics['jobs'], metrics['failed']), (1, int(name != 'healthy')))
