@@ -26,9 +26,13 @@ class ArtifactStore:
         os.chmod(self.directory,0o700)
         self.total_limit,self.job_limit=total_limit,job_limit
         self.disk_usage=disk_usage or current_disk_usage
+    @staticmethod
+    def encode(value):
+        return json.dumps(value, ensure_ascii=False, default=str).encode()
+
     def write(self,name,value):
         if not re.fullmatch(r'[a-zA-Z0-9_-]+',name):raise ValueError('ARTIFACT_NAME')
-        raw=json.dumps(value,ensure_ascii=False,default=str).encode()
+        raw=self.encode(value)
         if len(raw)>64000000:raise ArtifactLimit('ARTIFACT_RAW_LIMIT')
         compressed=gzip.compress(raw,mtime=0)
         allocated=((len(compressed)+4095)//4096)*4096
