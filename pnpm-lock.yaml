@@ -496,6 +496,40 @@ importers:
         specifier: 4.20.6
         version: 4.20.6
 
+  workloads/data:
+    dependencies:
+      '@modelcontextprotocol/client':
+        specifier: 2.4.0
+        version: 2.4.0
+      mcp-common:
+        specifier: workspace:*
+        version: link:../../packages/mcp-servers/common
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      runtime:
+        specifier: workspace:*
+        version: link:../../packages/runtime
+      zod:
+        specifier: 4.1.12
+        version: 4.1.12
+    devDependencies:
+      '@modelcontextprotocol/server':
+        specifier: 2.4.0
+        version: 2.4.0
+      '@testcontainers/postgresql':
+        specifier: 10.28.0
+        version: 10.28.0
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      models:
+        specifier: workspace:*
+        version: link:../../packages/models
+      tsx:
+        specifier: 4.20.6
+        version: 4.20.6
+
 packages:
 
   '@balena/dockerignore@1.0.2':

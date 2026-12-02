@@ -1,0 +1,7 @@
+{
+  "lakebridge": {
+    "command": "ops-agent/.venv/bin/python",
+    "args": ["-I", "-B", "-m", "lakebridge_ops.cli", "mcp"],
+    "env": ["LB_BRIDGE_URL", "LB_DATASET_ID", "LB_AGENT_TOKEN"]
+  }
+}

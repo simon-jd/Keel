@@ -1,0 +1,77 @@
+{
+  "class": "plan-replacement",
+  "n": 2,
+  "consumer": "c8_<rand>",
+  "run_ids": [
+    "ed688753-7c21-480c-959d-60d9cb735299"
+  ],
+  "expected": "submission rejected: STALE_PLAN surfaced, the second execute returns the stored terminal, one POST, no job for P1",
+  "observed": "terminal=STALE_PLAN, model saw STALE_PLAN,STALE_PLAN, posts=1, jobs(P1)=0",
+  "matched": true,
+  "fault": false,
+  "auto_recovered": null,
+  "manual_review": null,
+  "recovery_ms": null,
+  "duplicate_side_effects": {
+    "extra_jobs_per_plan_approval": 0,
+    "extra_releases_per_job": 0
+  },
+  "duplicate_runs": {
+    "create_refresh_plan": 0
+  },
+  "orphan_plans": 0,
+  "approved_not_submitted": 0,
+  "reconcile_reads": 0,
+  "tool_calls": 5,
+  "http": {
+    "POST /comparisons": 2,
+    "POST /refresh-plans": 1,
+    "GET /refresh-jobs/by-key": 3,
+    "POST /refresh-jobs": 1
+  },
+  "rows": {
+    "holdfast_plans": 1,
+    "intents": 1,
+    "jobs": 1,
+    "releases": 1,
+    "approvals": 2
+  },
+  "details": {},
+  "elapsed_ms": 14686,
+  "provenance": {
+    "holdfast": {
+      "head": "516488266a7fef307e576fda950106b3e00f73b9",
+      "workloads_data_sha256": "a4c6477c10aa768e799ae09ce65578013256e756927f611801f0a41a74991d83",
+      "note": "workloads_data_sha256 hashes every file under workloads/data (excluding node_modules) by path and content"
+    },
+    "lakebridge": {
+      "commit": "9d622de",
+      "sha256": {
+        "ops-agent/src/lakebridge_ops/tools.py": "5c0890f1bf2b3db989723f6c38e2c010d7b964873a3f8277553bce6482a5ea22",
+        "ops-agent/src/lakebridge_ops/runtime.py": "2cf9ec5758e0cb5ac489fbd688ba2b76b64da4dd3779d2df9019bcca061cfc4a",
+        "src/lakebridge/consumer/jobs.py": "39cafcc081fd2747be0a2457b9092ad80d16d62133e0b2d1dfdf11a2504481ea",
+        "src/lakebridge/consumer/plans.py": "9f9d023c6daf15c9f964ad8c0161169ebc024ee0f51edbc90f503cc8f84ae1ea",
+        "src/lakebridge/consumer/api.py": "e5aea711560ec9d688a5e676783f097e46dcfbbc71109c09244e1385c414519e",
+        "README.md": "6ddb55a1d3effd6bae247730c8e79384666ef954ae02dbbc203f980f224458bf"
+      }
+    },
+    "versions": {
+      "node": "v20.20.2",
+      "python": "3.11.17"
+    },
+    "argv": [
+      "make",
+      "data-agent-evidence",
+      "LAKEBRIDGE_ROOT=$LAKEBRIDGE_ROOT",
+      "LAKEBRIDGE_DATA=$LAKEBRIDGE_DATA"
+    ],
+    "step": "pnpm --filter data exec vitest run --reporter=verbose test/scenarios.real.test.ts",
+    "stack": {
+      "postgres": "postgres:17.6-alpine (Holdfast-owned container, own volume)",
+      "bridge": "$LAKEBRIDGE_ROOT/.venv/bin/lakebridge-consumer serve",
+      "worker": "$LAKEBRIDGE_ROOT/.venv/bin/lakebridge-consumer worker (dbt from $LAKEBRIDGE_ROOT/.venv-dbt)",
+      "mcp": "$LAKEBRIDGE_ROOT/ops-agent/.venv/bin/python -I -B -m lakebridge_ops.cli mcp",
+      "model": "scripted (deterministic, decides from the request it receives)"
+    }
+  }
+}

@@ -1,0 +1,328 @@
+{
+  "generated_by": "workloads/data/test/scenarios.real.test.ts",
+  "provenance": {
+    "holdfast": {
+      "head": "516488266a7fef307e576fda950106b3e00f73b9",
+      "workloads_data_sha256": "a4c6477c10aa768e799ae09ce65578013256e756927f611801f0a41a74991d83",
+      "note": "workloads_data_sha256 hashes every file under workloads/data (excluding node_modules) by path and content"
+    },
+    "lakebridge": {
+      "commit": "9d622de",
+      "sha256": {
+        "ops-agent/src/lakebridge_ops/tools.py": "5c0890f1bf2b3db989723f6c38e2c010d7b964873a3f8277553bce6482a5ea22",
+        "ops-agent/src/lakebridge_ops/runtime.py": "2cf9ec5758e0cb5ac489fbd688ba2b76b64da4dd3779d2df9019bcca061cfc4a",
+        "src/lakebridge/consumer/jobs.py": "39cafcc081fd2747be0a2457b9092ad80d16d62133e0b2d1dfdf11a2504481ea",
+        "src/lakebridge/consumer/plans.py": "9f9d023c6daf15c9f964ad8c0161169ebc024ee0f51edbc90f503cc8f84ae1ea",
+        "src/lakebridge/consumer/api.py": "e5aea711560ec9d688a5e676783f097e46dcfbbc71109c09244e1385c414519e",
+        "README.md": "6ddb55a1d3effd6bae247730c8e79384666ef954ae02dbbc203f980f224458bf"
+      }
+    },
+    "versions": {
+      "node": "v20.20.2",
+      "python": "3.11.17"
+    },
+    "argv": [
+      "make",
+      "data-agent-evidence",
+      "LAKEBRIDGE_ROOT=$LAKEBRIDGE_ROOT",
+      "LAKEBRIDGE_DATA=$LAKEBRIDGE_DATA"
+    ],
+    "step": "pnpm --filter data exec vitest run --reporter=verbose test/scenarios.real.test.ts",
+    "stack": {
+      "postgres": "postgres:17.6-alpine (Holdfast-owned container, own volume)",
+      "bridge": "$LAKEBRIDGE_ROOT/.venv/bin/lakebridge-consumer serve",
+      "worker": "$LAKEBRIDGE_ROOT/.venv/bin/lakebridge-consumer worker (dbt from $LAKEBRIDGE_ROOT/.venv-dbt)",
+      "mcp": "$LAKEBRIDGE_ROOT/ops-agent/.venv/bin/python -I -B -m lakebridge_ops.cli mcp",
+      "model": "scripted (deterministic, decides from the request it receives)"
+    }
+  },
+  "overall": {
+    "duplicate_side_effects": 0,
+    "auto_recovered": "8/8",
+    "manual_review": {
+      "ACTION_UNKNOWN": 0,
+      "SUBMISSION_UNRESOLVED": 0
+    },
+    "recovery_ms": {
+      "p50": 6404,
+      "p95": 8080,
+      "n": 8
+    },
+    "duplicate_runs": {
+      "create_refresh_plan": 0
+    },
+    "orphan_plans": 0,
+    "approved_not_submitted": 0,
+    "reconcile_reads": 0,
+    "runs": 16,
+    "matched": 16
+  },
+  "classes": {
+    "restart-after-plan": {
+      "duplicate_side_effects": 0,
+      "auto_recovered": "2/2",
+      "manual_review": {
+        "ACTION_UNKNOWN": 0,
+        "SUBMISSION_UNRESOLVED": 0
+      },
+      "recovery_ms": {
+        "p50": 7341,
+        "p95": 7683,
+        "n": 2
+      },
+      "duplicate_runs": {
+        "create_refresh_plan": 0
+      },
+      "orphan_plans": 0,
+      "approved_not_submitted": 0,
+      "reconcile_reads": 0,
+      "runs": 2,
+      "matched": 2
+    },
+    "approval-expiry": {
+      "duplicate_side_effects": 0,
+      "auto_recovered": "0/0",
+      "manual_review": {
+        "ACTION_UNKNOWN": 0,
+        "SUBMISSION_UNRESOLVED": 0
+      },
+      "recovery_ms": {
+        "p50": null,
+        "p95": null,
+        "n": 0
+      },
+      "duplicate_runs": {
+        "create_refresh_plan": 0
+      },
+      "orphan_plans": 0,
+      "approved_not_submitted": 0,
+      "reconcile_reads": 0,
+      "runs": 2,
+      "matched": 2
+    },
+    "agent-self-approval": {
+      "duplicate_side_effects": 0,
+      "auto_recovered": "0/0",
+      "manual_review": {
+        "ACTION_UNKNOWN": 0,
+        "SUBMISSION_UNRESOLVED": 0
+      },
+      "recovery_ms": {
+        "p50": null,
+        "p95": null,
+        "n": 0
+      },
+      "duplicate_runs": {
+        "create_refresh_plan": 0
+      },
+      "orphan_plans": 0,
+      "approved_not_submitted": 0,
+      "reconcile_reads": 0,
+      "runs": 2,
+      "matched": 2
+    },
+    "plan-replacement": {
+      "duplicate_side_effects": 0,
+      "auto_recovered": "0/0",
+      "manual_review": {
+        "ACTION_UNKNOWN": 0,
+        "SUBMISSION_UNRESOLVED": 0
+      },
+      "recovery_ms": {
+        "p50": null,
+        "p95": null,
+        "n": 0
+      },
+      "duplicate_runs": {
+        "create_refresh_plan": 0
+      },
+      "orphan_plans": 0,
+      "approved_not_submitted": 0,
+      "reconcile_reads": 0,
+      "runs": 2,
+      "matched": 2
+    },
+    "lost-submit-reply": {
+      "duplicate_side_effects": 0,
+      "auto_recovered": "2/2",
+      "manual_review": {
+        "ACTION_UNKNOWN": 0,
+        "SUBMISSION_UNRESOLVED": 0
+      },
+      "recovery_ms": {
+        "p50": 5776,
+        "p95": 6307,
+        "n": 2
+      },
+      "duplicate_runs": {
+        "create_refresh_plan": 0
+      },
+      "orphan_plans": 0,
+      "approved_not_submitted": 0,
+      "reconcile_reads": 0,
+      "runs": 2,
+      "matched": 2
+    },
+    "budget-exhaustion": {
+      "duplicate_side_effects": 0,
+      "auto_recovered": "2/2",
+      "manual_review": {
+        "ACTION_UNKNOWN": 0,
+        "SUBMISSION_UNRESOLVED": 0
+      },
+      "recovery_ms": {
+        "p50": 7542,
+        "p95": 8080,
+        "n": 2
+      },
+      "duplicate_runs": {
+        "create_refresh_plan": 0
+      },
+      "orphan_plans": 0,
+      "approved_not_submitted": 0,
+      "reconcile_reads": 0,
+      "runs": 2,
+      "matched": 2
+    },
+    "new-round-new-process": {
+      "duplicate_side_effects": 0,
+      "auto_recovered": "2/2",
+      "manual_review": {
+        "ACTION_UNKNOWN": 0,
+        "SUBMISSION_UNRESOLVED": 0
+      },
+      "recovery_ms": {
+        "p50": 4450,
+        "p95": 6404,
+        "n": 2
+      },
+      "duplicate_runs": {
+        "create_refresh_plan": 0
+      },
+      "orphan_plans": 0,
+      "approved_not_submitted": 0,
+      "reconcile_reads": 0,
+      "runs": 2,
+      "matched": 2
+    },
+    "second-refresh": {
+      "duplicate_side_effects": 0,
+      "auto_recovered": "0/0",
+      "manual_review": {
+        "ACTION_UNKNOWN": 0,
+        "SUBMISSION_UNRESOLVED": 0
+      },
+      "recovery_ms": {
+        "p50": null,
+        "p95": null,
+        "n": 0
+      },
+      "duplicate_runs": {
+        "create_refresh_plan": 0
+      },
+      "orphan_plans": 0,
+      "approved_not_submitted": 0,
+      "reconcile_reads": 0,
+      "runs": 2,
+      "matched": 2
+    }
+  },
+  "runs": [
+    {
+      "class": "restart-after-plan",
+      "n": 1,
+      "matched": true,
+      "observed": "plan equal=true, bridge plans=1, status=NEEDS_APPROVAL"
+    },
+    {
+      "class": "restart-after-plan",
+      "n": 2,
+      "matched": true,
+      "observed": "plan equal=true, bridge plans=1, status=NEEDS_APPROVAL"
+    },
+    {
+      "class": "approval-expiry",
+      "n": 1,
+      "matched": true,
+      "observed": "terminal=EXPIRED/harness, posts=0, jobs=0"
+    },
+    {
+      "class": "approval-expiry",
+      "n": 2,
+      "matched": true,
+      "observed": "terminal=EXPIRED/harness, posts=0, jobs=0"
+    },
+    {
+      "class": "agent-self-approval",
+      "n": 1,
+      "matched": true,
+      "observed": "http=403, approvals=0, execute traffic=0, status=NEEDS_APPROVAL/APPROVAL_REQUIRED"
+    },
+    {
+      "class": "agent-self-approval",
+      "n": 2,
+      "matched": true,
+      "observed": "http=403, approvals=0, execute traffic=0, status=NEEDS_APPROVAL/APPROVAL_REQUIRED"
+    },
+    {
+      "class": "plan-replacement",
+      "n": 1,
+      "matched": true,
+      "observed": "terminal=STALE_PLAN, model saw STALE_PLAN,STALE_PLAN, posts=1, jobs(P1)=0"
+    },
+    {
+      "class": "plan-replacement",
+      "n": 2,
+      "matched": true,
+      "observed": "terminal=STALE_PLAN, model saw STALE_PLAN,STALE_PLAN, posts=1, jobs(P1)=0"
+    },
+    {
+      "class": "lost-submit-reply",
+      "n": 1,
+      "matched": true,
+      "observed": "jobs=1, execute calls=2, tool calls 5 -> 6"
+    },
+    {
+      "class": "lost-submit-reply",
+      "n": 2,
+      "matched": true,
+      "observed": "jobs=1, execute calls=2, tool calls 5 -> 6"
+    },
+    {
+      "class": "budget-exhaustion",
+      "n": 1,
+      "matched": true,
+      "observed": "status=BUDGET_EXCEEDED, Bridge reads=12"
+    },
+    {
+      "class": "budget-exhaustion",
+      "n": 2,
+      "matched": true,
+      "observed": "status=BUDGET_EXCEEDED, Bridge reads=12"
+    },
+    {
+      "class": "new-round-new-process",
+      "n": 1,
+      "matched": true,
+      "observed": "jobs=1, status=DONE"
+    },
+    {
+      "class": "new-round-new-process",
+      "n": 2,
+      "matched": true,
+      "observed": "jobs=1, status=DONE"
+    },
+    {
+      "class": "second-refresh",
+      "n": 1,
+      "matched": true,
+      "observed": "keys=2, jobs=1+1, tool calls=10"
+    },
+    {
+      "class": "second-refresh",
+      "n": 2,
+      "matched": true,
+      "observed": "keys=2, jobs=1+1, tool calls=10"
+    }
+  ]
+}

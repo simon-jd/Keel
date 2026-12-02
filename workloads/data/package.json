@@ -1,0 +1,21 @@
+{
+  "name": "data",
+  "private": true,
+  "type": "module",
+  "exports": { "./session": "./session.ts", "./tools": "./tools.ts", "./idempotency": "./idempotency.ts", "./approval": "./approval.ts", "./servers": "./servers.ts" },
+  "scripts": { "test": "vitest run", "typecheck": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "mcp-common": "workspace:*",
+    "pg": "8.23.1",
+    "runtime": "workspace:*",
+    "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/server": "2.4.0",
+    "@testcontainers/postgresql": "10.28.0",
+    "@types/pg": "8.23.1",
+    "models": "workspace:*",
+    "tsx": "4.20.6"
+  }
+}

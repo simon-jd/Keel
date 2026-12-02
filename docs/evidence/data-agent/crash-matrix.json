@@ -1,0 +1,323 @@
+{
+  "label": "scripted Bridge: an in-process fake of the Consumer Bridge with LakeBridge 9d622de decision order (jobs.py:142-178, plans.py:189-254); the scripted ops MCP server is held to the real tools.py by T-DIFF (fidelity.json)",
+  "test": "workloads/data/test/crash.test.ts",
+  "kill": "SIGKILL of the harness process (HOLDFAST_FAILPOINT, or the parent on a signal: Bridge committed, or the child saved its result and holds at the waiting point for K3); Postgres and the scripted Bridge survive in the parent; the MCP child must be gone within 5 s",
+  "definitions": {
+    "refresh_plan_posts": "POST /refresh-plans the scripted Bridge handled during the test",
+    "refresh_job_posts": "POST /refresh-jobs the scripted Bridge handled during the test",
+    "extra_job_rows": "job rows beyond one per (plan_id, approval_id); a duplicate side effect, must be 0",
+    "duplicate_runs.create_refresh_plan": "plan creates beyond the number of intents the run recorded (amendment C: a create re-run after a crash or cancel)",
+    "orphan_plans": "Bridge plans that no intent of the run names (amendment C)"
+  },
+  "totals": {
+    "extra_job_rows": 0,
+    "duplicate_runs": {
+      "create_refresh_plan": 1
+    },
+    "orphan_plans": 1
+  },
+  "provenance": {
+    "holdfast": {
+      "head": "516488266a7fef307e576fda950106b3e00f73b9",
+      "workloads_data_sha256": "a4c6477c10aa768e799ae09ce65578013256e756927f611801f0a41a74991d83",
+      "note": "workloads_data_sha256 hashes every file under workloads/data (excluding node_modules) by path and content"
+    },
+    "lakebridge": {
+      "commit": "9d622de",
+      "sha256": {
+        "ops-agent/src/lakebridge_ops/tools.py": "5c0890f1bf2b3db989723f6c38e2c010d7b964873a3f8277553bce6482a5ea22",
+        "ops-agent/src/lakebridge_ops/runtime.py": "2cf9ec5758e0cb5ac489fbd688ba2b76b64da4dd3779d2df9019bcca061cfc4a",
+        "src/lakebridge/consumer/jobs.py": "39cafcc081fd2747be0a2457b9092ad80d16d62133e0b2d1dfdf11a2504481ea",
+        "src/lakebridge/consumer/plans.py": "9f9d023c6daf15c9f964ad8c0161169ebc024ee0f51edbc90f503cc8f84ae1ea",
+        "src/lakebridge/consumer/api.py": "e5aea711560ec9d688a5e676783f097e46dcfbbc71109c09244e1385c414519e",
+        "README.md": "6ddb55a1d3effd6bae247730c8e79384666ef954ae02dbbc203f980f224458bf"
+      }
+    },
+    "versions": {
+      "node": "v20.20.2",
+      "python": "3.11.17"
+    },
+    "argv": [
+      "make",
+      "data-agent-evidence",
+      "LAKEBRIDGE_ROOT=$LAKEBRIDGE_ROOT",
+      "LAKEBRIDGE_DATA=$LAKEBRIDGE_DATA"
+    ],
+    "step": "pnpm --filter data exec vitest run --reporter=verbose test/crash.test.ts",
+    "stack": {
+      "postgres": "testcontainers pgvector/pgvector:0.8.1-pg17 (Holdfast migrations)",
+      "bridge": "scripted Bridge in the test process (workloads/data/test/fixtures/scriptedBridge.ts)",
+      "mcp": "scripted ops MCP server over stdio (workloads/data/test/fixtures/scriptedMcp.mjs), a child of each harness process",
+      "harness": "one DataSession entry per child process (workloads/data/test/crashWorker.ts)",
+      "model": "scripted (deterministic, decides from the request it receives)"
+    }
+  },
+  "rows": [
+    {
+      "id": "K1",
+      "test": "K1 killed after Bridge created the plan, before the intent: recover re-proposes; one duplicate run, one orphan plan",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 2,
+        "refresh_job_posts": 0,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 1
+        },
+        "orphan_plans": 1
+      }
+    },
+    {
+      "id": "K2",
+      "test": "K2 killed after the intent commit: the stored plan is returned without a second create; no key reaches the model",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 0,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K2b",
+      "test": "K2b killed at PostTool after create succeeded: rederive lets the stored result through to the ask",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 0,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K3",
+      "test": "K3 killed at the waiting point after the NEEDS_APPROVAL save: recover stays waiting; a real approval id the model was not given asks again with no Bridge traffic",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 0,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K4",
+      "test": "K4 killed after the resume commit: the same input again is not duplicated and submits once",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K5",
+      "test": "K5 killed before the by-key read: recover submits once",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K6",
+      "test": "K6 killed after the submit record, before the POST: recover submits once",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K6",
+      "test": "K6 past expiry: the resubmit is Bridge's to judge; EXPIRED is a Bridge terminal, not a harness one",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K7",
+      "test": "K7 killed while Bridge holds the committed reply: recover finds the job by key",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K8",
+      "test": "K8 killed after the submit reply: recover finds the job by key",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K8e",
+      "test": "K8e the same after expiry: the landed job is found, no terminal",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K9",
+      "test": "K9 killed after the job commit: recover reads the job by id only",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K10",
+      "test": "K10 killed after a terminal commit: recover returns the stored terminal, no second POST",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K11",
+      "test": "K11 killed at PostTool after execute succeeded: no Bridge write on recover",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K12",
+      "test": "K12 killed after superseding the old plan: the create re-run makes one new plan and no orphan",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 2,
+        "refresh_job_posts": 0,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "K13",
+      "test": "K13 killed after the finale read: recover records the job once",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "T6",
+      "test": "T6 lost reply, SIGKILL at the next model round, restarted control process: exactly one job row",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 1,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "T-RACE",
+      "test": "T-RACE a POST validated before expiry and held in Bridge's transaction is found by the resubmit after expiry",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 1,
+        "refresh_job_posts": 2,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    },
+    {
+      "id": "budget",
+      "test": "budget across a restart: twelve reads in total, the thirteenth call is refused",
+      "result": "passed",
+      "counts": {
+        "refresh_plan_posts": 0,
+        "refresh_job_posts": 0,
+        "extra_job_rows": 0,
+        "duplicate_runs": {
+          "create_refresh_plan": 0
+        },
+        "orphan_plans": 0
+      }
+    }
+  ]
+}
