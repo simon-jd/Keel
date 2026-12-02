@@ -7,9 +7,10 @@ import type { ContextSink, PreparedSessionState } from '../../runtime/src/contex
 import type { SessionState } from '../../runtime/src/kernel.js';
 import { stateBlock } from '../../runtime/src/systemPrompt.js';
 import { identifiers } from '../../guard/src/provenance.js';
-import { evidenceIndexText, evidenceRowsOf, messageMatchesEvidence, type EvidenceRow } from './evidence.js';
+import { EVIDENCE_GROUP_PREFIX, evidenceGroupCite, evidenceIndexText, evidenceRowsOf, messageMatchesEvidence, STALE_CITE, type EvidenceRow } from './evidence.js';
 import { failpoint } from './failpoints.js';
 import { NOTES_PREFIX, parseCarriedSummary, segments, SUMMARY_PREFIX, type Segment } from './exchanges.js';
+import { estimatePromptTokens } from './tokens.js';
 
 export { NOTES_PREFIX, SUMMARY_PREFIX };
 
@@ -32,6 +33,28 @@ export const SUMMARY_INSTRUCTIONS = [
   'Every cite must be a message hash copied from a [#...] line in the transcript.',
   'Do not add task, constraints, or evidence. Quote tool text only inside text.',
 ].join('\n');
+
+/**
+ * Upper bound, in UTF-8 bytes, on a rendered summary message without its verbatim task and constraints,
+ * including every `[stale: cites ...]` marker the stale view can later append. A byte-level BPE tokenizer
+ * emits at most one token per byte, so this also bounds tokens: well below the 0.70 compaction threshold.
+ */
+export const SUMMARY_MAX_BYTES = 8_192;
+/** Smallest number of tokens a compaction must free to run at all (see contextExtension). */
+export const MIN_SUMMARY_ROOM = 1_024;
+// Text limits tried in turn when a summary is over its bound: turn content and call arguments for the
+// deterministic summary, item text for a model summary. Level 0 is the unbounded summary's own text.
+const TEXT_LEVELS = [
+  { content: 2000, args: 500, model: Infinity },
+  { content: 500, args: 200, model: 500 },
+  { content: 160, args: 80, model: 160 },
+  { content: 0, args: 40, model: 60 },
+] as const;
+// Items kept at the second-shortest text level before the shortest level is used.
+const KEEP_ITEMS = 8;
+// Artifact refs kept (newest) once a summary is over its bound and its texts have been cut once.
+const KEEP_REFS = 16;
+const PLACEHOLDER_ID = '0'.repeat(64);
 
 const LIMITS = JSON.parse(readFileSync(new URL('../../models/src/limits.json', import.meta.url), 'utf8')) as Record<string, { window?: number; reserve?: number }>;
 const MARKER_SHA = /\[artifact ([0-9a-f]{64}) ·/g;
@@ -236,34 +259,38 @@ function escapeUntrusted(text: string): string {
   return text.replaceAll('</untrusted', '&lt;/untrusted').replaceAll('<untrusted', '&lt;untrusted');
 }
 
-function toolSources(dropped: readonly Message[]): { id: string; content: string }[] {
-  return dropped.filter(message => message.role === 'tool' && message.toolCallId).map(message => ({ id: message.toolCallId!, content: message.content }));
+/** A dropped tool result, indexed once per compaction: its 24-code-point windows, tokens and identifiers. */
+interface ToolText { id: string; grams: Set<string>; known: Set<string>; ids: Set<string> }
+
+function toolSources(dropped: readonly Message[]): ToolText[] {
+  return dropped.filter(message => message.role === 'tool' && message.toolCallId).map(message => {
+    const sourcePoints = codePointsOf(message.content);
+    const grams = new Set<string>();
+    for (let index = 0; index + 24 <= sourcePoints.length; index += 1) grams.add(sourcePoints.slice(index, index + 24).join(''));
+    const known = new Set<string>();
+    for (const match of message.content.matchAll(TOKEN)) known.add(match[0].toLowerCase());
+    return { id: message.toolCallId!, grams, known, ids: new Set(identifiers(message.content)) };
+  });
 }
 
-function wrap(text: string, tools: { id: string; content: string }[]): string {
+function wrap(text: string, tools: readonly ToolText[]): string {
   if (text === 'Earlier turns were omitted.') return text;
   const points = codePointsOf(text);
   const marks: (string | undefined)[] = new Array(points.length).fill(undefined);
+  const windows: string[] = [];
+  for (let index = 0; index + 24 <= points.length; index += 1) windows.push(points.slice(index, index + 24).join(''));
+  const tokens = [...text.matchAll(TOKEN)].map(match => ({ token: match[0], key: match[0].toLowerCase(), from: codePointsOf(text.slice(0, match.index)).length, size: codePointsOf(match[0]).length }));
   for (const source of tools) {
-    const sourcePoints = codePointsOf(source.content);
-    const grams = new Set<string>();
-    for (let index = 0; index + 24 <= sourcePoints.length; index += 1) grams.add(sourcePoints.slice(index, index + 24).join(''));
-    if (grams.size > 0) {
-      for (let index = 0; index + 24 <= points.length; index += 1) {
-        if (!grams.has(points.slice(index, index + 24).join(''))) continue;
+    if (source.grams.size > 0) {
+      for (let index = 0; index < windows.length; index += 1) {
+        if (!source.grams.has(windows[index]!)) continue;
         for (let mark = index; mark < index + 24; mark += 1) if (marks[mark] === undefined) marks[mark] = source.id;
       }
     }
-    const known = new Set<string>();
-    for (const match of source.content.matchAll(TOKEN)) known.add(match[0].toLowerCase());
-    const ids = new Set(identifiers(source.content));
-    for (const match of text.matchAll(TOKEN)) {
-      const token = match[0];
-      const key = token.toLowerCase();
-      if (!known.has(key)) continue;
-      if (!(token.length >= 6 && /[\d@]/.test(token)) && !ids.has(key)) continue;
-      const from = codePointsOf(text.slice(0, match.index)).length;
-      for (let mark = from; mark < from + codePointsOf(token).length; mark += 1) if (marks[mark] === undefined) marks[mark] = source.id;
+    for (const { token, key, from, size } of tokens) {
+      if (!source.known.has(key)) continue;
+      if (!(token.length >= 6 && /[\d@]/.test(token)) && !source.ids.has(key)) continue;
+      for (let mark = from; mark < from + size; mark += 1) if (marks[mark] === undefined) marks[mark] = source.id;
     }
   }
   let body = '';
@@ -288,19 +315,49 @@ function markerShas(dropped: readonly Message[]): string[] {
   return found;
 }
 
-function deterministicDecisions(plan: ContextPlan): Cited[] {
-  const tools = toolSources(plan.dropped);
+type Source = { kind: 'fixed' } | { kind: 'turn'; content: string; calls: { name: string; args: unknown }[] } | { kind: 'model'; text: string };
+interface Draft extends Cited { source: Source; carried: boolean }
+
+const TOKEN_CHAR = /[A-Za-z0-9._%+@:\/-]/;
+const TOKEN_TAIL = /[A-Za-z0-9._%+@:\/-]+$/;
+
+/**
+ * The first `points` code points of `text`, never ending inside a run of TOKEN characters: a cut identifier would be a
+ * fragment that neither of wrap's rules (24-code-point windows, whole tokens) attributes to the tool it came from.
+ */
+function cutText(text: string, points: number): string {
+  const cut = codePointSlice(text, points);
+  if (cut.length === text.length || !TOKEN_CHAR.test(text[cut.length]!)) return cut;
+  return cut.replace(TOKEN_TAIL, '');
+}
+
+function textAt(source: Source, level: number, tools: ToolText[]): string | undefined {
+  const limit = TEXT_LEVELS[level]!;
+  if (source.kind === 'turn') {
+    const called = source.calls.map(call => `; called ${call.name}(${cutText(canonical(call.args), limit.args)})`).join('');
+    return wrap(`${cutText(source.content, limit.content)}${called}`, tools);
+  }
+  if (source.kind === 'model') return wrap(Number.isFinite(limit.model) ? cutText(source.text, limit.model) : source.text, tools);
+  return undefined;
+}
+
+function deterministicDecisions(plan: ContextPlan, tools: ToolText[]): Draft[] {
   const assistants = plan.dropped.filter(message => message.role === 'assistant');
   if (assistants.length === 0) {
     const first = plan.dropped[0];
-    return first ? [{ text: 'Earlier turns were omitted.', cites: [messageHash(first)] }] : [];
+    return first ? [{ text: 'Earlier turns were omitted.', cites: [messageHash(first)], source: { kind: 'fixed' }, carried: false }] : [];
   }
   return assistants.map(message => {
     const calls = message.toolCalls ?? [];
     const results = plan.dropped.filter(item => item.role === 'tool' && !!item.toolCallId && calls.some(call => call.id === item.toolCallId));
-    const called = calls.map(call => `; called ${call.name}(${codePointSlice(canonical(call.args), 500)})`).join('');
-    return { text: wrap(`${codePointSlice(message.content, 2000)}${called}`, tools), cites: [messageHash(message), ...results.map(messageHash)] };
+    const source: Source = { kind: 'turn', content: message.content, calls: calls.map(call => ({ name: call.name, args: call.args })) };
+    return { text: textAt(source, 0, tools)!, cites: [messageHash(message), ...results.map(messageHash)], source, carried: false };
   });
+}
+
+function modelDraft(item: Cited, tools: ToolText[]): Draft {
+  const source: Source = { kind: 'model', text: item.text };
+  return { text: textAt(source, 0, tools)!, cites: [...item.cites], source, carried: false };
 }
 
 function matchedEvidence(message: Message, rows: readonly EvidenceRow[]): string[] {
@@ -314,27 +371,133 @@ function expandCites(cites: readonly string[], dropped: readonly Message[], rows
   return extra;
 }
 
-function withEvidence(item: Cited, dropped: readonly Message[], rows: readonly EvidenceRow[]): Cited {
-  return { text: item.text, cites: [...new Set([...item.cites, ...expandCites(item.cites, dropped, rows)])] };
+function withEvidence(item: Draft, dropped: readonly Message[], rows: readonly EvidenceRow[]): Draft {
+  return { ...item, cites: [...new Set([...item.cites, ...expandCites(item.cites, dropped, rows)])] };
 }
 
-function assemble(plan: ContextPlan, fresh: { decisions: Cited[]; unresolvedItems: Cited[] } | undefined, rows: readonly EvidenceRow[]): CompactionSummary {
+function constraintsOf(plan: ContextPlan): string[] {
+  return [...new Set([...plan.carried.flatMap(item => item.summary.constraints), ...plan.dropped.filter(message => message.role === 'user').map(message => message.content)])];
+}
+
+function carriedDrafts(plan: ContextPlan, field: 'decisions' | 'unresolvedItems'): Draft[] {
+  return plan.carried.flatMap(item => item.summary[field].map(claim => ({
+    text: claim.text,
+    cites: [...new Set([...claim.cites.filter(cite => item.summary.evidenceIds.includes(cite)), messageHash(item.message)])],
+    source: { kind: 'fixed' } as const,
+    carried: true,
+  })));
+}
+
+/** UTF-8 bytes of the rendered summary without task and constraints, plus every stale marker its evidence cites can gain. */
+function boundBytes(summary: CompactionSummary, evidence: (cite: string) => boolean): number {
+  let bytes = Buffer.byteLength(renderSummary(PLACEHOLDER_ID, false, { ...summary, task: '', constraints: [] }), 'utf8');
+  for (const item of [...summary.decisions, ...summary.unresolvedItems]) {
+    for (const cite of item.cites) if (evidence(cite)) bytes += Buffer.byteLength(` ${STALE_CITE(cite)}`, 'utf8');
+  }
+  return bytes;
+}
+
+/**
+ * Build the summary. If the unbounded summary is over `cap` bytes (see boundBytes), shrink it one step at a time
+ * until it fits: drop uncited carried evidence ids; drop message-hash cites where an evidence cite remains; cite a
+ * tool call's rows as one group (largest first); shorten fresh texts; keep the newest KEEP_REFS artifact refs;
+ * shorten again; drop the oldest items down to KEEP_ITEMS; shorten once more; drop the remaining items; drop the
+ * remaining refs, oldest first.
+ * No step removes an evidence cite from an item that stays, and a group cite is marked stale whenever any row of
+ * its tool call is, so a kept conclusion is marked stale at least whenever the unbounded one would have been.
+ */
+function assemble(plan: ContextPlan, fresh: { decisions: Cited[]; unresolvedItems: Cited[] } | undefined, rows: readonly EvidenceRow[], cap: number): CompactionSummary {
   const tools = toolSources(plan.dropped);
-  const decisions = (fresh ? fresh.decisions.map(item => ({ text: wrap(item.text, tools), cites: [...item.cites] })) : deterministicDecisions(plan)).map(item => withEvidence(item, plan.dropped, rows));
-  const unresolved = (fresh ? fresh.unresolvedItems.map(item => ({ text: wrap(item.text, tools), cites: [...item.cites] })) : []).map(item => withEvidence(item, plan.dropped, rows));
-  const carriedDecisions = plan.carried.flatMap(item => item.summary.decisions.map(decision => ({ text: decision.text, cites: [...new Set([...decision.cites.filter(cite => item.summary.evidenceIds.includes(cite)), messageHash(item.message)])] })));
-  const carriedUnresolved = plan.carried.flatMap(carried => carried.summary.unresolvedItems.map(item => ({ text: item.text, cites: [...new Set([...item.cites.filter(cite => carried.summary.evidenceIds.includes(cite)), messageHash(carried.message)])] })));
+  const freshDecisions = (fresh ? fresh.decisions.map(item => modelDraft(item, tools)) : deterministicDecisions(plan, tools)).map(item => withEvidence(item, plan.dropped, rows));
+  const freshUnresolved = (fresh ? fresh.unresolvedItems.map(item => modelDraft(item, tools)) : []).map(item => withEvidence(item, plan.dropped, rows));
   const known = new Set(rows.map(row => row.evidenceId));
-  const evidenceIds = new Set<string>(plan.carried.flatMap(item => item.summary.evidenceIds));
-  for (const item of [...decisions, ...unresolved, ...carriedDecisions, ...carriedUnresolved]) for (const cite of item.cites) if (known.has(cite)) evidenceIds.add(cite);
-  return {
-    task: plan.taskText,
-    constraints: [...plan.carried.flatMap(item => item.summary.constraints), ...plan.dropped.filter(message => message.role === 'user').map(message => message.content)],
-    decisions: [...carriedDecisions, ...decisions].slice(-64),
-    unresolvedItems: [...carriedUnresolved, ...unresolved].slice(-64),
-    artifactRefs: [...new Set([...plan.carried.flatMap(item => item.summary.artifactRefs), ...markerShas(plan.dropped)])].sort(),
-    evidenceIds: [...evidenceIds].sort(),
+  const carriedEvidence = new Set(plan.carried.flatMap(item => item.summary.evidenceIds));
+  const isEvidence = (cite: string) => known.has(cite) || carriedEvidence.has(cite) || cite.startsWith(EVIDENCE_GROUP_PREFIX);
+  const constraints = constraintsOf(plan);
+  const refs = [...new Set([...plan.carried.flatMap(item => item.summary.artifactRefs), ...markerShas(plan.dropped)])];
+  let decisions = [...carriedDrafts(plan, 'decisions'), ...freshDecisions].slice(-64);
+  let unresolved = [...carriedDrafts(plan, 'unresolvedItems'), ...freshUnresolved].slice(-64);
+  let keepCarriedEvidence = true;
+  const build = (): CompactionSummary => {
+    const evidenceIds = new Set<string>(keepCarriedEvidence ? carriedEvidence : []);
+    for (const item of [...decisions, ...unresolved]) for (const cite of item.cites) if (isEvidence(cite)) evidenceIds.add(cite);
+    return {
+      task: plan.taskText,
+      constraints,
+      decisions: decisions.map(item => ({ text: item.text, cites: item.cites })),
+      unresolvedItems: unresolved.map(item => ({ text: item.text, cites: item.cites })),
+      artifactRefs: [...refs].sort(),
+      evidenceIds: [...evidenceIds].sort(),
+    };
   };
+  const fits = () => boundBytes(build(), isEvidence) <= cap;
+  const each = (change: (item: Draft) => Draft) => { decisions = decisions.map(change); unresolved = unresolved.map(change); };
+  if (fits()) return build();
+  keepCarriedEvidence = false;
+  if (fits()) return build();
+  each(item => {
+    const evidence = item.cites.filter(isEvidence);
+    return { ...item, cites: evidence.length > 0 ? evidence : item.cites.slice(0, 1) };
+  });
+  if (fits()) return build();
+  const owner = new Map(rows.flatMap(row => row.toolCallId === null ? [] : [[row.evidenceId, row.toolCallId] as const]));
+  const cited = new Map<string, Set<string>>();
+  for (const item of [...decisions, ...unresolved]) {
+    for (const cite of item.cites) {
+      const call = owner.get(cite);
+      if (call === undefined) continue;
+      const ids = cited.get(call) ?? new Set<string>();
+      ids.add(cite);
+      cited.set(call, ids);
+    }
+  }
+  const groups = [...cited].filter(([, ids]) => ids.size >= 2).map(([call, ids]) => ({ cite: evidenceGroupCite(call), ids }))
+    .sort((left, right) => right.ids.size - left.ids.size || (left.cite < right.cite ? -1 : left.cite > right.cite ? 1 : 0));
+  for (const group of groups) {
+    each(item => item.cites.some(cite => group.ids.has(cite)) ? { ...item, cites: [...new Set(item.cites.map(cite => group.ids.has(cite) ? group.cite : cite))] } : item);
+    if (fits()) return build();
+  }
+  const shorten = (level: number) => each(item => {
+    const text = textAt(item.source, level, tools);
+    return text === undefined ? item : { ...item, text };
+  });
+  // Oldest first: carried decisions, carried unresolved items, fresh decisions, fresh unresolved items.
+  const drop = (keep: number): boolean => {
+    const order: [Draft, 'decisions' | 'unresolved'][] = [
+      ...decisions.filter(item => item.carried).map(item => [item, 'decisions'] as [Draft, 'decisions']),
+      ...unresolved.filter(item => item.carried).map(item => [item, 'unresolved'] as [Draft, 'unresolved']),
+      ...decisions.filter(item => !item.carried).map(item => [item, 'decisions'] as [Draft, 'decisions']),
+      ...unresolved.filter(item => !item.carried).map(item => [item, 'unresolved'] as [Draft, 'unresolved']),
+    ];
+    for (const [item, list] of order) {
+      if (decisions.length + unresolved.length <= keep) return false;
+      if (list === 'decisions') decisions = decisions.filter(other => other !== item);
+      else unresolved = unresolved.filter(other => other !== item);
+      if (fits()) return true;
+    }
+    return false;
+  };
+  shorten(1);
+  if (fits()) return build();
+  // Refs accumulate across compactions; the oldest beyond KEEP_REFS go before conclusions do.
+  while (refs.length > KEEP_REFS) {
+    refs.shift();
+    if (fits()) return build();
+  }
+  // The shortest text level keeps little more than the tool name, so fewer, readable items come first.
+  for (let level = 2; level < TEXT_LEVELS.length - 1; level += 1) {
+    shorten(level);
+    if (fits()) return build();
+  }
+  if (drop(KEEP_ITEMS)) return build();
+  shorten(TEXT_LEVELS.length - 1);
+  if (fits()) return build();
+  if (drop(0)) return build();
+  while (refs.length > 0) {
+    refs.shift();
+    if (fits()) return build();
+  }
+  return build();
 }
 
 function acceptModel(text: string, allowed: Set<string>): { decisions: Cited[]; unresolvedItems: Cited[] } | undefined {
@@ -404,6 +567,33 @@ function deliver(sink: ContextSink | undefined, delivery: ReturnType<typeof capt
   if (delivery.accounting || delivery.observerStatus) sink.meta.delivery = delivery;
 }
 
+/** The summary with task and constraints only, as assemble leaves it under a cap it cannot meet. */
+function itemFree(plan: ContextPlan): CompactionSummary {
+  return { task: plan.taskText, constraints: constraintsOf(plan), decisions: [], unresolvedItems: [], artifactRefs: [], evidenceIds: [] };
+}
+
+/** The compacted transcript with an item-free summary: the smallest prompt this compaction can leave. */
+export function compactionFloor(state: SessionState): Message[] | undefined {
+  const plan = buildPlan(state, 'compact');
+  if (!plan) return undefined;
+  const messages = plan.kept.slice();
+  messages.splice(plan.insertAt, 0, { role: 'user', content: renderSummary(plan.compactionId, false, itemFree(plan)) });
+  return messages;
+}
+
+/** True when the summary request fits the session model's window with its output reserve (unknown windows: true). */
+async function requestFits(request: { model: string; messages: Message[] }, model: ModelClient, signal: AbortSignal | undefined): Promise<boolean> {
+  const limits = modelWindow(request.model);
+  if (!limits) return true;
+  try {
+    const estimate = await estimatePromptTokens({ model: request.model, messages: request.messages, tools: [] }, model);
+    return estimate.tokens <= limits.window - limits.reserve;
+  } catch {
+    if (signal?.aborted) throw Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' });
+    return false;
+  }
+}
+
 export function buildReset(state: SessionState): SessionState {
   const plan = buildPlan(state, 'reset');
   if (!plan) return state;
@@ -413,6 +603,15 @@ export function buildReset(state: SessionState): SessionState {
 }
 
 export async function compact(state: SessionState, model: ModelClient): Promise<{ state: SessionState; summary: CompactionSummary; compactionId: string; fallback: boolean }> {
+  return compactWithin(state, model, SUMMARY_MAX_BYTES);
+}
+
+/**
+ * compact() with the summary bounded by `maxBytes` (clamped to 0..SUMMARY_MAX_BYTES). A cap below the item-free summary
+ * leaves exactly that summary: task and constraints only, as in compactionFloor.
+ */
+export async function compactWithin(state: SessionState, model: ModelClient, maxBytes: number): Promise<{ state: SessionState; summary: CompactionSummary; compactionId: string; fallback: boolean }> {
+  const cap = Math.max(0, Math.min(SUMMARY_MAX_BYTES, Number.isFinite(maxBytes) ? Math.floor(maxBytes) : SUMMARY_MAX_BYTES));
   const plan = buildPlan(state, 'compact');
   if (!plan) return { state, summary: emptySummary(state), compactionId: state.compactionId ?? '', fallback: false };
   const prepared = state as PreparedSessionState;
@@ -427,6 +626,18 @@ export async function compact(state: SessionState, model: ModelClient): Promise<
     seed: 0,
     maxTokens: 1024,
   };
+  const deterministic = () => {
+    const summary = assemble(plan, undefined, evidenceRowsOf(state) ?? [], cap);
+    if (sink?.meta) sink.meta.fallback = true;
+    failpoint('after_summary', 'compact');
+    const messages = plan.kept.slice();
+    messages.splice(plan.insertAt, 0, { role: 'user', content: renderSummary(plan.compactionId, true, summary) });
+    return { state: withMessages(state, messages, plan.compactionId), summary, compactionId: plan.compactionId, fallback: true };
+  };
+  // A cap below the item-free summary leaves no room for any item, so the model is not asked for them. A request that
+  // cannot fit is never sent. In both cases the deterministic summary is used and PostCompact records modelCall false.
+  if (cap < boundBytes(itemFree(plan), () => false)) return deterministic();
+  if (!(await requestFits(request, model, prepared.abortSignal))) return deterministic();
   if (sink?.meta) sink.meta.modelCall = true;
   const signals = [AbortSignal.timeout(compactTimeout())];
   if (prepared.abortSignal) signals.unshift(prepared.abortSignal);
@@ -440,18 +651,13 @@ export async function compact(state: SessionState, model: ModelClient): Promise<
   } catch (error) {
     deliver(sink, captureDelivery(error));
     if (prepared.abortSignal?.aborted) throw Object.assign(new Error('CANCELLED'), { code: 'CANCELLED' });
-    const summary = assemble(plan, undefined, evidenceRowsOf(state) ?? []);
-    if (sink?.meta) sink.meta.fallback = true;
-    failpoint('after_summary', 'compact');
-    const messages = plan.kept.slice();
-    messages.splice(plan.insertAt, 0, { role: 'user', content: renderSummary(plan.compactionId, true, summary) });
-    return { state: withMessages(state, messages, plan.compactionId), summary, compactionId: plan.compactionId, fallback: true };
+    return deterministic();
   }
   deliver(sink, delivery);
   const allowed = new Set(state.checkpoint.messages.map(messageHash));
   for (const row of evidenceRowsOf(state) ?? []) allowed.add(row.evidenceId);
   const accepted = acceptModel(text, allowed);
-  const summary = assemble(plan, accepted, evidenceRowsOf(state) ?? []);
+  const summary = assemble(plan, accepted, evidenceRowsOf(state) ?? [], cap);
   if (sink?.meta) sink.meta.fallback = !accepted;
   failpoint('after_summary', 'compact');
   const messages = plan.kept.slice();

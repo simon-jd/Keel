@@ -3,9 +3,11 @@ import { z } from 'zod';
 import { canonical } from '../../runtime/src/actions.js';
 import type { PreparedSessionState } from '../../runtime/src/contextPrep.js';
 import type { HarnessExtension, SessionState } from '../../runtime/src/kernel.js';
+import { DEFAULT_SAMPLING, type Profile } from '../../runtime/src/profiles.js';
+import { buildModelRequest } from '../../runtime/src/systemPrompt.js';
 import { defineTool, type Tool, type ToolContext } from '../../runtime/src/tools.js';
 import type { ArtifactStore } from './artifacts.js';
-import { COMPACTION_MEDIA_TYPE, compactionPlan, compact, modelWindow } from './compact.js';
+import { COMPACTION_MEDIA_TYPE, compactionFloor, compactionPlan, compactWithin, MIN_SUMMARY_ROOM, modelWindow, SUMMARY_MAX_BYTES } from './compact.js';
 import { EVIDENCE_STALE_VIEW, attachEvidenceRows, bindEvidenceSink, evidenceHooks, evidenceRowsOf, isHoldfastRegistry, type EvidenceRegistry } from './evidence.js';
 import { failpoint } from './failpoints.js';
 import { OFFLOAD_LIMITS, offloadToolResult, sliceTextTokens, textTokenCount } from './offload.js';
@@ -14,6 +16,30 @@ import { resetContext } from './reset.js';
 import { estimatePromptTokens } from './tokens.js';
 
 export const READ_ARTIFACT_MAX_TOKENS = 4_000;
+// Tokens kept free between the bound on the compacted prompt and the prompt before it, for tokenizer merges
+// at the places the summary items are inserted.
+const ROOM_MARGIN = 32;
+
+// buildModelRequest only reads systemPrompt and promptLayout from the profile.
+const PROMPTED: Profile = {
+  name: 'compaction-room', hooks: [], context: 'compact', offload: false, subagents: false, skills: false,
+  toolLoading: 'eager', systemPrompt: true, promptLayout: 'stable_prefix', budget: { modelCalls: 1, toolCalls: 1 },
+};
+
+/**
+ * Every request the kernel may build around `transcript` (buildModelRequest): the transcript alone, when the profile has
+ * no system prompt, and the transcript with the stable system prompt and the state block in either prompt layout. The
+ * kernel sets the stable system prompt only for a profile with a system prompt, so a non-empty one rules out the first.
+ */
+function kernelRequests(state: SessionState, modelName: string, transcript: Message[]): Message[][] {
+  const raw = (state.checkpoint as { stableSystem?: unknown }).stableSystem;
+  const stableSystem = typeof raw === 'string' ? raw : '';
+  const prompted = (['stable_prefix', 'dynamic_system'] as const).map(promptLayout => buildModelRequest({
+    task: { tenantId: '', input: '', model: modelName, capabilities: [] }, profile: { ...PROMPTED, promptLayout }, stableSystem,
+    history: transcript, plan: state.plan, progress: state.progress, evidenceIndex: '', externalTools: [], internalTools: [], sampling: DEFAULT_SAMPLING,
+  }).messages);
+  return stableSystem === '' ? [transcript, ...prompted] : prompted;
+}
 
 function bound(state: SessionState): { tenantId: string; runId: string } | undefined {
   const raw = (state.checkpoint as { artifactIds?: unknown }).artifactIds;
@@ -229,6 +255,28 @@ export function contextExtension(o: { store: ArtifactStore; mode: 'none' | 'comp
       if (contextPressure(estimate.tokens, window.window, window.reserve) < 0.70) return state;
       const planned = compactionPlan(state, o.mode);
       if (!planned) return state;
+      let room = SUMMARY_MAX_BYTES;
+      if (o.mode === 'compact') {
+        // The floor is the compacted transcript with an item-free summary. The summary adds at most `room` bytes to it,
+        // and a byte is at least one token for either estimator, so the compacted prompt stays below the current one.
+        // A compaction that cannot free MIN_SUMMARY_ROOM is skipped.
+        // Room: when every request the kernel may build around the floor fits the window with the reserve, the summary
+        // gets what the largest of them leaves. Otherwise, when one of them fits (the transcript alone, for a profile
+        // without a system prompt, or the smaller prompt layout), it gets what that one leaves, and with less than
+        // ROOM_MARGIN left the summary is the item-free one, exactly as in the floor. When none fits, no summary size can
+        // make the request fit, and the summary keeps MIN_SUMMARY_ROOM for its conclusions.
+        const floor = compactionFloor(state);
+        if (!floor) return state;
+        const tokensOf = async (messages: Message[]) => (await estimatePromptTokens({ model: modelName, messages, tools: described(state.toolDefs) }, model)).tokens;
+        const least = await tokensOf(floor);
+        const shrink = Math.floor(estimate.tokens - least) - ROOM_MARGIN;
+        if (shrink < MIN_SUMMARY_ROOM) return state;
+        const left: number[] = [];
+        for (const messages of kernelRequests(state, modelName, floor)) left.push(Math.floor(window.window - window.reserve - await tokensOf(messages)));
+        const all = Math.min(...left);
+        const any = Math.max(...left);
+        room = Math.min(SUMMARY_MAX_BYTES, shrink, all >= 0 ? Math.max(all - ROOM_MARGIN, 0) : any >= 0 ? Math.max(any - ROOM_MARGIN, 0) : MIN_SUMMARY_ROOM);
+      }
       if (state.preCompact && !(await state.preCompact({ compactionId: planned.compactionId, mode: o.mode }))) return state;
       if (isHoldfastRegistry(o.evidence) && bound(state)) {
         if (state.abortSignal?.aborted) throw new Error('CANCELLED');
@@ -244,7 +292,7 @@ export function contextExtension(o: { store: ArtifactStore; mode: 'none' | 'comp
         }
         return out;
       }
-      const result = await compact(state, model);
+      const result = await compactWithin(state, model, room);
       const ids = bound(state);
       if (sink?.meta && ids) {
         const body = new TextEncoder().encode(canonical({ compactionId: result.compactionId, fallback: result.fallback, summary: result.summary }));

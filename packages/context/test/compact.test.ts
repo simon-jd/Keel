@@ -426,6 +426,35 @@ test('a summary timeout falls back and a denied gate makes no model call', async
   expect(next.compactionId).toBeUndefined();
 });
 
+test('a denied PreCompact gate on a transcript compaction can shrink makes no model call and changes nothing', async () => {
+  // The dropped part is tool exchanges, so the compaction reaches the gate instead of being skipped as unable to shrink.
+  const messages: Message[] = [user('do the task')];
+  for (let n = 1; n <= 8; n += 1) messages.push(...exchange(n, `c${n} ${'m'.repeat(10000)}`));
+  let streams = 0;
+  let gates = 0;
+  const model: ModelClient = { async *stream() { streams += 1; yield { text: 'no' }; } };
+  const store: ArtifactStore = { async put() { return { sha256: 'cd'.repeat(32), bytes: 1, tokens: 1 }; }, async read() { return ''; } };
+  const extension = contextExtension({ store, mode: 'compact', offload: false }, model);
+  const state = session(messages.slice()) as SessionState & { preCompact?: () => Promise<boolean>; compactionSink?: { meta?: unknown }; toolDefs?: ToolDef[] };
+  state.toolDefs = [];
+  state.compactionSink = {};
+  state.preCompact = async () => { gates += 1; return false; };
+  const next = await extension.prepareContext!(state);
+  expect(gates).toBe(1);
+  expect(streams).toBe(0);
+  expect(state.compactionSink.meta).toBeUndefined();
+  expect(next.compactionId).toBeUndefined();
+  expect(next.checkpoint.messages).toEqual(messages);
+
+  // The same transcript with the gate allowing it does compact, so the denial above is what stopped it.
+  const allowed = session(messages.slice()) as typeof state;
+  allowed.toolDefs = [];
+  allowed.compactionSink = {};
+  allowed.preCompact = async () => true;
+  const compacted = await contextExtension({ store, mode: 'compact', offload: false }, model).prepareContext!(allowed);
+  expect(compacted.compactionId).toMatch(/^[0-9a-f]{64}$/);
+});
+
 test('mode none matches offload and a too-large artifact becomes a marker', async () => {
   const store: ArtifactStore = {
     async put(_tenant, _run, body) {

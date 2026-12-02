@@ -11,7 +11,8 @@ import { defineTool, type Tool } from '../../runtime/src/tools.js';
 import type { RunResult, Task } from '../../runtime/src/types.js';
 import { harnessDatabase } from '../../runtime/test/harnessDb.js';
 import { createPostgresArtifactStore, type ArtifactStore } from '../src/artifacts.js';
-import { COMPACTION_MEDIA_TYPE } from '../src/compact.js';
+import { COMPACTION_MEDIA_TYPE, SUMMARY_INSTRUCTIONS } from '../src/compact.js';
+import { estimatePromptTokens } from '../src/tokens.js';
 import { contextExtension } from '../src/tools.js';
 
 const PAD = 'p'.repeat(12_000);
@@ -406,4 +407,31 @@ test('loop reset fault inside the commit keeps the offloaded transcript', async 
 test('step compact faults reject MODEL_ERROR without compaction rows', async () => {
   await stepFault('compact', 'a-inside');
   await stepFault('compact', 'b');
+});
+
+test('a summary request too large for the window commits the deterministic summary without a model call', async () => {
+  const runId = randomUUID();
+  const chars: ModelClient = { async *stream() { /* chars/3.5 meter */ } };
+  const model = Object.assign(scripted(), {
+    tokenizeCalls: 0,
+    async tokenize(messages: ChatRequest['messages'], tools: NonNullable<ChatRequest['tools']>) {
+      model.tokenizeCalls += 1;
+      if (messages[0]?.role === 'system' && messages[0].content === SUMMARY_INSTRUCTIONS) return 40_000;
+      return Math.ceil((await estimatePromptTokens({ model: 'local', messages, tools }, chars)).tokens);
+    },
+  });
+  const artifacts = createPostgresArtifactStore(db.url);
+  const result = await createHarness({
+    profile: profile('compact-oversized-summary', [], { modelCalls: 30, toolCalls: 30 }),
+    store: db.store, model, tools: [lookupTool(false)], extensions: [extension('compact', model, artifacts)],
+  }).run(runId, task);
+  expect(result.status).toBe('DONE');
+  const rows = await compactionRows(runId);
+  expect(rows.map(row => row.type)).toEqual(['PreCompact', 'PostCompact']);
+  expect(rows[1]?.payload).toMatchObject({ fallback: true, modelCall: false, mode: 'compact' });
+  expect(model.requests.filter(request => (request.tools ?? []).length === 0)).toHaveLength(0);
+  expect(model.tokenizeCalls).toBeGreaterThan(0);
+  const saved = await stored(runId);
+  expect(saved.used.modelCalls).toBe(model.requests.length);
+  expect(saved.messages.filter(message => message.content.includes('<holdfast-summary') && message.content.includes('fallback="true"'))).toHaveLength(1);
 });

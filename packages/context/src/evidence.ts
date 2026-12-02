@@ -41,6 +41,12 @@ export const EVIDENCE_PRECONDITION = 'evidence-precondition';
 export const EVIDENCE_TTL_MS = 600_000;
 export const STALE_LINE = (uri: string, step: number) => `[stale: ${uri} changed since step ${step}; re-read before relying on it]`;
 export const STALE_CITE = (evidenceId: string) => `[stale: cites ${evidenceId}]`;
+export const EVIDENCE_GROUP_PREFIX = 'group:';
+
+/** One citation for every evidence row a tool call captured. A summary cites it when listing the rows would not fit. */
+export function evidenceGroupCite(toolCallId: string): string {
+  return `${EVIDENCE_GROUP_PREFIX}${hash({ v: 1, toolCallId }).slice(0, 24)}`;
+}
 
 const BRAND = Symbol('holdfast.evidenceRegistry');
 const ROWS = Symbol('holdfast.evidenceRows');
@@ -328,7 +334,12 @@ function toolStub(message: { toolCallId?: string; content: string }, stale: read
   return [...byUri.keys()].sort().map(uri => STALE_LINE(uri, byUri.get(uri)!.capturedSeq)).join('\n');
 }
 
-function summaryStub(content: string, stale: readonly EvidenceRow[]): string {
+/**
+ * Mark each summary claim that cites a stale row, or the group of a tool call with a stale row. A group cite is marked
+ * as `[stale: cites group:<id>]`: spec 2.4's marker with the group id where an evidence id would be (one marker per
+ * group, however many of its rows are stale).
+ */
+export function summaryStub(content: string, stale: readonly EvidenceRow[]): string {
   if (!parseCarriedSummary(content)) return content;
   const id = /id="([^"]*)"/.exec(content)?.[1];
   if (id === undefined) return content;
@@ -337,6 +348,8 @@ function summaryStub(content: string, stale: readonly EvidenceRow[]): string {
   if (start < 0 || end <= start) return content;
   const clone = JSON.parse(content.slice(start, end + 1)) as { decisions?: unknown; unresolvedItems?: unknown };
   const staleIds = new Set(stale.map(row => row.evidenceId));
+  const groups = new Set(stale.flatMap(row => typeof row.toolCallId === 'string' ? [row.toolCallId] : []));
+  for (const toolCallId of groups) staleIds.add(evidenceGroupCite(toolCallId));
   let changed = false;
   const touch = (items: unknown) => {
     if (!Array.isArray(items)) return;
