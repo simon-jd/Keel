@@ -46,13 +46,15 @@ export interface SpawnDeps {
   onSlot?: (e: { event: 'SLOT_WAITING' | 'SLOT_ACQUIRED'; parentRunId: string; childRunId: string; slot?: number }) => void;
 }
 
+// The descriptions are what the model reads to fill a call (they reach it through the tool's JSON schema).
+// They change no validation: the interface is spec 3.1 verbatim.
 const spawnArgsSchema = z.object({
-  agent: z.string().min(1),
-  task: z.string().min(1),
-  evidence: z.array(z.string()).optional(),
-  tools: z.array(z.string()).optional(),
-  maxSteps: z.number().int().min(1).optional(),
-  mode: z.enum(['isolated', 'fork']).optional(),
+  agent: z.string().min(1).describe("Name of one of the agent definitions listed in this tool's description."),
+  task: z.string().min(1).describe('Complete instructions for the subagent: what to do, what to return, and every fact from this conversation that it needs.'),
+  evidence: z.array(z.string()).optional().describe('Optional. Ids of evidence already recorded in this session, such as those listed in a summary or the notes; the subagent receives each with its resource and version. Leave it out unless you have such ids: a spawn that lists anything else, such as a tool name or a sentence, is refused with MISSING_EVIDENCE.'),
+  tools: z.array(z.string()).optional().describe("Optional. A subset of the definition's tools to grant the subagent; by default it gets every tool of the definition that this session can use."),
+  maxSteps: z.number().int().min(1).optional().describe("Optional. Lowers the subagent's limit on model calls and tool calls below the definition's own."),
+  mode: z.enum(['isolated', 'fork']).optional().describe('Optional. isolated (the default): the subagent starts from the task alone. fork: it starts from a copy of this conversation followed by the task.'),
 }).strict();
 
 const TERMINAL = new Set(['DONE', 'FAILED', 'BUDGET_EXCEEDED']);

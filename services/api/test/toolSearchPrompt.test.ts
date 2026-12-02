@@ -3,9 +3,12 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { ChatRequest } from 'models/types';
 import { harnessDatabase } from '../../../packages/runtime/test/harnessDb.js';
 import { closeSessionPools } from '../src/routes/sessions.js';
+import { undoDiscover } from './discoverPrompt.js';
 import { captureGolden, captureSession, captureStep, profileNames, profiles, saasCatalog, saasTools, wire } from './toolSearchPromptCapture.js';
 
 // Requests captured on the tree before the on-demand prompt section existed (see toolSearchPromptCapture.ts).
+// They also predate the spawn_agent argument descriptions and the current load_skill description: requests
+// that carry those tools are compared after undoDiscover takes exactly those texts out again.
 const golden = JSON.parse(readFileSync(new URL('./golden/tool-search-prompt.json', import.meta.url), 'utf8')) as Record<'step' | 'root' | 'child', Record<string, ChatRequest>>;
 const onDemand = profileNames.filter(name => profiles.get(name)!.toolLoading === 'on_demand');
 const saasNames = saasCatalog.map(tool => tool.name);
@@ -48,7 +51,13 @@ test('profiles without on-demand loading keep byte-identical step, session and c
   for (const kind of ['step', 'root', 'child'] as const) {
     expect(Object.keys(now[kind])).toEqual(Object.keys(golden[kind]));
     for (const key of Object.keys(golden[kind])) {
-      expect(JSON.stringify(now[kind][key]), `${kind} ${key}`).toBe(JSON.stringify(golden[kind][key]));
+      const undone = undoDiscover(now[kind][key]!);
+      expect(JSON.stringify(undone.request), `${kind} ${key}`).toBe(JSON.stringify(golden[kind][key]));
+      expect(undone.spawn, `${kind} ${key} spawn_agent`).toBe(names(golden[kind][key]!).includes('spawn_agent'));
+      expect(undone.skill, `${kind} ${key} load_skill`).toBe(names(golden[kind][key]!).includes('load_skill'));
+      // Only the subagent (C3, C4) and skills (C4) profiles change; every other request is byte-identical.
+      if (undone.spawn || undone.skill) expect(key, `${kind} ${key}`).toMatch(/^C[34]-/);
+      else expect(JSON.stringify(now[kind][key]), `${kind} ${key}`).toBe(JSON.stringify(golden[kind][key]));
     }
   }
   expect(Object.keys(golden.step)).toHaveLength(profileNames.length);
@@ -61,7 +70,7 @@ for (const name of onDemand) {
     expect(names(request).filter(tool => saasNames.includes(tool))).toEqual([]);
     expect(names(request)).toContain('search_tools');
     expect(leaksCatalog(request)).toEqual([]);
-    expect(JSON.stringify(stripped(request, section(saasNames.length) + '\n\n'))).toBe(JSON.stringify(golden.step[`${name}:no-tools`]));
+    expect(JSON.stringify(stripped(undoDiscover(request).request, section(saasNames.length) + '\n\n'))).toBe(JSON.stringify(golden.step[`${name}:no-tools`]));
     const one = await captureStep(db.store, name, wire(saasTools().slice(0, 1)));
     expect(one.messages[0]!.content.startsWith(section(1) + '\n\n')).toBe(true);
   });
@@ -76,9 +85,9 @@ for (const name of onDemand) {
       expect(names(child).filter(tool => saasNames.includes(tool))).toEqual([]);
       expect(leaksCatalog(root)).toEqual([]);
       expect(leaksCatalog(child)).toEqual([]);
-      expect(JSON.stringify(stripped(root, section(saasNames.length) + '\n\n'))).toBe(JSON.stringify(golden.root[`${name}:no-tools`]));
+      expect(JSON.stringify(stripped(undoDiscover(root).request, section(saasNames.length) + '\n\n'))).toBe(JSON.stringify(golden.root[`${name}:no-tools`]));
       // Each shipped definition names three published tools. The child's section counts its narrowed catalog.
-      const childBody = stripped(child, section(3) + '\n\n');
+      const childBody = stripped(undoDiscover(child).request, section(3) + '\n\n');
       if (agent === 'researcher') expect(JSON.stringify(childBody)).toBe(JSON.stringify(golden.child[`${name}:lookup`]));
       else expect(childBody.messages[0]!.content).toContain('Draft from the supplied evidence.');
     }

@@ -74,7 +74,7 @@ function findSkill(skills: readonly Skill[], name: string): Skill {
 function loadTool(skills: readonly Skill[]) {
   return defineTool({
     name: 'load_skill',
-    description: 'Loads one skill instruction body by name. A skill adds instructions only and grants no tools.',
+    description: 'Returns the instructions of one skill. Skills are listed in the system prompt as `name: description` lines. A skill name is not a tool and cannot be called: pass it to load_skill to read the skill. A skill adds instructions only and grants no tools.',
     schema: loadSchema,
     sideEffect: false,
     async run(args, ctx) {
