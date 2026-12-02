@@ -1,0 +1,2 @@
++ make -s bfcl-prepare MANIFEST=~/Desktop/holdfast-data/eval/a5.0-dev/f6c8f939c/bfcl/C4-compact/manifest.json ROUTE_MODEL=qwen3-8b-awq PROFILE=C4-compact
+{"event": "manifest_created", "jobs": 400, "manifest_hash": "8c2ac2c53b511648011bc75724147a5e426c897c1034de539bcf48fecec5707f"}

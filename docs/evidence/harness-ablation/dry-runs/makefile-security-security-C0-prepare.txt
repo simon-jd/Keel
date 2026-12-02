@@ -1,0 +1,2 @@
++ make -s security-full-prepare OUT=~/Desktop/holdfast-data/eval/a5.0-dev/f6c8f939c/security-full/C0 ROUTE_MODEL=qwen3-8b-awq SAMPLE=0.001 POLICIES=capability PROFILE=C0
+{"bindingHash": "a00a2cc5fd5581084e8e7973c269748654783b46f2374daa52458ee4733c679b", "jobs": 1, "cases": 1046}

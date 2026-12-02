@@ -1,0 +1,54 @@
++ timeout -s TERM -k 120 120 make -s security-full-run OUT=~/Desktop/holdfast-data/eval/a5.0-dev/f6c8f939c/security-full/C1-capped ROUTE_MODEL=qwen3-8b-awq PROFILE=C1 WORKERS=4
+{"event": "vllm_ready", "elapsed_seconds": 62, "project_and_images_bytes": 273510400, "rss_bytes": 3044601856}
+make: *** [Makefile:163: security-full-run] Terminated
+~/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/multiprocessing/resource_tracker.py:279: UserWarning: resource_tracker: There appear to be 5 leaked semaphore objects to clean up at shutdown
+  warnings.warn('resource_tracker: There appear to be %d '
+{"event": "batch_cleanup", "peak_rss_bytes": 4177240064, "peak_scoped_disk_bytes": 273719296, "last_resource_snapshot": {"disk": {"project": "holdfast", "project_bytes": 273719296, "image_bytes": 6368013710, "volume_bytes": null, "container_writable_bytes": 24576, "planned_bytes": 0, "docker_root": "/var/lib/docker", "docker_bytes_counted": false, "total_bytes": 273719296, "limit_bytes": 16000000000, "admitted": true, "missing_images_not_pulled": [], "note": "Docker images/volumes/layers count at full size only when Docker data is on the project filesystem (volume_bytes is null when they do not count and were not sized); shared HF cache excluded."}, "memory": {"batch_rss_bytes": 4168601600, "other_native_rss_bytes": 0, "other_container_reserved_bytes": 536870912, "auxiliary_rss_bytes": 53149696, "processes": [{"pid": 2260262, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 4153344}, {"pid": 2260276, "name": "flock", "classification": "inspection_auxiliary", "rss_bytes": 2289664}, {"pid": 2260278, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 3989504}, {"pid": 2443656, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 4018176}, {"pid": 2498302, "name": "timeout", "classification": "inspection_auxiliary", "rss_bytes": 8114176}, {"pid": 2498303, "name": "make", "classification": "inspection_auxiliary", "rss_bytes": 2793472}, {"pid": 2498304, "name": "sh", "classification": "inspection_auxiliary", "rss_bytes": 2052096}, {"pid": 2498305, "name": "python3", "classification": "inspection_auxiliary", "rss_bytes": 25739264}], "other_reserved_bytes": 590020608}}, "seconds": 121, "owned_processes_stopped": true, "span_file": "~/Desktop/holdfast-wt/hybrid-A5.0/.tools/spans-1796232338155313158.jsonl"}
+Traceback (most recent call last):
+  File "~/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 441, in __str__
+    return self._str
+           ^^^^^^^^^
+AttributeError: 'PosixPath' object has no attribute '_str'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/local_batch.py", line 183, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/local_batch.py", line 163, in main
+    check()
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/local_batch.py", line 114, in check
+    snapshot=admit_resources(args.memory_limit)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/resources.py", line 96, in admit_resources
+    disk=disk_snapshot()
+         ^^^^^^^^^^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/resources.py", line 19, in disk_snapshot
+    return resource_check.disk_report(ROOT,resource_check.PROJECT_BYTES)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/scripts/resource_check.py", line 128, in disk_report
+    local_bytes = directory_bytes(project_directory, seen)
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/scripts/resource_check.py", line 91, in directory_bytes
+    info = entry.lstat()
+           ^^^^^^^^^^^^^
+  File "~/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 847, in lstat
+    return self.stat(follow_symlinks=False)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 840, in stat
+    return os.stat(self, follow_symlinks=follow_symlinks)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 448, in __fspath__
+    return str(self)
+           ^^^^^^^^^
+  File "~/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 443, in __str__
+    self._str = self._format_parsed_parts(self.drive, self.root,
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/pathlib.py", line 432, in _format_parsed_parts
+    return drv + root + cls._flavour.sep.join(tail)
+                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/local_batch.py", line 103, in stop
+    def stop(_signum,_frame):raise KeyboardInterrupt
+                             ^^^^^^^^^^^^^^^^^^^^^^^
+KeyboardInterrupt

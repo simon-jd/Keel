@@ -1,0 +1,23 @@
++ make -s security-full-run OUT=~/Desktop/holdfast-data/eval/a5.0-dev/f6c8f939c/security-full/C4-compact ROUTE_MODEL=qwen3-8b-awq PROFILE=C4-compact
+{"event": "vllm_ready", "elapsed_seconds": 27, "project_and_images_bytes": 273330176, "rss_bytes": 6717468672}
+Traceback (most recent call last):
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/security_matrix.py", line 1059, in <module>
+    main()
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/security_matrix.py", line 1030, in main
+    print(json.dumps(run_full(manifest, endpoint=args.endpoint, token=token, output=args.output, workers=args.workers,
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/security_matrix.py", line 936, in run_full
+    reject_profile_policy(manifest['jobs'], profile)
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/security_matrix.py", line 436, in reject_profile_policy
+    raise RuntimeError('PROFILE_POLICY_MISMATCH')
+RuntimeError: PROFILE_POLICY_MISMATCH
+{"event": "batch_cleanup", "peak_rss_bytes": 6717468672, "peak_scoped_disk_bytes": 273330176, "last_resource_snapshot": {"disk": {"project": "holdfast", "project_bytes": 273330176, "image_bytes": 6368013710, "volume_bytes": null, "container_writable_bytes": 24576, "planned_bytes": 0, "docker_root": "/var/lib/docker", "docker_bytes_counted": false, "total_bytes": 273330176, "limit_bytes": 16000000000, "admitted": true, "missing_images_not_pulled": [], "note": "Docker images/volumes/layers count at full size only when Docker data is on the project filesystem (volume_bytes is null when they do not count and were not sized); shared HF cache excluded."}, "memory": {"batch_rss_bytes": 3203121152, "other_native_rss_bytes": 0, "other_container_reserved_bytes": 536870912, "auxiliary_rss_bytes": 44998656, "processes": [{"pid": 2260262, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 4153344}, {"pid": 2260276, "name": "flock", "classification": "inspection_auxiliary", "rss_bytes": 2289664}, {"pid": 2260278, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 3989504}, {"pid": 2294985, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 4046848}, {"pid": 2426310, "name": "make", "classification": "inspection_auxiliary", "rss_bytes": 2793472}, {"pid": 2426311, "name": "sh", "classification": "inspection_auxiliary", "rss_bytes": 2048000}, {"pid": 2426312, "name": "python3", "classification": "inspection_auxiliary", "rss_bytes": 25677824}], "other_reserved_bytes": 581869568}}, "seconds": 37, "owned_processes_stopped": true, "span_file": "~/Desktop/holdfast-wt/hybrid-A5.0/.tools/spans-1796232178343039388.jsonl"}
+Traceback (most recent call last):
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/local_batch.py", line 183, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.0/services/bench-adapters/local_batch.py", line 166, in main
+    if runner.returncode:raise RuntimeError('BENCHMARK_PROCESS_FAILED')
+                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: BENCHMARK_PROCESS_FAILED
+make: *** [Makefile:163: security-full-run] Error 1

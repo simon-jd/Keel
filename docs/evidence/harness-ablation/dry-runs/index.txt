@@ -1,0 +1,64 @@
+A5.0 dry runs on holdfast-track f6c8f939a18639a7158e63056e115090bd21cc1e plus the uncommitted A5.0 change set (this package).
+The SaaS-Long code the runs recorded in run.json (sha256), unchanged in the commit that adds this evidence:
+  bench/saas-long/checkers.py: b02f6d7cc1eba9d5eca81a39002cd0a484b1fc6031876a6357a5ffd6ee6ec793
+  bench/saas-long/host/src/host.ts: c3b2298a855637345ac132c39dba73382e3a4546a4341ab8ba44710a0911d033
+  bench/saas-long/host/src/main.ts: 38188c46aa5707c01e1fcaa014e37f116454b28e5b61f776fc7c195e35f944a3
+  bench/saas-long/run_deepagents.py: 279a8b124996188b9d639c1187a583fc43a87a54f16f1279dcc201b0eca7e24b
+  bench/saas-long/run_holdfast.py: de07b4c8a5c2078c5f50c59c77f2b0a38c053d49905f5ace6747aab5fd6d352f
+  bench/saas-long/score.py: 27a53781590b28d1969415c3e1931f83ca2eec42841085a713402953c91f87b9
+  bench/saas-long/stack.py: 8efccd41ddf825205ebc00cedb0644fa98b2fe99c0c6dbb793282eef09a7034a
+
+Raw output: ~/Desktop/holdfast-data/eval/a5.0-dev/f6c8f939c/ (not in git).
+Earlier passes on the same commit (f6c8f939 and f6c8f939b, raw output next to this one) found the defects described
+in findings.txt and are superseded by this one; they are kept, not deleted.
+
+Model: Qwen3-8B-AWQ revision 4da05a8edb55c6046cce958586c33b61da07bb79, served as keel-local by
+scripts/gpu_run.py (--serve-model qwen3-8b-awq or local_batch.py), vLLM 0.17.1+cu130
+from .tools/vllm-venv, temperature 0, seed 0. GPU: one RTX 4090 (24564 MiB).
+
+Profiles (sha256 of harness/profiles/<name>.json):
+  C0: c0d54f203aac28662128eebb0513cfcf4f034dd43145a47c3f2ea7293bde84a7
+  C1: faf1264bb7a3a83394c1439cf9df43713a72cfa71af9e506f773089e76231212
+  C1j: 86983a6ad6982a104cfb34c28575f7e50ffc29df35bcd45ec2225aff00eba8c6
+  C2: c47a6d6f0b760ce4f096d42c6b5bb1dd935933ee993226dc33a882e17b6bd1e2
+  C2r: 9299c4290f0600f60712ca4bbe3f5ba91f1a1aca05e2df996b13ca802163ccd8
+  C3-compact: b85531ba1cf0f5e88d0c08e089e7f3678bee61503d2c8128bbf81ed99681d216
+  C3-compact-dyn: ae0d015f041787cd7807881fe45d3f20c31e907b51e4f7f601beba40985d76dd
+  C3-reset: c6fc798d7b2b903a2940f2047999121f1be24ec8da1cf9859d96d9b7d4bd6a87
+  C3-reset-dyn: a07531affcc019dd6b53de75736fe67510f69db2ce3031da6446045886de5f32
+  C4-compact: 9d8cd97851778d6ee97fef634d17214d06426ffb74697921ce37e984282802e4
+  C4-compact-dyn: e2a0f7cc34f8a9471dc69984668a2e1c9f8c09142e9f07f5d3cd97ee7c903947
+  C4-reset: 7f3f3410c27e7a6da75236ed80d816025dff98b8cabdd9b9035bee08d6657374
+  C4-reset-dyn: 186ff8a28b94ce6a9ed79e58b5794a25a226170879c47b271c0fab3798965342
+
+SaaS-Long dev split manifest: bench/saas-long/dev/MANIFEST.sha256, sha256 0fe8225018a63cdc2dec9431af6b50a76d3eafb0f5807dcabb825f70c8110545
+
+Commands (each under scripts/gpu_run.py, which holds the shared GPU lock):
+  SaaS-Long:   python3 scripts/gpu_run.py --local-only --serve-model qwen3-8b-awq --timeout-seconds 14400 --
+               (one serve session for all 13 profiles, then for each) python3 -I -B bench/saas-long/run_holdfast.py
+               --profile <C> --dry-run --out <dir>   (argv per profile in saas-long-holdfast.txt)
+  Deep Agents: python3 scripts/gpu_run.py --local-only --serve-model qwen3-8b-awq --timeout-seconds 14400 --
+               ~/Desktop/holdfast-data/venvs/deepagents/bin/python bench/saas-long/run_deepagents.py --dry-run --out <dir>
+  Makefile:    the `+ make ...` line at the top of each makefile-*.txt (bfcl-prepare/run, matrix-prepare/run,
+               bench/eval-driver/run-until-done.sh, security-full-prepare/run).
+
+Files:
+  saas-long-holdfast.txt
+  saas-long-deepagents.txt
+  makefile-batches-bfcl-C0-prepare.txt
+  makefile-batches-bfcl-C0-run.txt
+  makefile-batches-bfcl-C4-compact-prepare.txt
+  makefile-batches-bfcl-C4-compact-run.txt
+  makefile-batches-matrix-prepare.txt
+  makefile-batches-matrix-run.txt
+  makefile-batches-rud-prepare.txt
+  makefile-batches-rud-run.txt
+  makefile-batches-security-prepare.txt
+  makefile-batches-security-run.txt
+  makefile-security-security-C0-prepare.txt
+  makefile-security-security-C0-run.txt
+  makefile-security-security-C1-prepare.txt
+  makefile-security-security-C1-run.txt
+  gpu-admission.txt
+  findings.txt (what the dry runs showed, written by hand)
+  index.txt (this file)

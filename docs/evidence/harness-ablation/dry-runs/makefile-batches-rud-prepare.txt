@@ -1,0 +1,2 @@
++ env PYTHONPATH=.tools/bench-upstream/gorilla-6ea57973c7a6097fd7c5915698c54c17c5b1b6c8/berkeley-function-call-leaderboard .tools/bench-venv/bin/python services/bench-adapters/run_matrix.py prepare ~/Desktop/holdfast-data/eval/a5.0-dev/f6c8f939c/run-until-done/C4-compact/manifest.json --per-domain 0 --bfcl-count 4 --model qwen3-8b-awq --prompt-variant original --bfcl-categories simple_python --profile C4-compact
+{"event": "manifest_created", "jobs": 4, "manifest_hash": "6645d3d4bcb72df8f88ebc8ab6477a48ac45ae699a2196beabd3f90b270e63c6"}
