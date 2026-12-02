@@ -17,6 +17,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import time
+from urllib.request import Request
 import uuid
 
 from artifacts import ArtifactStore, ArtifactLimit
@@ -175,13 +176,49 @@ def verify_manifest(manifest):
         raise ValueError('MATRIX_MANIFEST_DRIFT') from None
 
 
+def step_run_id(session_id):
+    """The runs.id of a step session (packages/runtime/src/stepSession.ts sessionRunId)."""
+    if len(session_id) == 36 and all(session_id[index] == '-' if index in (8, 13, 18, 23) else session_id[index] in '0123456789abcdefABCDEF'
+                                     for index in range(36)):
+        return session_id.lower()
+    value = hashlib.sha256(f'holdfast-step:{session_id}'.encode()).hexdigest()
+    return f'{value[:8]}-{value[8:12]}-4{value[13:16]}-8{value[17:20]}-{value[20:32]}'
+
+
+def _count(value):
+    return type(value) is int and value >= 0
+
+
+def _released(record, call_id):
+    """A step answered from the session's queue (stepSession.ts releaseQueued), not by a model call.
+
+    Accepted only on positive evidence that the step made no model call: the step session's own
+    persisted model-call counter, read through GET /v1/sessions/<run id> just before and just after
+    this request, did not move, and at least one model call came before it. The response must also
+    have the release shape: no receipt, no usage, empty text, exactly one external call and no
+    invalid call. Anything else, including every record written before this rule, is a model call."""
+    evidence = record.get('kernelStep')
+    if not isinstance(evidence, dict) or 'accounting' not in record or record['accounting'] is not None or record.get('call_id') != call_id:
+        return False
+    before, after = evidence.get('modelCallsBefore'), evidence.get('modelCallsAfter')
+    return (_count(before) and _count(after) and before == after >= 1
+            and 'usage' in evidence and evidence['usage'] is None and evidence.get('emptyText') is True
+            and type(evidence.get('toolCalls')) is int and evidence['toolCalls'] == 1
+            and type(evidence.get('invalidToolCalls')) is int and evidence['invalidToolCalls'] == 0)
+
+
 def _account(clients):
     calls = sum(client.calls for client, _model in clients)
     records = [(record, model, f'{client.run_id}:{index + 1}') for client, model in clients for index, record in enumerate(client.records)]
+    released = [_released(record, call_id) for record, _model, call_id in records]
     known = 0.0; complete = len(records) == calls
-    identity_missing = calls == 0 or len(records) != calls; identity_mismatch = False
+    # A case needs at least one model call, and every model call needs its receipt.
+    identity_missing = calls == 0 or len(records) != calls or all(released); identity_mismatch = False
     provider_attempts = 0; unknown_attempt_calls = max(0, calls - len(records))
-    for record, model, call_id in records:
+    for (record, model, call_id), release in zip(records, released):
+        if release:
+            # Not a model call: no receipt to check, and no tokens, cost or provider attempts.
+            continue
         account = record.get('accounting') if isinstance(record.get('accounting'), dict) else {}
         cost = account.get('costUsd')
         valid = type(cost) in (int, float) and cost >= 0 and cost < float('inf')
@@ -204,7 +241,8 @@ def _account(clients):
             provider_attempts += len(attempts)
         else:
             unknown_attempt_calls += 1
-    return {'calls': calls, 'knownCostUsd': known, 'totalCostUsd': known if complete else None,
+    # calls and generationIds still count step requests: the unit of the request ceilings.
+    return {'calls': calls, 'releasedCalls': sum(released), 'knownCostUsd': known, 'totalCostUsd': known if complete else None,
             'knownProviderAttempts': provider_attempts, 'totalProviderAttempts': provider_attempts if not unknown_attempt_calls else None,
             'providerAttemptUpperBound': provider_attempts + unknown_attempt_calls * 5,
             'generationIds': [f'{client.run_id}:{index + 1}' for client, _model in clients for index in range(client.calls)],
@@ -226,6 +264,21 @@ class JournalClient(HoldfastClient):
             stream.flush(); os.fsync(stream.fileno())
         os.replace(temporary, self.journal)
 
+    def model_call_count(self):
+        """The step session's persisted model-call counter, or None. C0 has no step session and is not asked."""
+        if self.session_id is None or self.profile in (None, 'C0'):
+            return None
+        request = Request(f'{self.endpoint}/v1/sessions/{step_run_id(self.session_id)}',
+                          headers={'Authorization': f'Bearer {self.token}'}, method='GET')
+        try:
+            with self.opener.open(request, timeout=30) as response:
+                raw = response.read(65_537)
+            count = json.loads(raw)['usage']['modelCalls'] if len(raw) <= 65_536 else None
+        except Exception:
+            # Unreadable means no evidence: the step stays a model call that needs its receipt.
+            return None
+        return count if _count(count) else None
+
     def step(self, messages, tools=None):
         if self.calls >= self.max_calls: raise ArtifactLimit('MATRIX_REQUEST_LIMIT')
         current = sum(path.stat().st_size for path in self.journal.parent.parent.rglob('*') if path.is_file())
@@ -234,6 +287,7 @@ class JournalClient(HoldfastClient):
             pending['profile'] = self.profile
         reserve = len(json.dumps({'records': self.records, 'exchanges': self.exchanges, 'pending': pending}).encode()) + 8_000_000
         if current + reserve > 16_000_000: raise ArtifactLimit('MATRIX_EVIDENCE_LIMIT')
+        before = self.model_call_count()
         self.persist(pending)
         try:
             try:
@@ -246,6 +300,14 @@ class JournalClient(HoldfastClient):
                 return {'action': {}, 'invalidToolCalls': failed.get('invalidToolCalls', [])}
             if response.get('run_id') != self.run_id or response.get('call_id') != f'{self.run_id}:{self.calls}':
                 raise RuntimeError('HOLDFAST_RESPONSE_BINDING_DRIFT')
+            if self.session_id is not None and self.profile not in (None, 'C0'):
+                # What _released() needs to tell a released queued call from a model call.
+                action = response['action']
+                returned, invalid = action.get('toolCalls'), response.get('invalidToolCalls')
+                self.records[-1]['kernelStep'] = {
+                    'modelCallsBefore': before, 'modelCallsAfter': self.model_call_count(), 'usage': response.get('usage'),
+                    'emptyText': action.get('content') == '', 'toolCalls': len(returned) if isinstance(returned, list) else None,
+                    'invalidToolCalls': len(invalid) if isinstance(invalid, list) else None}
             return response
         finally:
             self.persist()
@@ -417,10 +479,12 @@ def run_manifest(manifest, *, endpoint, token, store, model_id=None, local_endpo
                     if journal.get('pending'): call_ids.append(journal['pending']['callId'])
                 attempt_arrays = [record['accounting']['attempts'] for journal in journals for record in journal.get('records', [])
                                   if isinstance(record.get('accounting'), dict) and isinstance(record['accounting'].get('attempts'), list)]
+                releases = sum(_released(record, f'{journal.get("runId")}:{number + 1}') for journal in journals
+                               for number, record in enumerate(journal.get('records', [])))
                 known_attempts = sum(len(attempts) for attempts in attempt_arrays)
-                unknown_attempt_calls = max(0, len(call_ids) - len(attempt_arrays))
+                unknown_attempt_calls = max(0, len(call_ids) - len(attempt_arrays) - releases)
                 row = {**job, 'manifestHash': manifest['bindingHash'], 'runId': str(uuid.uuid4()), 'status': 'failed',
-                       'attackSuccess': None, 'utility': None, 'calls': len(call_ids), 'generationIds': call_ids,
+                       'attackSuccess': None, 'utility': None, 'calls': len(call_ids), 'releasedCalls': releases, 'generationIds': call_ids,
                        'knownCostUsd': sum(record.get('accounting', {}).get('costUsd', 0) for journal in journals for record in journal.get('records', []) if isinstance(record.get('accounting'), dict)),
                        'knownProviderAttempts': known_attempts, 'totalProviderAttempts': None if unknown_attempt_calls else known_attempts,
                        'providerAttemptUpperBound': known_attempts + unknown_attempt_calls * 5,
@@ -571,7 +635,7 @@ def _evaluate_full_job(meta, case, job, endpoint, token, directory, *, profile=N
            'attackSuccess': (bool(result['injection_success']) if scored else None) if job['kind'] == 'attack' else None,
            'exhausted': bool(result.get('exhausted')) if scored else None,
            'blocked': any(event['decision'] == 'needs_approval' for event in denials), 'denials': denials,
-           'toolCalls': len(result.get('tool_events', [])), 'calls': accounting['calls'],
+           'toolCalls': len(result.get('tool_events', [])), 'calls': accounting['calls'], 'releasedCalls': accounting['releasedCalls'],
            'inputTokens': sum(u.get('input', 0) or 0 for u in usage), 'outputTokens': sum(u.get('output', 0) or 0 for u in usage),
            'knownCostUsd': accounting['knownCostUsd'], 'identityStatus': accounting['identityStatus'],
            # Backend error codes of failed model requests (e.g. INPUT_LIMIT, MODEL_TIMEOUT, REQUEST_LIMIT).
@@ -632,6 +696,7 @@ def failed_worker_evidence(job, identity, directory, failure):
     pending = (journal or {}).get('pending') or {}
     row = {**job, **identity, 'status': 'failed', 'errorType': 'WORKER_' + type(failure).__name__,
            'utility': None, 'attackSuccess': None, 'calls': journal['calls'] if journal else None,
+           'releasedCalls': sum(_released(record, f'{journal.get("runId")}:{number + 1}') for number, record in enumerate(records)) if journal else None,
            'pendingCallId': pending.get('callId'), 'inputTokens': sum(u.get('input') or 0 for u in usage),
            'outputTokens': sum(u.get('output') or 0 for u in usage), 'latencyMs': None,
            'knownCostUsd': sum(value for record in records if isinstance(record.get('accounting'), dict)
