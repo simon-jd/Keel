@@ -183,7 +183,19 @@ function notesMessage(state: SessionState): Message {
   return { role: 'user', content: `${NOTES_PREFIX}${stateBlock(state.plan, state.progress, rows ? evidenceIndexText(rows) : '')}\n</holdfast-notes>` };
 }
 
-export function buildPlan(state: SessionState, mode: 'compact' | 'reset'): ContextPlan | undefined {
+/** Newest complete exchanges spec §0.3 keeps verbatim while they fit the model window. */
+export const KEEP_VERBATIM = 6;
+/** Media type of the record context preparation stores when even zero kept exchanges cannot fit the model window. */
+export const COMPACTION_UNFIT_MEDIA_TYPE = 'application/vnd.holdfast.compaction-unfit+json';
+
+/** A keep count as compact mode uses it: whole, 0..KEEP_VERBATIM, and KEEP_VERBATIM when not a finite number. */
+function keepCount(keep: number): number {
+  if (!Number.isFinite(keep)) return KEEP_VERBATIM;
+  return Math.min(KEEP_VERBATIM, Math.max(0, Math.floor(keep)));
+}
+
+/** `keep`: newest complete segments compact mode keeps verbatim (reset ignores it). */
+export function buildPlan(state: SessionState, mode: 'compact' | 'reset', keep: number = KEEP_VERBATIM): ContextPlan | undefined {
   const messages = state.checkpoint.messages;
   const segs = segments(messages);
   const taskAt = taskIndex(messages);
@@ -191,8 +203,10 @@ export function buildPlan(state: SessionState, mode: 'compact' | 'reset'): Conte
   const droppedSegs = new Set<Segment>();
   if (mode === 'compact') {
     const complete = segs.filter(segment => (segment.kind === 'user' || segment.kind === 'exchange') && segment.complete);
-    const keep = new Set(complete.slice(-6));
-    for (const segment of complete) if (!keep.has(segment)) droppedSegs.add(segment);
+    const count = keepCount(keep);
+    // slice(-0) would keep every segment.
+    const kept = new Set(count === 0 ? [] : complete.slice(-count));
+    for (const segment of complete) if (!kept.has(segment)) droppedSegs.add(segment);
     if (droppedSegs.size === 0) return undefined;
   } else {
     const lastUser = [...segs].reverse().find(segment => segment.kind === 'user');
@@ -231,8 +245,8 @@ export function buildPlan(state: SessionState, mode: 'compact' | 'reset'): Conte
   return { compactionId, dropped, carried, kept, insertAt, taskText: taskTextOf(state, messages, taskAt) };
 }
 
-export function compactionPlan(state: SessionState, mode: 'compact' | 'reset'): { compactionId: string; dropped: Message[] } | undefined {
-  const plan = buildPlan(state, mode);
+export function compactionPlan(state: SessionState, mode: 'compact' | 'reset', keep: number = KEEP_VERBATIM): { compactionId: string; dropped: Message[] } | undefined {
+  const plan = buildPlan(state, mode, keep);
   return plan ? { compactionId: plan.compactionId, dropped: plan.dropped } : undefined;
 }
 
@@ -572,9 +586,9 @@ function itemFree(plan: ContextPlan): CompactionSummary {
   return { task: plan.taskText, constraints: constraintsOf(plan), decisions: [], unresolvedItems: [], artifactRefs: [], evidenceIds: [] };
 }
 
-/** The compacted transcript with an item-free summary: the smallest prompt this compaction can leave. */
-export function compactionFloor(state: SessionState): Message[] | undefined {
-  const plan = buildPlan(state, 'compact');
+/** The compacted transcript with an item-free summary: the smallest prompt a compaction keeping `keep` can leave. */
+export function compactionFloor(state: SessionState, keep: number = KEEP_VERBATIM): Message[] | undefined {
+  const plan = buildPlan(state, 'compact', keep);
   if (!plan) return undefined;
   const messages = plan.kept.slice();
   messages.splice(plan.insertAt, 0, { role: 'user', content: renderSummary(plan.compactionId, false, itemFree(plan)) });
@@ -607,12 +621,13 @@ export async function compact(state: SessionState, model: ModelClient): Promise<
 }
 
 /**
- * compact() with the summary bounded by `maxBytes` (clamped to 0..SUMMARY_MAX_BYTES). A cap below the item-free summary
- * leaves exactly that summary: task and constraints only, as in compactionFloor.
+ * compact() with the summary bounded by `maxBytes` (clamped to 0..SUMMARY_MAX_BYTES), keeping the `keep` newest complete
+ * segments verbatim (see buildPlan). A cap below the item-free summary leaves exactly that summary: task and constraints
+ * only, as in compactionFloor.
  */
-export async function compactWithin(state: SessionState, model: ModelClient, maxBytes: number): Promise<{ state: SessionState; summary: CompactionSummary; compactionId: string; fallback: boolean }> {
+export async function compactWithin(state: SessionState, model: ModelClient, maxBytes: number, keep: number = KEEP_VERBATIM): Promise<{ state: SessionState; summary: CompactionSummary; compactionId: string; fallback: boolean }> {
   const cap = Math.max(0, Math.min(SUMMARY_MAX_BYTES, Number.isFinite(maxBytes) ? Math.floor(maxBytes) : SUMMARY_MAX_BYTES));
-  const plan = buildPlan(state, 'compact');
+  const plan = buildPlan(state, 'compact', keep);
   if (!plan) return { state, summary: emptySummary(state), compactionId: state.compactionId ?? '', fallback: false };
   const prepared = state as PreparedSessionState;
   const sink = prepared.compactionSink;
