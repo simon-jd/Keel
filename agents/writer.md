@@ -2,9 +2,9 @@
 name: writer
 description: Drafts a reply from the evidence it is given.
 tools:
-  - draft_reply
-  - search_messages
-  - query
+  - google.draft_reply
+  - slack.search_messages
+  - salesforce.query
 model: inherit
 maxSteps: 4
 ---

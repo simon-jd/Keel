@@ -191,7 +191,7 @@ for (const name of twinSources) {
       bindings.push(runId);
       expect(approvals).toEqual([]);
       const list = defineTool({
-        name: 'list_failing_checks', description: 'List failing checks', schema: z.object({}), sideEffect: false,
+        name: 'github.list_failing_checks', description: 'List failing checks', schema: z.object({}), sideEffect: false,
         async run(_args, ctx) {
           if (ctx.runId !== runId) throw Error('tool belongs to another run');
           calls.push(ctx.runId); return { record: 'found' };
@@ -213,19 +213,19 @@ for (const name of twinSources) {
       }
       if (ctx.run_id === parent) {
         if (last?.role === 'tool') yield { text: JSON.parse(last.content).result };
-        else yield { toolCalls: [{ id: 's', name: 'spawn_agent', args: { agent: 'researcher', task: 'query a record', tools: ['list_failing_checks'], maxSteps: 3 } }] };
+        else yield { toolCalls: [{ id: 's', name: 'spawn_agent', args: { agent: 'researcher', task: 'query a record', tools: ['github.list_failing_checks'], maxSteps: 3 } }] };
       } else if (last?.role === 'tool' && last.toolCallId === 'list_failing_checks') {
         yield { text: JSON.parse(last.content).record };
       } else if (last?.role === 'tool' && last.toolCallId === 'search') {
         const hits = JSON.parse(last.content).tools as { name: string }[];
-        expect(hits.map(hit => hit.name)).toEqual(['list_failing_checks']);
-        yield { toolCalls: [{ id: 'list_failing_checks', name: 'list_failing_checks', args: {} }] };
+        expect(hits.map(hit => hit.name)).toEqual(['github.list_failing_checks']);
+        yield { toolCalls: [{ id: 'list_failing_checks', name: 'github.list_failing_checks', args: {} }] };
       } else if (req.tools?.some(tool => tool.name === 'search_tools')) {
         yield { toolCalls: [{ id: 'search', name: 'search_tools', args: { query: 'checks lookup' } }] };
       } else {
-        expect(req.tools?.map(tool => tool.name)).toContain('list_failing_checks');
+        expect(req.tools?.map(tool => tool.name)).toContain('github.list_failing_checks');
         expect(req.tools?.map(tool => tool.name)).not.toContain('lookup');
-        yield { toolCalls: [{ id: 'list_failing_checks', name: 'list_failing_checks', args: {} }] };
+        yield { toolCalls: [{ id: 'list_failing_checks', name: 'github.list_failing_checks', args: {} }] };
       }
     } };
     const app = createSessionsApp({ model, token, store: db.store, workload });
@@ -277,7 +277,7 @@ for (const spelling of ['lower', 'upper']) {
   test(`a cold host confirms the researcher read using a ${spelling}case UUID`, async () => {
     const reads: string[] = [];
     const query = defineTool({
-      name: 'query', description: 'Query one record', schema: z.object({}), sideEffect: false,
+      name: 'salesforce.query', description: 'Query one record', schema: z.object({}), sideEffect: false,
       async run(_args, ctx) { reads.push(ctx.runId); return { value: 'found' }; },
     });
     const bindings: { id: string; approvals: readonly string[] }[] = [];
@@ -285,7 +285,7 @@ for (const spelling of ['lower', 'upper']) {
       bindings.push({ id: input.runId, approvals: input.approvals.map(approval => approval.runId) });
       return { tools: input.tools, extensions: [] };
     };
-    const options = { token, store: db.store, model: researcherModel('query'), tools: [query, lookup], workload,
+    const options = { token, store: db.store, model: researcherModel('salesforce.query'), tools: [query, lookup], workload,
       ...(spelling === 'upper' ? { rootLoopBudget: comparisonBudget } : {}) };
     const app = createSessionsApp(options);
     const start = await app.fetch(post('/v1/sessions', { agent: 'lead', profile: 'C3-compact-dyn', input: 'inspect' }));
@@ -321,9 +321,9 @@ test('a subscriber attached during child preparation receives the first approval
   let childId = '';
   const reserved = gate();
   const release = gate();
-  const query = defineTool({ name: 'query', description: 'Query a record', schema: z.object({}), sideEffect: false,
+  const query = defineTool({ name: 'salesforce.query', description: 'Query a record', schema: z.object({}), sideEffect: false,
     async run() { return { value: 'found' }; } });
-  const app = createSessionsApp({ token, store: db.store, model: researcherModel('query'), tools: [query],
+  const app = createSessionsApp({ token, store: db.store, model: researcherModel('salesforce.query'), tools: [query],
     async workload(input) {
       if (input.capabilities) {
         childId = input.runId;
@@ -356,14 +356,14 @@ for (const finishChild of [false, true]) {
     const reads: string[] = [];
     const stops: { parent: string; result: unknown }[] = [];
     const query = defineTool({
-      name: 'query', description: 'Read one record', schema: z.object({}), sideEffect: false,
+      name: 'salesforce.query', description: 'Read one record', schema: z.object({}), sideEffect: false,
       async run(_args, ctx) { reads.push(ctx.runId); return { value: 'found' }; },
     });
     const hook: Hook = { name: 'observe-stop', events: ['SubagentStop'], async run(ctx, payload) {
       stops.push({ parent: ctx.runId, result: (payload as { result: unknown }).result });
       return { kind: 'allow' };
     } };
-    const options = { token, store: db.store, model: researcherModel('query'), tools: [query], askHook: hook };
+    const options = { token, store: db.store, model: researcherModel('salesforce.query'), tools: [query], askHook: hook };
     const app = createSessionsApp(options);
     const start = await app.fetch(post('/v1/sessions', { agent: 'lead', profile: 'C3-compact-dyn', input: 'inspect' }));
     const { runId } = await start.json() as { runId: string };
@@ -415,12 +415,12 @@ test('the researcher binds an adapted read name and parses arguments with its ow
   const workload: SessionWorkloadFactory = ({ runId, tools }) => {
     parent ??= runId;
     return { extensions: [], tools: tools.map(tool => tool.name !== 'lookup' ? tool : defineTool({
-      name: 'list_failing_checks', description: tool.definition.description, sideEffect: false,
+      name: 'github.list_failing_checks', description: tool.definition.description, sideEffect: false,
       schema: z.object({ q: z.string().transform(value => runId + '/' + value) }),
       async run(args, ctx) { calls.push(args.q); await tool.run(args, ctx); return { value: args.q }; },
     })) };
   };
-  const app = createSessionsApp({ token, store: db.store, model: researcherModel('list_failing_checks', { q: 'record' }), tools: [lookup], workload });
+  const app = createSessionsApp({ token, store: db.store, model: researcherModel('github.list_failing_checks', { q: 'record' }), tools: [lookup], workload });
   const start = await app.fetch(post('/v1/sessions', { agent: 'lead', input: 'look up', profile: 'C3-reset-dyn' }));
   const { runId } = await start.json() as { runId: string };
   const child = await db.client.query<{ id: string }>('SELECT id FROM runs WHERE parent_run_id=$1', [runId]);

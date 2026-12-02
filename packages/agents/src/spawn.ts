@@ -469,7 +469,8 @@ async function reserveNew(deps: SpawnDeps, call: SpawnCall, args: SpawnArgs, key
       subagent: { spawnKey: key, parentRunId: call.frame.runId, agent: definition.name, grant: built.grant, depth, rootTrustedText: deps.rootTrustedText },
     };
     if (parentRow.budget_json.security) checkpoint.security = structuredClone(parentRow.budget_json.security);
-    const view: SessionState = { checkpoint: { version: 1, fingerprint, limits: cap, used: { modelCalls: 0, toolCalls: 0 }, messages, nextSeq: 0, corrections: 0, pending: [], deliveries: [] }, plan: [], progress: '', activeTools: [], provenanceIndex: provenance };
+    // Prompt sections see the child's task: an on-demand catalog follows its narrowed capabilities.
+    const view: SessionState = { checkpoint: { version: 1, fingerprint, limits: cap, used: { modelCalls: 0, toolCalls: 0 }, messages, nextSeq: 0, corrections: 0, pending: [], deliveries: [], task } as SessionState['checkpoint'], plan: [], progress: '', activeTools: [], provenanceIndex: provenance };
     checkpoint.stableSystem = buildStableSystem(built.extensions, view);
     await client.query(
       `INSERT INTO runs (id, tenant_id, status, budget_json, parent_run_id, spawn_key, agent, mode, profile, profile_sha256)

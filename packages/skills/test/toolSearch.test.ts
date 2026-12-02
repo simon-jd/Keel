@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { z } from 'zod';
 import type { ChatRequest, ModelClient } from '../../models/src/types.js';
-import { createHarness, type HarnessExtension } from 'runtime/kernel';
+import { createHarness, type HarnessExtension, type SessionState } from 'runtime/kernel';
 import type { Profile } from 'runtime/profiles';
 import { PostgresStore, type RunSession } from 'runtime/store';
 import { defineTool, type Tool } from 'runtime/tools';
@@ -221,4 +221,73 @@ test('loop mode: the prompt estimate sees tools activated in the same prepare pa
   expect(result.status).toBe('DONE');
   expect(seen[0]).toEqual(['search_tools']);
   expect(seen[1]).toEqual([...activated, 'search_tools']);
+});
+
+function searchSection(count: number): string {
+  const tools = count === 1 ? '1 task tool that is' : `${count} task tools that are`;
+  return `This session has ${tools} not loaded yet. Call search_tools with a short query; it searches tool names and descriptions and loads up to 5 matching tools, with their schemas, for the rest of this session. Load a task tool with search_tools before you call it.`;
+}
+
+function emptyState(): SessionState {
+  return {
+    checkpoint: { version: 1, fingerprint: '', limits: { modelCalls: 1, toolCalls: 1 }, used: { modelCalls: 0, toolCalls: 0 }, messages: [], nextSeq: 0, corrections: 0, pending: [], deliveries: [] },
+    plan: [], progress: '', activeTools: [], provenanceIndex: { freeText: [], freeIds: [], structured: [], structuredIds: [] },
+  };
+}
+
+const prompted: Profile = { ...profile, systemPrompt: true };
+
+test('the search section counts the catalog and names no tool', () => {
+  const { cards } = externalTools();
+  const extension = toolSearchExtension(cards);
+  const text = extension.systemPromptSection?.(emptyState());
+  expect(text).toBe(searchSection(8));
+  for (const card of cards) {
+    expect(text).not.toContain(card.name);
+    expect(text).not.toContain(card.description);
+    expect(text).not.toContain(JSON.stringify(card.parameters));
+  }
+  expect(toolSearchExtension(cards.slice(0, 1)).systemPromptSection?.(emptyState())).toBe(searchSection(1));
+  expect(searchSection(1).startsWith('This session has 1 task tool that is not loaded yet. ')).toBe(true);
+  expect(text!.startsWith('This session has 8 task tools that are not loaded yet. ')).toBe(true);
+  // An empty catalog has nothing to find, so the extension adds no section.
+  expect(toolSearchExtension([]).systemPromptSection?.(emptyState())).toBe('');
+  // Activation does not change the stable text.
+  expect(extension.systemPromptSection?.({ ...emptyState(), activeTools: activated })).toBe(searchSection(8));
+});
+
+test('loop and step requests of a prompted on_demand profile carry the section before and after a search', async () => {
+  const { tools, cards } = externalTools();
+  const loopRequests: ChatRequest[] = [];
+  const loopModel: ModelClient = {
+    async *stream(request) {
+      loopRequests.push(structuredClone(request));
+      if (loopRequests.length === 1) yield { toolCalls: [{ id: 'search-1', name: 'search_tools', args: { query: 'zephyr' } }] };
+      else yield { text: 'done' };
+    },
+  };
+  const loop = await createHarness({
+    profile: prompted, store: db.store, model: loopModel, tools, extensions: [toolSearchExtension(cards)],
+  }).run(randomUUID(), task);
+  expect(loop.status).toBe('DONE');
+  const stepRequests: ChatRequest[] = [];
+  const stepModel: ModelClient = {
+    async *stream(request) {
+      stepRequests.push(structuredClone(request));
+      if (stepRequests.length === 1) yield { toolCalls: [{ id: 'search-1', name: 'search_tools', args: { query: 'zephyr' } }] };
+      else yield { text: 'use alpha-1', toolCalls: [{ id: 'use-1', name: 'alpha-1', args: { q: 'alpha-1' } }] };
+    },
+  };
+  const wire = cards.map(card => ({ name: card.name, description: card.description, parameters: card.parameters }));
+  const step = await createHarness({
+    profile: prompted, store: db.store, model: stepModel, tools, extensions: [toolSearchExtension(cards)],
+  }).step(randomUUID(), { model: 'local', messages: [{ role: 'user', content: 'find the zephyr tool' }], tools: wire });
+  expect(step.action.toolCalls.map(call => call.name)).toEqual(['alpha-1']);
+  for (const requests of [loopRequests, stepRequests]) {
+    expect(requests).toHaveLength(2);
+    expect(requests[0]!.messages[0]).toEqual({ role: 'system', content: searchSection(8) });
+    expect(requests[1]!.messages[0]).toEqual({ role: 'system', content: searchSection(8) });
+    expect(names(requests[0]!)).toEqual(['search_tools']);
+    expect(names(requests[1]!)).toEqual([...activated, 'search_tools']);
+  }
 });

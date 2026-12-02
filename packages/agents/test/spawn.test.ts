@@ -449,6 +449,37 @@ test('child prompt carries the definition, the task, and fork history', async ()
   expect(history.at(-1)).toMatchObject({ role: 'user', content: 'next' });
 });
 
+// The MCP client pool publishes SaaS tools as <server>.<tool>; loop-mode spawn grants published names only.
+const publishedSaas: [string, boolean][] = [
+  ['github.list_failing_checks', false], ['github.create_issue', true], ['github.wait_for_checks', false], ['github.rerun_checks', true],
+  ['google.search', false], ['google.draft_reply', true], ['google.find_slots', false], ['google.get_event', false], ['google.update_event', true],
+  ['salesforce.query', false], ['salesforce.update_case_status', true], ['slack.post_message', true], ['slack.search_messages', false],
+];
+
+test('shipped definitions give a C3 child exactly the published tools they list', async () => {
+  const loaded = await loadProfile('C3-compact');
+  const definitions = await loadAgentDefinitions(fileURLToPath(new URL('../../../agents', import.meta.url)));
+  const names = publishedSaas.map(([name]) => name);
+  const granted: Record<string, string[]> = {};
+  for (const definition of definitions) {
+    const parentId = randomUUID();
+    const before = requests.length;
+    const result = await execute(cfg({
+      script: 'text', parentId, mode: 'kernel-run', profile: loaded, hooksMode: 'all-prov', rootTrustedText: 'trusted', definition,
+      extraDefinitions: definitions.filter(item => item !== definition), capabilities: names,
+      externalTools: publishedSaas.map(([name, sideEffect]) => ({ name, sideEffect })),
+    }));
+    expect(result).toMatchObject({ status: 'DONE' });
+    const child = requests.slice(before).find(item => item.runId !== parentId);
+    expect(child, definition.name).toBeDefined();
+    granted[definition.name] = child!.tools.filter(name => names.includes(name));
+  }
+  expect(granted).toEqual({
+    researcher: ['github.list_failing_checks', 'salesforce.query', 'slack.search_messages'],
+    writer: ['google.draft_reply', 'salesforce.query', 'slack.search_messages'],
+  });
+});
+
 test('shipped C3 spawns shipped researcher', async () => {
   const loaded = await loadProfile('C3-compact');
   const definitions = await loadAgentDefinitions(fileURLToPath(new URL('../../../agents', import.meta.url)));

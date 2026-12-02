@@ -70,9 +70,20 @@ function activatedNames(state: SessionState, catalog: readonly SearchableTool[])
   return names;
 }
 
+/**
+ * Stable system-prompt text for an on-demand session: the task tools exist, are not loaded, and
+ * search_tools loads them. It names no tool and shows no schema. An empty catalog gets no text.
+ */
+function catalogPrompt(count: number): string {
+  if (count === 0) return '';
+  const tools = count === 1 ? '1 task tool that is' : `${count} task tools that are`;
+  return `This session has ${tools} not loaded yet. Call ${SEARCH_TOOL} with a short query; it searches tool names and descriptions and loads up to ${SEARCH_LIMIT} matching tools, with their schemas, for the rest of this session. Load a task tool with ${SEARCH_TOOL} before you call it.`;
+}
+
 export function toolSearchExtension(tools: readonly SearchableTool[]): HarnessExtension {
   const catalog = tools.map(cloneTool);
   if (new Set(catalog.map(tool => tool.name)).size !== catalog.length) throw new Error('INVALID_TOOL');
+  const prompt = catalogPrompt(catalog.length);
   const search = defineTool({
     name: SEARCH_TOOL,
     description: 'Searches tool names and descriptions and activates the top 5 matches for this session.',
@@ -84,6 +95,7 @@ export function toolSearchExtension(tools: readonly SearchableTool[]): HarnessEx
   });
   return {
     name: 'tool-search',
+    systemPromptSection: () => prompt,
     internalTools: () => [search],
     async prepareContext(state) {
       return { ...state, activeTools: activatedNames(state, catalog) };

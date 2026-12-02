@@ -2,9 +2,9 @@
 name: researcher
 description: Reads failing checks and the messages that explain them.
 tools:
-  - list_failing_checks
-  - search_messages
-  - query
+  - github.list_failing_checks
+  - slack.search_messages
+  - salesforce.query
 model: inherit
 maxSteps: 4
 ---

@@ -227,6 +227,7 @@ function sessionSearch(tools: Tool[]): HarnessExtension {
   }
   return {
     name: 'tool-search',
+    systemPromptSection: state => catalog(state).systemPromptSection!(state),
     internalTools: state => catalog(state).internalTools!(state),
     prepareContext: state => catalog(state).prepareContext!(state),
   };
