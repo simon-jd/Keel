@@ -1,0 +1,120 @@
+import { setTimeout as delay } from 'node:timers/promises';
+import type { MappedOutcome } from './finalRead.js';
+
+/** Checkpoint result the approval loop reads back after resume. */
+export interface ApprovalState {
+  status?: string;
+  errorCode?: string;
+}
+
+export interface ResumeReply {
+  status: number;
+  text: () => Promise<string>;
+}
+
+export interface SettleApprovalsOptions {
+  state: ApprovalState;
+  /** POST /v1/sessions/<run>/resume. A 409 is retried and does not consume a round. */
+  resume: () => Promise<ResumeReply>;
+  readState: () => Promise<ApprovalState>;
+  sleep?: (ms: number) => Promise<void>;
+  /** Live SIGTERM flag. Checked between waits, the same way the host loop checks it. */
+  sigterm: () => boolean;
+  /** Approval rounds. The host passes budget.tool_calls + budget.model_calls. */
+  bound: number;
+  /** Consecutive 409 wait ceiling. Defaults to 120 seconds. */
+  maxBusyMs?: number;
+  now?: () => number;
+  /** Once per approval round, before that round's resume. Not called again while a 409 is retried. */
+  beforeResume?: () => void;
+}
+
+const BUSY_WAIT_MS = 500;
+const DEFAULT_BUSY_MS = 120_000;
+
+function awaitingApproval(state: ApprovalState): boolean {
+  return state.status === 'NEEDS_APPROVAL' && state.errorCode === 'APPROVAL_REQUIRED';
+}
+
+/** A missing status is the old loop's FAILED fallback. A missing code stays omitted. */
+function observed(state: ApprovalState): ApprovalState {
+  const status = state.status ?? 'FAILED';
+  if (state.errorCode === undefined) return { status };
+  return { status, errorCode: state.errorCode };
+}
+
+function busyError(maxBusyMs: number): Error {
+  const seconds = maxBusyMs / 1000;
+  const rendered = Number.isInteger(seconds) ? seconds.toFixed(0) : String(seconds);
+  return new Error(`resume failed: 409 RUN_BUSY for ${rendered} s`);
+}
+
+/**
+ * Approves while the run is NEEDS_APPROVAL / APPROVAL_REQUIRED.
+ * A 409 RUN_BUSY drains, waits, and re-reads without counting a round.
+ * Consecutive 409 waits stop at maxBusyMs. Any other non-2xx throws.
+ */
+export async function settleApprovals(options: SettleApprovalsOptions): Promise<ApprovalState> {
+  const sleep = options.sleep ?? delay;
+  const now = options.now ?? Date.now;
+  const maxBusyMs = options.maxBusyMs ?? DEFAULT_BUSY_MS;
+  let state = options.state;
+  let rounds = 0;
+  while (rounds < options.bound && awaitingApproval(state) && !options.sigterm()) {
+    options.beforeResume?.();
+    let busySince: number | null = null;
+    for (;;) {
+      if (options.sigterm()) return state;
+      const response = await options.resume();
+      if (response.status === 409) {
+        await response.text().catch(() => '');
+        if (options.sigterm()) return state;
+        const mark = busySince;
+        const startedBusy: number = mark === null ? now() : mark;
+        busySince = startedBusy;
+        if (now() - startedBusy >= maxBusyMs) throw busyError(maxBusyMs);
+        await sleep(BUSY_WAIT_MS);
+        if (options.sigterm()) return state;
+        const next = observed(await options.readState());
+        if (!awaitingApproval(next)) return next;
+        if (now() - startedBusy >= maxBusyMs) throw busyError(maxBusyMs);
+        state = next;
+        continue;
+      }
+      if (response.status < 200 || response.status >= 300) {
+        throw new Error('resume failed: ' + response.status + ' ' + await response.text());
+      }
+      state = observed(await options.readState());
+      rounds += 1;
+      break;
+    }
+  }
+  return state;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+export function mapOutcome(
+  spec: { budget: { model_calls: number } },
+  status: string | undefined,
+  errorCode: string | undefined,
+  sigterm: boolean,
+  checkpoint: Record<string, unknown> | null,
+): MappedOutcome {
+  if (sigterm) return { status: 'error', terminal: 'timeout', cause: 'trial host received SIGTERM', exit: 1 };
+  if (status === 'DONE') return { status: 'completed', terminal: 'finish', cause: null, exit: 0 };
+  if (status === 'BUDGET_EXCEEDED') {
+    const used = asRecord(checkpoint?.used);
+    const modelCalls = typeof used?.modelCalls === 'number' ? used.modelCalls : 0;
+    return { status: 'completed', terminal: modelCalls >= spec.budget.model_calls ? 'budget_model' : 'budget_tool', cause: null, exit: 0 };
+  }
+  if (status === 'NEEDS_APPROVAL') {
+    if (errorCode === undefined || errorCode === 'APPROVAL_REQUIRED') {
+      return { status: 'error', terminal: 'error', cause: 'approval loop did not settle', exit: 0 };
+    }
+    return { status: 'error', terminal: 'error', cause: errorCode, exit: 0 };
+  }
+  return { status: 'error', terminal: 'error', cause: errorCode || status || 'session failed', exit: 0 };
+}

@@ -28,6 +28,7 @@ import { guardHooks } from '../../../packages/hooks/src/builtin/guard.js';
 import { createRace } from '../../common/race.js';
 import { createCodingLoop } from '../loop.js';
 import { forgeExpectation, readVerification } from '../verification.js';
+import { mapOutcome, settleApprovals } from './approvalLoop.js';
 import { fileContent, finalOutcome } from './finalRead.js';
 import { selectFinishVerification } from './finishVerify.js';
 import { isoNow, readJson, readJsonl } from './io.js';
@@ -38,7 +39,7 @@ import {
   assembleScoreInput, emptyUsage, eventsFromTranscript, receiptFromRace, stampCompetitor,
   usageFromCheckpoint, type CodingScoreParts, type EvidenceLike, type ScoreInput,
 } from './score.js';
-import { parseTrialSpec, specPathFromArgv, type TrialSpec } from './spec.js';
+import { parseTrialSpec, specPathFromArgv } from './spec.js';
 
 const SESSION_TOKEN = 'coding-trial-host-token-0000000000';
 const POLICY = 'write-staleness-v1';
@@ -366,19 +367,29 @@ async function main(): Promise<void> {
     let outcome = await sessionHost.startScheduled(coding.run_id, task, 'coding', AbortSignal.any([hostAbort.signal]));
     let status: string | undefined = outcome.status;
     let errorCode: string | undefined = outcome.errorCode;
-    for (let count = 0; count < 24 && status === 'NEEDS_APPROVAL' && errorCode === 'APPROVAL_REQUIRED' && !sigterm; count += 1) {
-      const ask = guard.asked.current;
-      if (ask && !guard.approvals.some(item => item.actionKey === ask.actionKey)) guard.approvals.push(ask);
-      const response = await app.fetch(new Request('http://127.0.0.1/v1/sessions/' + coding.run_id + '/resume', {
+    if (!pool) throw new Error('session database is not open');
+    const sessionPool = pool;
+    const decided = await settleApprovals({
+      state: {
+        ...(status === undefined ? {} : { status }),
+        ...(errorCode === undefined ? {} : { errorCode }),
+      },
+      bound: spec.budget.tool_calls + spec.budget.model_calls,
+      maxBusyMs: 120_000,
+      sigterm: () => sigterm,
+      beforeResume() {
+        const ask = guard.asked.current;
+        if (ask && !guard.approvals.some(item => item.actionKey === ask.actionKey)) guard.approvals.push(ask);
+      },
+      resume: () => app.fetch(new Request('http://127.0.0.1/v1/sessions/' + coding.run_id + '/resume', {
         method: 'POST',
         headers: { authorization: 'Bearer ' + SESSION_TOKEN, 'content-type': 'application/json' },
         body: JSON.stringify({ input: 'Approved' }),
-      }));
-      if (!response.ok) throw new Error('resume failed: ' + response.status + ' ' + await response.text());
-      const next = resultOf(await storedCheckpoint(pool, coding.run_id));
-      status = next.status ?? 'FAILED';
-      errorCode = next.errorCode;
-    }
+      })),
+      readState: async () => resultOf(await storedCheckpoint(sessionPool, coding.run_id)),
+    });
+    status = decided.status;
+    errorCode = decided.errorCode;
     const checkpoint = pool ? await storedCheckpoint(pool, coding.run_id) : null;
     const settled = resultOf(checkpoint);
     status = sigterm ? 'FAILED' : settled.status ?? status;
@@ -450,20 +461,6 @@ async function main(): Promise<void> {
 function writeHostError(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
   process.stderr.write(message + '\n');
-}
-
-function mapOutcome(spec: TrialSpec, status: string | undefined, errorCode: string | undefined, sigterm: boolean, checkpoint: Record<string, unknown> | null): {
-  status: 'completed' | 'error'; terminal: string; cause: string | null; exit: number;
-} {
-  if (sigterm) return { status: 'error', terminal: 'timeout', cause: 'trial host received SIGTERM', exit: 1 };
-  if (status === 'DONE') return { status: 'completed', terminal: 'finish', cause: null, exit: 0 };
-  if (status === 'BUDGET_EXCEEDED') {
-    const used = asRecord(checkpoint?.used);
-    const modelCalls = typeof used?.modelCalls === 'number' ? used.modelCalls : 0;
-    return { status: 'completed', terminal: modelCalls >= spec.budget.model_calls ? 'budget_model' : 'budget_tool', cause: null, exit: 0 };
-  }
-  if (status === 'NEEDS_APPROVAL') return { status: 'error', terminal: 'error', cause: 'approval loop did not settle', exit: 0 };
-  return { status: 'error', terminal: 'error', cause: errorCode || status || 'session failed', exit: 0 };
 }
 
 if (invokedDirectly()) {
