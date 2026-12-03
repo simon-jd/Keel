@@ -281,7 +281,10 @@ class JournalClient(HoldfastClient):
 
     def step(self, messages, tools=None):
         if self.calls >= self.max_calls: raise ArtifactLimit('MATRIX_REQUEST_LIMIT')
-        current = sum(path.stat().st_size for path in self.journal.parent.parent.rglob('*') if path.is_file())
+        # The reserve serializes this client's journal. Leave its on-disk copy, and a leftover
+        # .pending from the same journal, out of the directory total so those bytes count once.
+        excluded = {self.journal, self.journal.with_suffix('.pending')}
+        current = sum(path.stat().st_size for path in self.journal.parent.parent.rglob('*') if path.is_file() and path not in excluded)
         pending = {'callId': f'{self.run_id}:{self.calls + 1}', 'messages': messages, 'tools': tools}
         if self.profile is not None:
             pending['profile'] = self.profile

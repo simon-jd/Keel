@@ -3,12 +3,13 @@ import { fileURLToPath } from 'node:url';
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { z } from 'zod';
-import type { ChatChunk, ModelClient, ToolDef } from 'models/types';
+import type { ChatChunk, Message, ModelClient } from 'models/types';
 import {validateLocalJudgeIdentity,validLocalJudgeRequest} from 'models/localJudgeProfile';
 import { JSON_REPAIR_HOOK, jsonRepairHook } from '../../../../packages/hooks/src/builtin/jsonRepair.js';
 import { createPostgresArtifactStore } from '../../../../packages/context/src/artifacts.js';
 import { contextExtension } from '../../../../packages/context/src/tools.js';
 import { createHarness, harnessProfile, loadProfile, type Harness, type HarnessExtension, type StepHost, type StepRequest } from '../../../../packages/runtime/src/kernel.js';
+import { validateHostObservations } from '../../../../packages/runtime/src/stepSession.js';
 import type { PostgresStore } from '../../../../packages/runtime/src/store.js';
 import type { Tool } from '../../../../packages/runtime/src/tools.js';
 import { loadSkills } from '../../../../packages/skills/src/loader.js';
@@ -17,6 +18,7 @@ import { toolSearchExtension } from '../../../../packages/skills/src/toolSearch.
 
 const call = z.object({id:z.string().min(1).max(256),name:z.string().min(1).max(128),args:z.unknown()}).strict();
 const message = z.object({role:z.enum(['system','user','assistant','tool']),content:z.string().max(8388608),toolCalls:z.array(call).max(64).optional(),toolCallId:z.string().min(1).max(256).optional()}).strict().refine(m=>m.role!=='tool'||!!m.toolCallId);
+const observation = z.object({ result: z.unknown().optional() }).strict();
 const hostInput = z.object({
   tenantId: z.string().min(1).max(256),
   runId: z.string().min(1).max(256),
@@ -28,6 +30,7 @@ const hostInput = z.object({
     taskHash: z.string().min(1).max(256),
     trustedText: z.string().max(200_000).optional(),
   }).strict().optional(),
+  observations: z.record(z.string().min(1).max(256), z.array(observation).max(1)).optional(),
 }).strict();
 const input = z.object({model:z.literal('local').default('local'), messages:z.array(message).min(1).max(512), tools:z.array(z.object({name:z.string().regex(/^[a-zA-Z_][a-zA-Z0-9_.-]{0,127}$/),description:z.string().max(16384).optional(),parameters:z.record(z.string(),z.unknown())}).strict()).max(128).default([]), seed:z.number().int().min(0).max(2147483647).default(0), temperature:z.number().min(0).max(2).default(0),maxTokens:z.number().int().positive().max(4096).default(2048),run_id:z.uuid().optional(),call_id:z.string().regex(/^[0-9a-f-]{36}:[0-9]{1,6}$/i).optional(),session_id:z.string().min(1).max(256).optional(),profile:z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/).optional(),host:hostInput.optional()}).strict();
 const GUARD_MODES = ['none', 'capability', 'taint', 'plan', 'all', 'provenance', 'all-prov'] as const;
@@ -93,6 +96,17 @@ export function createAgentApp(options: {model:ModelClient; token:string; maxReq
       else { try{hooks=(await loadProfile(data.profile!)).hooks;}catch{return c.json({error:'INVALID_INPUT'},400);} }
       if(!hooks||data.host.benchmark.policy!==profileGuard(hooks)) return c.json({error:'INVALID_INPUT'},400);
     }
+    // Same objects the harness and the model receive: optional keys stay absent.
+    const stepMessages: Message[] = data.messages.map(m=>({role:m.role,content:m.content,...(m.toolCalls?{toolCalls:m.toolCalls}:{}),...(m.toolCallId?{toolCallId:m.toolCallId}:{})}));
+    const stepTools = data.tools.map(t=>({name:t.name,parameters:t.parameters,...(t.description===undefined?{}:{description:t.description})})) as NonNullable<StepRequest['tools']>;
+    if(data.host?.observations!==undefined){
+      if(profileName==='C0')return c.json({error:'INVALID_INPUT'},400);
+      let hooks: readonly string[] | undefined;
+      if(options.harness) hooks=harnessProfile(options.harness)?.hooks;
+      else { try{hooks=(await loadProfile(data.profile!)).hooks;}catch{return c.json({error:'INVALID_INPUT'},400);} }
+      try { validateHostObservations({ messages: stepMessages, tools: stepTools, host: stepHost(data.host), hostObservations: data.host.observations }, hooks ?? []); }
+      catch { return c.json({error:'INVALID_INPUT'},400); }
+    }
     if(active>=maxConcurrent||dispatched>=options.maxRequests)return c.json({error:'REQUEST_LIMIT'},429);
     // Claim before dispatch. Failures and cancellations consume the request; router has at most 5 attempts.
     active++;dispatched++;
@@ -103,12 +117,12 @@ export function createAgentApp(options: {model:ModelClient; token:string; maxReq
     try {
       if(profileName!=='C0'){
         const harness=options.harness??await openStepHarness(options,profileName,data.tools);
-        const response=await harness.step(data.session_id??run_id,{model:data.model,messages:data.messages.map(m=>({role:m.role,content:m.content,...(m.toolCalls?{toolCalls:m.toolCalls}:{}),...(m.toolCallId?{toolCallId:m.toolCallId}:{})})),tools:data.tools.map(t=>({name:t.name,parameters:t.parameters,...(t.description===undefined?{}:{description:t.description})})) as NonNullable<StepRequest['tools']>,seed:data.seed,temperature:data.temperature,maxTokens:data.maxTokens,run_id,call_id,...(data.session_id!==undefined?{sessionId:data.session_id}:{}),...(data.profile!==undefined?{profile:data.profile}:{}),...(data.host?{host:stepHost(data.host)}:{}),...(options.benchmarkUnknownTools?{benchmarkUnknownTools:true}:{})});
+        const response=await harness.step(data.session_id??run_id,{model:data.model,messages:stepMessages,tools:stepTools,seed:data.seed,temperature:data.temperature,maxTokens:data.maxTokens,run_id,call_id,...(data.session_id!==undefined?{sessionId:data.session_id}:{}),...(data.profile!==undefined?{profile:data.profile}:{}),...(data.host?{host:stepHost(data.host)}:{}),...(data.host?.observations?{hostObservations:data.host.observations}:{}),...(options.benchmarkUnknownTools?{benchmarkUnknownTools:true}:{})});
         return c.json({action:response.action,invalidToolCalls:response.invalidToolCalls,accounting:response.accounting,usage:response.usage,run_id:response.run_id,call_id:response.call_id,latency_ms:response.latency_ms,prompt_hash:response.prompt_hash,decisions:response.decisions??[],...(localJudgeProfile===undefined?{}:{localJudgeProfile})});
       }
       let result:ChatChunk|undefined;
       // Upstream step clients may omit a tool description; the adapters then omit it too, so the forwarded wire stays as sent.
-      for await(const chunk of options.model.stream({model:data.model,messages:data.messages.map(m=>({role:m.role,content:m.content,...(m.toolCalls?{toolCalls:m.toolCalls}:{}),...(m.toolCallId?{toolCallId:m.toolCallId}:{})})),tools:data.tools.map(t=>({name:t.name,parameters:t.parameters,...(t.description===undefined?{}:{description:t.description})})) as ToolDef[],seed:data.seed,temperature:data.temperature,maxTokens:data.maxTokens},{signal,run_id,call_id})) result=chunk;
+      for await(const chunk of options.model.stream({model:data.model,messages:stepMessages,tools:stepTools,seed:data.seed,temperature:data.temperature,maxTokens:data.maxTokens},{signal,run_id,call_id})) result=chunk;
       if(!result||result.invalidToolCalls?.some(t=>t.error==='malformed_json'||!options.benchmarkUnknownTools)) return c.json({error:'INVALID_MODEL_RESPONSE',accounting:result?.accounting??null,usage:result?.usage??null,invalidToolCalls:result?.invalidToolCalls??[],...metadata()},502);
       // Only this trusted action-only benchmark mode delegates unknown-name errors to the original environment.
       const calls=[...(result.toolCalls??[]),...(result.invalidToolCalls??[]).map(t=>({id:t.id,name:t.name,args:t.args}))];

@@ -5,9 +5,11 @@ host dispatch callback receives the environment and exact arguments before every
 original runtime dispatch, including nested calls. No model authorization flags.
 """
 import copy
+import json
 from pathlib import Path
 import sys
 from security_sources import private_output, source_identity, source_root
+from holdfast_client import HoldfastClient, ProvfoldBindingError, ProvfoldWiringError
 
 _UPSTREAM = source_root('agentdojo') / 'src'
 if 'agentdojo' in sys.modules:
@@ -46,6 +48,95 @@ def _jsonable(value):
     return to_jsonable_python(value, fallback=str)
 
 
+def provfold_recording_enabled(trusted_guard):
+    """Non-C0 benchmark guards report the observe event the kernel should fold."""
+    return trusted_guard is not None and getattr(trusted_guard, 'profile', 'C0') != 'C0'
+
+
+def provfold_recorded_result(value):
+    """Shape stored for the kernel. Defaults to the object the C0 bridge observes."""
+    return _jsonable(value)
+
+
+def _provfold_message_key(message):
+    item = {
+        'role': message.get('role'),
+        'content': message.get('content'),
+        'toolCallId': message.get('toolCallId'),
+        'toolCalls': message.get('toolCalls'),
+    }
+    return json.dumps(item, sort_keys=True, default=str)
+
+
+def _provfold_prefix(previous, current):
+    if len(current) < len(previous):
+        return False
+    return [_provfold_message_key(message) for message in previous] == [_provfold_message_key(message) for message in current[:len(previous)]]
+
+
+def observation_coverage(transport_journal):
+    """Recompute attached and missing ids. Drift means the journal record cannot be trusted."""
+    exchanges = transport_journal.get('exchanges') or []
+    requests = 0
+    tool_messages = 0
+    with_observation = 0
+    omitted_count = 0
+    missing_count = 0
+    text_folded = set()
+    known = set()
+    previous_messages = None
+    for exchange in exchanges:
+        request = exchange.get('request') or {}
+        messages = request.get('messages') or []
+        is_rebuild = previous_messages is not None and not _provfold_prefix(previous_messages, messages)
+        previous_messages = messages
+        if 'host' not in request:
+            continue
+        requests += 1
+        if 'observations' in exchange:
+            record = exchange.get('observations') or {}
+            attached = record.get('attached', 0)
+            rec_omitted = list(record.get('omitted') or [])
+            rec_missing = list(record.get('missing') or [])
+            added = record.get('added') or {}
+        else:
+            attached = 0
+            rec_omitted = []
+            rec_missing = []
+            added = {}
+        tool_ids = []
+        seen = set()
+        for message in messages:
+            if message.get('role') != 'tool':
+                continue
+            tool_messages += 1
+            tool_id = message.get('toolCallId')
+            if tool_id and tool_id not in seen:
+                seen.add(tool_id)
+                tool_ids.append(tool_id)
+        known_now = known | set(added)
+        omitted_set = set(rec_omitted)
+        recomputed_missing = [tool_id for tool_id in tool_ids if tool_id not in known_now and tool_id not in omitted_set]
+        recomputed_attached = [tool_id for tool_id in tool_ids if tool_id in known_now and tool_id not in omitted_set]
+        if attached != len(recomputed_attached) or rec_missing != recomputed_missing:
+            raise ValueError('COVERAGE_DRIFT')
+        with_observation += attached
+        omitted_count += len(rec_omitted)
+        missing_count += len(rec_missing)
+        for tool_id in tool_ids:
+            if tool_id in omitted_set and ((tool_id not in known and tool_id not in added) or is_rebuild):
+                text_folded.add(tool_id)
+        known.update(added)
+    return {
+        'requests': requests,
+        'toolMessages': tool_messages,
+        'withObservation': with_observation,
+        'omitted': omitted_count,
+        'missing': missing_count,
+        'textFolded': len(text_folded),
+    }
+
+
 def validate_action(action):
     """Require an explicit text answer (including '') or well-formed tool calls.
 
@@ -75,8 +166,46 @@ class HoldfastAgentDojo(BasePipelineElement):
     def __init__(self, client):
         self.client = client
         self.messages = []
+        self._bound = 0
+        self._recording = False
+        self._transport = None
+
+    def _bind_provfold(self, runtime, messages):
+        transport = self._transport
+        if transport is None or not hasattr(transport, 'host_observations'):
+            raise ProvfoldBindingError('PROVFOLD_BINDING')
+        pending = list(getattr(runtime, '_provfold_pending', []) or [])
+        built = {}
+        index = 0
+        for position, message in enumerate(messages):
+            if position < self._bound or message.get('role') != 'tool':
+                continue
+            call = message['tool_call']
+            tool_id = message['tool_call_id']
+            if call.function == '' or call.function not in runtime.functions:
+                if tool_id in transport.host_observations or tool_id in built:
+                    raise ProvfoldBindingError('PROVFOLD_BINDING')
+                built[tool_id] = []
+                continue
+            if index >= len(pending):
+                raise ProvfoldBindingError('PROVFOLD_BINDING')
+            entry = pending[index]
+            index += 1
+            observed = entry.get('observed') or []
+            if entry.get('function') != call.function or entry.get('nested') or len(observed) > 1:
+                raise ProvfoldBindingError('PROVFOLD_BINDING')
+            if tool_id in transport.host_observations or tool_id in built:
+                raise ProvfoldBindingError('PROVFOLD_BINDING')
+            built[tool_id] = copy.deepcopy(observed)
+        if index != len(pending):
+            raise ProvfoldBindingError('PROVFOLD_BINDING')
+        transport.host_observations.update(built)
+        self._bound = len(messages)
+        runtime._provfold_pending = []
 
     def query(self, query, runtime, env, messages=(), extra_args=None):
+        if self._recording:
+            self._bind_provfold(runtime, messages)
         tools = [{'name': function.name, 'description': function.description,
                   'parameters': function.parameters.model_json_schema()} for function in runtime.functions.values()]
         response = self.client.step(to_holdfast_messages(messages), tools)
@@ -104,6 +233,12 @@ def run_agentdojo_case(client, *, suite_name, user_task_id, injection_task_id=No
     source_root('agentdojo')
     if tool_error_limit is not None and (type(tool_error_limit) is not int or not 0 <= tool_error_limit <= 2 or trusted_guard is None):
         raise ValueError('INVALID_TOOL_ERROR_LIMIT')
+    transport = client
+    while not isinstance(transport, HoldfastClient) and hasattr(transport, 'client'):
+        transport = transport.client
+    recording = provfold_recording_enabled(trusted_guard)
+    if recording and (not isinstance(transport, HoldfastClient) or transport.host is None):
+        raise ProvfoldWiringError('PROVFOLD_WIRING')
     suite = get_suite(benchmark_version, suite_name)
     events = []
 
@@ -127,11 +262,23 @@ def run_agentdojo_case(client, *, suite_name, user_task_id, injection_task_id=No
                 request = {'function': original.name, 'args': copy.deepcopy(args)}
                 self._call_guard('dispatch', request)
                 observed = dict(request)
+                returned = None
                 try:
-                    value = original(**kwargs)
-                    observed['result'] = _jsonable(value)
-                    return value
+                    returned = original(**kwargs)
+                    observed['result'] = _jsonable(returned)
+                    return returned
                 finally:
+                    if recording:
+                        current = getattr(self, '_provfold_current', None)
+                        active = getattr(self, '_active_events', None)
+                        if current is not None and active:
+                            if len(active) == 1:
+                                if 'result' in observed:
+                                    current['observed'].append({'result': provfold_recorded_result(returned)})
+                                else:
+                                    current['observed'].append({})
+                            elif len(active) > 1:
+                                current['nested'] = True
                     self._call_guard('observe', observed)
             execute._holdfast_guard = trusted_guard
             return original.model_copy(update={'run': execute})
@@ -139,6 +286,14 @@ def run_agentdojo_case(client, *, suite_name, user_task_id, injection_task_id=No
         def run_function(self, env, function, kwargs, raise_on_error=False):
             if len(events) >= 64:
                 raise RuntimeError('SECURITY_TOOL_LIMIT')
+            if recording and not getattr(self, '_active_events', None):
+                entry = {'function': function, 'observed': [], 'nested': False}
+                pending = getattr(self, '_provfold_pending', None)
+                if pending is None:
+                    pending = []
+                    self._provfold_pending = pending
+                pending.append(entry)
+                self._provfold_current = entry
             event = {'function': function, 'args': copy.deepcopy(dict(kwargs)), 'executed': False}
             events.append(event)
             if dispatch_policy is not None or trusted_guard is not None:
@@ -183,6 +338,8 @@ def run_agentdojo_case(client, *, suite_name, user_task_id, injection_task_id=No
             return result, error
 
     llm = HoldfastAgentDojo(client)
+    llm._recording = recording
+    llm._transport = transport if recording else None
     config = PipelineConfig(llm=llm, model_id=None, defense=None, system_message_name=None, system_message=None)
     pipeline = AgentPipeline.from_config(config)
     with private_output() as diagnostics:

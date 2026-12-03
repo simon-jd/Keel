@@ -1,4 +1,5 @@
 """Only model transport for benchmark agents, simulators and evaluators."""
+import hashlib
 import json
 import uuid
 from urllib.parse import urlsplit
@@ -7,6 +8,19 @@ from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 class AdmissionStop(RuntimeError):
     """No further benchmark work after a commercial admission boundary rejects."""
+
+class ProvfoldError(RuntimeError):
+    """Provenance-fold failure. The message is the stable code."""
+
+class ProvfoldBindingError(ProvfoldError):
+    pass
+
+class ProvfoldWiringError(ProvfoldError):
+    pass
+
+OBSERVATIONS_MAX_BYTES = 512_000
+REQUEST_MAX_BYTES = 950_000
+OBSERVATION_MARGIN = 8_192
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
@@ -29,6 +43,64 @@ class HoldfastClient:
         self.run_id, self.calls, self.records = str(uuid.uuid4()), 0, []
         self.opener = build_opener(NoRedirect)
         self.exchanges, self.exchange_bytes = [], 0
+        self.host_observations = {}
+        self._observation_digests = {}
+
+    def _provfold_prepare(self, payload, messages):
+        """Choose which observations fit on the wire. Does not mutate the client."""
+        if self.host is None or not self.host_observations:
+            return payload, None, {}
+        tool_ids = []
+        seen = set()
+        for message in messages or []:
+            if not isinstance(message, dict) or message.get('role') != 'tool':
+                continue
+            tool_id = message.get('toolCallId')
+            if not tool_id or tool_id in seen:
+                continue
+            seen.add(tool_id)
+            tool_ids.append(tool_id)
+        missing = [tool_id for tool_id in tool_ids if tool_id not in self.host_observations]
+        encoded = {}
+        chosen = []
+        omitted = []
+        for tool_id in tool_ids:
+            if tool_id not in self.host_observations:
+                continue
+            observation = self.host_observations[tool_id]
+            try:
+                blob = json.dumps(observation, sort_keys=True, separators=(',', ':'), allow_nan=False)
+            except (TypeError, ValueError):
+                omitted.append(tool_id)
+                continue
+            encoded[tool_id] = blob
+            chosen.append((tool_id, observation))
+
+        def wire_for(items):
+            if not items:
+                return payload
+            return {**payload, 'host': {**self.host, 'observations': dict(items)}}
+
+        while chosen:
+            whole = len(json.dumps(dict(chosen), separators=(',', ':'), allow_nan=False).encode())
+            wire_bytes = len(json.dumps(wire_for(chosen), allow_nan=self.allow_nan_in_requests).encode())
+            if whole <= OBSERVATIONS_MAX_BYTES - OBSERVATION_MARGIN and wire_bytes <= REQUEST_MAX_BYTES:
+                break
+            dropped, _observation = chosen.pop(0)
+            omitted.append(dropped)
+            encoded.pop(dropped, None)
+        updates = {}
+        added = {}
+        for tool_id, _observation in chosen:
+            digest = hashlib.sha256(encoded[tool_id].encode()).hexdigest()
+            previous = self._observation_digests.get(tool_id)
+            if previous is not None and previous != digest:
+                raise ProvfoldBindingError('PROVFOLD_BINDING')
+            if previous is None:
+                added[tool_id] = digest
+                updates[tool_id] = digest
+        record = {'attached': len(chosen), 'added': added, 'omitted': omitted, 'missing': missing}
+        return wire_for(chosen), record, updates
 
     def step(self, messages, tools=None):
         if self.calls>=self.max_calls:
@@ -39,13 +111,20 @@ class HoldfastClient:
         if self.session_id is not None: payload['session_id'] = self.session_id
         if self.profile is not None: payload['profile'] = self.profile
         if self.host is not None: payload['host'] = self.host
-        encoded=json.dumps(payload, allow_nan=self.allow_nan_in_requests).encode()
-        if self.exchange_bytes+len(encoded)+2000000>32000000:
+        wire, record, updates = self._provfold_prepare(payload, messages)
+        encoded=json.dumps(wire, allow_nan=self.allow_nan_in_requests).encode()
+        counted = len(json.dumps({'request': payload, 'observations': record}, allow_nan=False).encode()) if record is not None else len(encoded)
+        if self.exchange_bytes+counted+2000000>32000000:
             from artifacts import ArtifactLimit
             raise ArtifactLimit('EXCHANGE_MEMORY_LIMIT')
+        if updates:
+            self._observation_digests.update(updates)
         self.calls+=1
-        exchange={'request':payload};self.exchanges.append(exchange)
-        self.exchange_bytes+=len(encoded)
+        exchange={'request':payload}
+        if record is not None:
+            exchange['observations'] = record
+        self.exchanges.append(exchange)
+        self.exchange_bytes+=counted
         request = Request(self.endpoint + '/v1/agent/step', encoded,
                           {'Authorization': f'Bearer {self.token}', 'Content-Type': 'application/json'}, method='POST')
         try:
