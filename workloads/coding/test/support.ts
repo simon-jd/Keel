@@ -37,10 +37,13 @@ export function call(id: string, name: string, args: unknown): ToolCall { return
 
 export const bounded = { network: 'none', cpus: 1, memoryBytes: 256 << 20, pids: 64, workspaceBytes: 256 << 20 };
 export interface TestAssignment { owner: WorkspaceOwner; request: AssignmentRequest; limits?: typeof bounded }
+/** A deployed fixture other than clamp; sourceDigest is the runner's tree hash of the source. */
+export interface Fixture { sourceId: string; profileId: string; sourceDigest: string; verifyTarget?: boolean }
 export async function assign(db: Awaited<ReturnType<typeof database>>, b: WorkspaceBinding,
-  deployed?: { wire: ConstructorParameters<typeof AssignmentCoordinator>[1]; authority: ConstructorParameters<typeof AssignmentCoordinator>[2]; journalId: string }) {
-  const sourceDigest = deployed ? '66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659' : createHash('sha256').update('').digest('hex');
-  const request: AssignmentRequest = { binding: b, runner: 'coding-test', sourceId: 'clamp', profileId: 'python-clamp',
+  deployed?: { wire: ConstructorParameters<typeof AssignmentCoordinator>[1]; authority: ConstructorParameters<typeof AssignmentCoordinator>[2]; journalId: string },
+  fixture?: Fixture) {
+  const sourceDigest = fixture?.sourceDigest ?? (deployed ? '66ee6f4ae415b0735c6eb4d0645f5a8d72d33e7946d0219e319aa9158a375659' : createHash('sha256').update('').digest('hex'));
+  const request: AssignmentRequest = { binding: b, runner: 'coding-test', sourceId: fixture?.sourceId ?? 'clamp', profileId: fixture?.profileId ?? 'python-clamp',
     journalId: deployed?.journalId ?? 'a'.repeat(64), sourceDigest, assignmentId: randomUUID(), receiverId: randomUUID(), expectedPriorEpoch: null };
   const fixtureWire = { async prepareWorkspace() {
     return { tenantId: b.tenantId, runId: b.runId, id: b.workspaceId, epoch: b.epoch, sourceId: request.sourceId, profileId: request.profileId,
@@ -60,7 +63,8 @@ export async function assign(db: Awaited<ReturnType<typeof database>>, b: Worksp
 }
 
 export function scripted(db: Awaited<ReturnType<typeof database>>, executor: Executor, b: WorkspaceBinding,
-  turns: ToolCall[][], extra?: HarnessExtension, assignment?: TestAssignment, study?: Study) {
+  turns: ToolCall[][], extra?: HarnessExtension, assignment?: TestAssignment, study?: Study, fixture?: Fixture) {
+  const sourceId = fixture?.sourceId ?? 'clamp', profileId = fixture?.profileId ?? 'python-clamp';
   const registry = createEvidenceRegistry(db.pool);
   const policyVersion = study ? 'write-staleness-v1' : 'coding-real-v1';
   const seen: ChatRequest[] = [];
@@ -72,8 +76,8 @@ export function scripted(db: Awaited<ReturnType<typeof database>>, executor: Exe
   const human: Approval[] = [];
   const owners = new Map<string, WorkspaceOwner>();
   const workload = createCodingWorkload({ reconciliation: { executor, db: db.client, owners, policyVersion },
-    sessionId: b.runId, binding: b, sourceId: 'clamp', profileId: 'python-clamp',
-    registry, mode: 'evaluation', sandbox: { ...(assignment?.limits ?? bounded), binding: b, profileId: 'python-clamp' },
+    sessionId: b.runId, binding: b, sourceId, profileId, ...(fixture?.verifyTarget === undefined ? {} : { verifyTarget: fixture.verifyTarget }),
+    registry, mode: 'evaluation', sandbox: { ...(assignment?.limits ?? bounded), binding: b, profileId },
     ...(study ? { writeStaleness: study } : {}), humanApprovals: () => human });
   const extensions: HarnessExtension[] = [workload.extension, ...(extra ? [extra] : []), ...(workload.studyContext ? [workload.studyContext,
     { name: 'test-context', hooks: [...evidenceHooks(registry), { name: 'all-prov', events: ['PreTool'], async run() { return { kind: 'allow' }; } }] } satisfies HarnessExtension] : [])];

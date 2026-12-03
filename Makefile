@@ -1,4 +1,4 @@
-.PHONY: test check typecheck test-ts test-resources test-bench test-pii test-runner-py measure-pii-overhead test-real-vllm test-real test-real-lakebridge data-agent-evidence tools-check azure-down azure-down-preview resource-check bfcl-prepare bfcl-run matrix-prepare matrix-run gate security-prepare security-run security-full-prepare security-full-run rag-beir rag-beir-gpu judge-run judge-summary faithfulness-prepare faithfulness-prepare-runs faithfulness-samples faithfulness-answer faithfulness-judge faithfulness-summary
+.PHONY: test check typecheck test-ts test-resources test-bench test-pii test-runner-py measure-pii-overhead test-real-vllm test-real test-real-lakebridge data-agent-evidence coding-fixtures-evidence tools-check azure-down azure-down-preview resource-check bfcl-prepare bfcl-run matrix-prepare matrix-run gate security-prepare security-run security-full-prepare security-full-run rag-beir rag-beir-gpu judge-run judge-summary faithfulness-prepare faithfulness-prepare-runs faithfulness-samples faithfulness-answer faithfulness-judge faithfulness-summary
 
 # Offline test entry point. Uses only project toolchains under .tools/ (pnpm, bench-venv)
 # and the workspace node_modules. Docker is needed for testcontainers (Postgres, OTel
@@ -28,6 +28,8 @@ unexport HOLDFAST_PII_ENDPOINT
 unexport HOLDFAST_REAL_VLLM
 # Plain make test never contacts the deployment runner; only test-real sets this.
 unexport HOLDFAST_REAL_RUNNER
+# Only coding-fixtures-evidence rewrites docs/evidence/coding-fixtures/.
+unexport HOLDFAST_WRITE_CODING_EVIDENCE
 # Plain make test never starts the LakeBridge stack or rewrites data-agent evidence; only the two targets below set these.
 unexport HOLDFAST_REAL_LAKEBRIDGE HOLDFAST_WRITE_DATA_EVIDENCE LAKEBRIDGE_STACK_LOCKED
 LAKEBRIDGE_ROOT ?= $(HOME)/Desktop/LakeBridge
@@ -69,6 +71,7 @@ test-pii:
 test-runner-py:
 	cd $(ROOT)/runner && /usr/bin/python3 -B -m unittest discover -s scripts/workspace-volumes -p 'test_*.py'
 	cd $(ROOT)/runner && /usr/bin/python3 -B -m unittest discover -s cmd/holdfast-runner -p 'test_*.py'
+	cd $(ROOT)/runner && /usr/bin/python3 -B -m unittest discover -s scripts/forge -p 'test_*.py'
 
 measure-pii-overhead:
 	cd $(ROOT) && HOLDFAST_MEASURE_PII_OVERHEAD=1 $(WITH_PII) $(PNPM) --filter tracing exec vitest run test/pii-overhead.test.ts
@@ -83,6 +86,11 @@ test-real-vllm:
 test-real: tools-check
 	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 $(ROOT)/runner/scripts/with-pool-lock.sh /usr/bin/python3 -IB $(ROOT)/bench/cross-plane-faults/real_gate.py $(PNPM) --filter executor exec vitest run --no-file-parallelism --reporter=verbose test/runnerExecutor.real.test.ts test/reconcile.real.test.ts
 	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 $(ROOT)/runner/scripts/with-pool-lock.sh $(PNPM) --filter coding exec vitest run --reporter=verbose test/coding.real.test.ts test/submission.real.test.ts test/writeStaleness.real.test.ts
+	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 $(ROOT)/runner/scripts/with-pool-lock.sh $(PNPM) --filter coding exec vitest run --reporter=verbose test/forge.real.test.ts
+
+# B3.2: rewrites docs/evidence/coding-fixtures/{three-checks,requalification}.json from the real Forge fixture test.
+coding-fixtures-evidence: tools-check
+	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 HOLDFAST_WRITE_CODING_EVIDENCE=1 $(ROOT)/runner/scripts/with-pool-lock.sh $(PNPM) --filter coding exec vitest run --reporter=verbose test/forge.real.test.ts
 
 # B4.1a: the spec's eight tests, T-DIFF and the 12+2 scenarios against the real light stack (Holdfast-owned
 # PostgreSQL, LakeBridge's Bridge API, worker and dbt venv; LakeBridge read-only). Not part of `make test`.
