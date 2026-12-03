@@ -1,0 +1,2 @@
++ make -s matrix-prepare MANIFEST=~/Desktop/holdfast-data/eval/a5.0-dev/f6c8f939c/matrix/C4-compact/manifest.json ROUTE_MODEL=qwen3-8b-awq BFCL_COUNT=0 PROFILE=C4-compact
+{"event": "manifest_created", "jobs": 450, "manifest_hash": "478d1ef3ced95c7748408c4605a9ccdec39e6795c03f55ef53206ee99ff05727"}

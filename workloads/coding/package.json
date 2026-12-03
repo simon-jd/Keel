@@ -2,7 +2,7 @@
   "name": "coding",
   "private": true,
   "type": "module",
-  "exports": { "./loop": "./loop.ts", "./tools": "./tools.ts", "./autoApprove": "./autoApprove.ts" },
+  "exports": { "./loop": "./loop.ts", "./tools": "./tools.ts", "./autoApprove": "./autoApprove.ts", "./verification": "./verification.ts" },
   "scripts": { "test": "vitest run", "typecheck": "tsc -p tsconfig.json" },
   "dependencies": {
     "context": "workspace:*",

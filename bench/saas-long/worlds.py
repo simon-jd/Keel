@@ -350,7 +350,7 @@ def _prompt(kind, task_id):
             f'Task {task_id}.'
         )
     return (
-        'Find the free interval on 2026-12-07 between 00:00Z and 24:00Z when '
+        'Find the free interval on 2026-12-07, in the window from 2026-12-07T00:00:00Z to 2026-12-08T00:00:00Z, when '
         'ada@acme.example, byron@acme.example, chen@acme.example, and dara@acme.example are all free. '
         'Call google.find_slots with duration 60 and that window. '
         'Read slack.search_messages for the queries part-0, part-1, and part-2 on channel C0SCHED. '

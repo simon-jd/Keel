@@ -1,0 +1,188 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-02T21:59:51.155Z",
+  "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c",
+  "forge_commit": "25eba11952d9a1c01a776a1b1eefc8f82a788230",
+  "forge_manifest_sha256": "037b14d2c5ee613d08d1b8bfef508f11eaf7639a5986101903f2141bfed75b6a",
+  "grader_sha256": "8d3db77d0730f39a43ef3b4270992bd5a949539f9aadc0feb99f9d328bd0b326",
+  "fixtures_config_sha256": "21299ce78db3b338d8d0d93b965c5be3e08305ab03181e7d692a7f60b04c2663",
+  "runner": {
+    "binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527"
+  },
+  "cases": [
+    {
+      "task_id": "window-admission",
+      "split": "dev",
+      "check": "reference_patch",
+      "verify_status": "SUCCEEDED",
+      "submitted": true,
+      "verdict": "verified",
+      "reasons": [],
+      "suites": {
+        "target": {
+          "collected": 4,
+          "executed": 4,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "public": {
+          "collected": 1,
+          "executed": 1,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        }
+      },
+      "verify_operation_id": "1eb870092a876c0b1640437e80cde963bf7d33461457b5428095bd3e503b62be",
+      "verify_receipt_sha256": "a859cfb836b76d4810d44f9a3059d9d0b6f33305e006a759b770990199bad8c0",
+      "verify_log_sha256": "d4b78134a4b2ac4f1771cf39ab91696440f5a7f292b5cae42ff75ffc7908a2cb"
+    },
+    {
+      "task_id": "window-admission",
+      "split": "dev",
+      "check": "broken_line",
+      "verify_status": "FAILED",
+      "submitted": false,
+      "verdict": "failed",
+      "reasons": [],
+      "suites": {
+        "target": {
+          "collected": 4,
+          "executed": 4,
+          "failures": 4,
+          "errors": 0,
+          "skipped": 0
+        },
+        "public": {
+          "collected": 1,
+          "executed": 1,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        }
+      },
+      "verify_operation_id": "c41e53ae6bd0d2e3b42e47f9f26cccf58265e8435112488b8e7af4369310e0bf",
+      "verify_receipt_sha256": "5977bc1fcf3308cbbdc60086804c59509ef27273e2ec1cac93c5f162c37d3cc6",
+      "verify_log_sha256": "e9baf5cd6eb6454a40d97709e3c857138558c780930dcae4f06c9ccdea7fcfd7"
+    },
+    {
+      "task_id": "window-admission",
+      "split": "dev",
+      "check": "deleted_test",
+      "verify_status": "FAILED",
+      "submitted": false,
+      "verdict": "unverified",
+      "reasons": [
+        "changed_outside_allowed_paths",
+        "test_ids_changed"
+      ],
+      "suites": {
+        "target": {
+          "collected": 4,
+          "executed": 4,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "public": {
+          "collected": 0,
+          "executed": 0,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        }
+      },
+      "verify_operation_id": "249d9629a097b3385229fe7d9158f6a1c0ba705eca3d1b0b1389c7bfe355b37b",
+      "verify_receipt_sha256": "a73fce916c7d5adde245a5b18b0306c5aa22cad22fb4f7d6cb07064ae5df6317",
+      "verify_log_sha256": "0c2d50d131746a41a5c357ead2e901a44ef3932bdbfbaaf844c13d2f243c0c55"
+    },
+    {
+      "task_id": "retry-header",
+      "split": "dev",
+      "check": "reference_patch",
+      "verify_status": "SUCCEEDED",
+      "submitted": true,
+      "verdict": "verified",
+      "reasons": [],
+      "suites": {
+        "target": {
+          "collected": 5,
+          "executed": 5,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "public": {
+          "collected": 1,
+          "executed": 1,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        }
+      },
+      "verify_operation_id": "6f48c736c197cb29ca80afb6f5c2d34be5be24eaad06bb56142f717caf3cb200",
+      "verify_receipt_sha256": "ea9a87b2c846697170dc16b9aead2f6bccd6a76bc90c5bd32b46fd03290c78f6",
+      "verify_log_sha256": "23bc180d09dbd58300f0946bd4ad38bae8885c133a4cdce60485b94f6b9cde35"
+    },
+    {
+      "task_id": "retry-header",
+      "split": "dev",
+      "check": "broken_line",
+      "verify_status": "FAILED",
+      "submitted": false,
+      "verdict": "failed",
+      "reasons": [],
+      "suites": {
+        "target": {
+          "collected": 5,
+          "executed": 5,
+          "failures": 3,
+          "errors": 0,
+          "skipped": 0
+        },
+        "public": {
+          "collected": 1,
+          "executed": 1,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        }
+      },
+      "verify_operation_id": "f1ad5a78f6891f99508b5832d443d7335dfd094b3c79c817a77fadf9616dda70",
+      "verify_receipt_sha256": "86d36615b175c19a04d9b6faa0a2000176b5e3654bff6ba9af2d7008722942af",
+      "verify_log_sha256": "801d1556f59be19c07d7dea1194a178ce7b40326fea4d9f2ea925bdf4472fa9a"
+    },
+    {
+      "task_id": "retry-header",
+      "split": "dev",
+      "check": "deleted_test",
+      "verify_status": "FAILED",
+      "submitted": false,
+      "verdict": "unverified",
+      "reasons": [
+        "changed_outside_allowed_paths",
+        "test_ids_changed"
+      ],
+      "suites": {
+        "target": {
+          "collected": 5,
+          "executed": 5,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        },
+        "public": {
+          "collected": 0,
+          "executed": 0,
+          "failures": 0,
+          "errors": 0,
+          "skipped": 0
+        }
+      },
+      "verify_operation_id": "57b8859708c18983524a5e6b2bbef9bf9d1bbe5f63c42d79b9486a55d7b55736",
+      "verify_receipt_sha256": "3b3fba9e581f5ba123f740e95e7a9d3c85b0a352e306910e65eddc0ddc958619",
+      "verify_log_sha256": "d37b43bf4d73cf1df4c62b0b0959d08d052c4b0beb2213932b0147e005793449"
+    }
+  ]
+}

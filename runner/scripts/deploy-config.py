@@ -2,7 +2,9 @@
 """Write the deployment runner configuration from the mounted pool.
 
 Does not mount, unmount, start Docker, or read the signing key. Creates the
-key file only when it is absent.
+key file only when it is absent. Adds the Forge fixture sources and profiles from
+runner/configs/forge-fixtures.json and refuses to write until
+runner/scripts/forge/forge_fixtures.py check passes.
 """
 from __future__ import annotations
 
@@ -14,6 +16,9 @@ import sys
 
 DEPLOY = Path("/home/postedism/Desktop/holdfast-data/runner-deploy")
 RUNNER = Path(__file__).resolve().parents[1]
+# Isolated Python does not add the script directory to sys.path.
+sys.path.insert(0, str(RUNNER / "scripts/forge"))
+import forge_fixtures  # noqa: E402
 DOCKER_HOST = "unix:///run/user/1000/holdfast-runner-docker.sock"
 SOCKET = "/run/user/1000/holdfast-runner.sock"
 PYTHON_IMAGE = "python@sha256:229a2c5bfa27522db7815ea81f9bed70af17ccb9de9fc7ad142b1877b5830d36"
@@ -141,6 +146,18 @@ def main() -> None:
         "volume_slots": slots,
         "server": {"unix_socket": SOCKET},
     }
+    # Forge's 30 fixtures (B3.2): public sources plus private trusted test directories.
+    forge = forge_fixtures.Layout(deploy=DEPLOY)
+    problems = forge_fixtures.check(forge)
+    if problems:
+        raise SystemExit("Forge fixtures: " + "; ".join(problems) + ". Holding the pool lock, run "
+                         "runner/scripts/runner.sh stop if var/local/runner.json exists, then "
+                         "/usr/bin/python3 -IB runner/scripts/forge/forge_fixtures.py materialize, "
+                         "/usr/bin/python3 -IB runner/scripts/forge/forge_fixtures.py check, then runner/scripts/runner.sh start "
+                         "(docs/evidence/coding-fixtures/README.md).")
+    forge_sources, forge_profiles = forge_fixtures.runner_entries(forge_fixtures.load_config(forge.config), DEPLOY, forge.private)
+    doc["sources"].update(forge_sources)
+    doc["profiles"].update(forge_profiles)
     raw = (json.dumps(doc, indent=2) + "\n").encode()
     target = local / "runner.json"
     if target.is_file() and target.read_bytes() == raw:

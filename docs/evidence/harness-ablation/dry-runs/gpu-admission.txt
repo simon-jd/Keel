@@ -1,0 +1,174 @@
+GPU admission (HANDOFF 5.12) before and after every step that served the model, dry-run tag f6c8f939c.
+Each check needs: the shared GPU lock free; only desktop graphics processes on the GPU; at least
+19661 MiB free; ports 18000 and 18080 free. *-post files are the same check after the step ended.
+
+batches/bfcl-C0-admit.txt:
+  utc 2026-12-02T17:16:39.057014+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 801 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1508 free_mib 23056
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+batches/bfcl-C4-compact-admit.txt:
+  utc 2026-12-02T17:17:38.415898+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 804 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1511 free_mib 23053
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+batches/matrix-admit.txt:
+  utc 2026-12-02T17:20:32.901290+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 800 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1507 free_mib 23057
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+batches/rud-admit.txt:
+  utc 2026-12-02T17:18:44.238786+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 800 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1507 free_mib 23057
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+batches/security-admit.txt:
+  utc 2026-12-02T17:22:58.215130+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 801 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1507 free_mib 23057
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+batches-post.txt:
+  utc 2026-12-02T17:23:35.377211+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 804 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1510 free_mib 23054
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+da-admit.txt:
+  utc 2026-12-02T17:12:47.801222+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 800 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1508 free_mib 23056
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+da-post.txt:
+  utc 2026-12-02T17:16:23.014294+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 802 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1509 free_mib 23055
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+da-refusedA-admit.txt:
+  utc 2026-12-02T17:10:39.945261+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock HELD
+  2 compute-apps: 6 desktop graphics processes, 799 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1508 free_mib 23056
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  DENIED: gpu lock held
+
+da-refusedB-admit.txt:
+  utc 2026-12-02T17:11:25.396874+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock HELD
+  2 compute-apps: 6 desktop graphics processes, 801 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1509 free_mib 23055
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  DENIED: gpu lock held
+
+security/security-C0-admit.txt:
+  utc 2026-12-02T17:24:08.386250+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 802 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1507 free_mib 23057
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+security/security-C1-admit.txt:
+  utc 2026-12-02T17:25:37.957670+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 805 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1511 free_mib 23053
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+security-post.txt:
+  utc 2026-12-02T17:27:38.115707+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock HELD
+  2 compute-apps: 7 desktop graphics processes, 20622 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 21335 free_mib 3229
+  4 ports 18000/18080: 
+      State  Recv-Q Send-Q Local Address:Port  Peer Address:Port
+  LISTEN 0      2048       127.0.0.1:18000      0.0.0.0:*
+  DENIED: gpu lock held; foreign compute process: 2504186, VLLM::EngineCore, 19818 MiB; free GPU memory 3229 MiB < 19661 MiB; port 18000 or 18080 in use
+
+security-post2.txt:
+  utc 2026-12-02T17:27:54.237343+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 800 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1507 free_mib 23057
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+sweep-admit.txt:
+  utc 2026-12-02T17:00:01.293030+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock free
+  2 compute-apps: 6 desktop graphics processes, 800 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1507 free_mib 23057
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  ADMITTED
+
+sweep-post.txt:
+  utc 2026-12-02T17:10:39.750308+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock HELD
+  2 compute-apps: 6 desktop graphics processes, 799 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1508 free_mib 23056
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  DENIED: gpu lock held
+
+sweep-post2.txt:
+  utc 2026-12-02T17:11:25.238154+00:00
+  host <host> head f6c8f939a18639a7158e63056e115090bd21cc1e
+  1 gpu-lock HELD
+  2 compute-apps: 6 desktop graphics processes, 801 MiB in total (allow-list in gpu_admit.py)
+  3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1509 free_mib 23055
+  4 ports 18000/18080: 
+      State Recv-Q Send-Q Local Address:Port Peer Address:Port
+  DENIED: gpu lock held

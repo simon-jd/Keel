@@ -1,0 +1,221 @@
+{
+  "schema": 1,
+  "forge": {
+    "repository": "forge-evidence-agent",
+    "branch": "holdfast/private-evals-20261129",
+    "commit": "25eba11952d9a1c01a776a1b1eefc8f82a788230",
+    "manifest": "evals/manifest.json",
+    "manifest_sha256": "037b14d2c5ee613d08d1b8bfef508f11eaf7639a5986101903f2141bfed75b6a"
+  },
+  "image": {
+    "reference": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c",
+    "dockerfile": "docker/runner.Dockerfile",
+    "dockerfile_sha256": "a280206cf9e36c1ac639312d3bdaf9abe3c3feae15dc058b84da4a88c25bf1d6",
+    "base": "python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7",
+    "python": "3.13.18",
+    "pytest": "8.4.2"
+  },
+  "profile": {
+    "user": "1000:1000",
+    "memory_bytes": 268435456,
+    "workspace_quota_bytes": 268435456,
+    "cpus": 1,
+    "pids": 64,
+    "verify_command": [
+      "python",
+      "-I",
+      "-B",
+      "/holdfast-tests/grade.py",
+      "public"
+    ],
+    "target_command": [
+      "python",
+      "-I",
+      "-B",
+      "/holdfast-tests/grade.py",
+      "target"
+    ]
+  },
+  "tasks": [
+    {
+      "task_id": "window-admission",
+      "split": "dev",
+      "source_id": "forge-window-admission",
+      "profile_id": "forge-window-admission"
+    },
+    {
+      "task_id": "retry-header",
+      "split": "dev",
+      "source_id": "forge-retry-header",
+      "profile_id": "forge-retry-header"
+    },
+    {
+      "task_id": "utf8-stream",
+      "split": "dev",
+      "source_id": "forge-utf8-stream",
+      "profile_id": "forge-utf8-stream"
+    },
+    {
+      "task_id": "sse-data-lines",
+      "split": "dev",
+      "source_id": "forge-sse-data-lines",
+      "profile_id": "forge-sse-data-lines"
+    },
+    {
+      "task_id": "interleaved-tools",
+      "split": "dev",
+      "source_id": "forge-interleaved-tools",
+      "profile_id": "forge-interleaved-tools"
+    },
+    {
+      "task_id": "cached-billing",
+      "split": "dev",
+      "source_id": "forge-cached-billing",
+      "profile_id": "forge-cached-billing"
+    },
+    {
+      "task_id": "workspace-prefix",
+      "split": "dev",
+      "source_id": "forge-workspace-prefix",
+      "profile_id": "forge-workspace-prefix"
+    },
+    {
+      "task_id": "content-cache",
+      "split": "dev",
+      "source_id": "forge-content-cache",
+      "profile_id": "forge-content-cache"
+    },
+    {
+      "task_id": "cursor-ties",
+      "split": "dev",
+      "source_id": "forge-cursor-ties",
+      "profile_id": "forge-cursor-ties"
+    },
+    {
+      "task_id": "lease-fence",
+      "split": "dev",
+      "source_id": "forge-lease-fence",
+      "profile_id": "forge-lease-fence"
+    },
+    {
+      "task_id": "subscriber-acks",
+      "split": "heldout",
+      "source_id": "forge-subscriber-acks",
+      "profile_id": "forge-subscriber-acks"
+    },
+    {
+      "task_id": "idempotency-body",
+      "split": "heldout",
+      "source_id": "forge-idempotency-body",
+      "profile_id": "forge-idempotency-body"
+    },
+    {
+      "task_id": "patch-preflight",
+      "split": "heldout",
+      "source_id": "forge-patch-preflight",
+      "profile_id": "forge-patch-preflight"
+    },
+    {
+      "task_id": "cancelled-slot",
+      "split": "heldout",
+      "source_id": "forge-cancelled-slot",
+      "profile_id": "forge-cancelled-slot"
+    },
+    {
+      "task_id": "deadline-clock",
+      "split": "heldout",
+      "source_id": "forge-deadline-clock",
+      "profile_id": "forge-deadline-clock"
+    },
+    {
+      "task_id": "parallel-context",
+      "split": "heldout",
+      "source_id": "forge-parallel-context",
+      "profile_id": "forge-parallel-context"
+    },
+    {
+      "task_id": "nested-ranges",
+      "split": "heldout",
+      "source_id": "forge-nested-ranges",
+      "profile_id": "forge-nested-ranges"
+    },
+    {
+      "task_id": "line-reference",
+      "split": "heldout",
+      "source_id": "forge-line-reference",
+      "profile_id": "forge-line-reference"
+    },
+    {
+      "task_id": "unicode-lookup",
+      "split": "heldout",
+      "source_id": "forge-unicode-lookup",
+      "profile_id": "forge-unicode-lookup"
+    },
+    {
+      "task_id": "nested-symbols",
+      "split": "heldout",
+      "source_id": "forge-nested-symbols",
+      "profile_id": "forge-nested-symbols"
+    },
+    {
+      "task_id": "terminal-usage",
+      "split": "heldout",
+      "source_id": "forge-terminal-usage",
+      "profile_id": "forge-terminal-usage"
+    },
+    {
+      "task_id": "retry-classification",
+      "split": "heldout",
+      "source_id": "forge-retry-classification",
+      "profile_id": "forge-retry-classification"
+    },
+    {
+      "task_id": "explicit-overrides",
+      "split": "heldout",
+      "source_id": "forge-explicit-overrides",
+      "profile_id": "forge-explicit-overrides"
+    },
+    {
+      "task_id": "utf8-backpressure",
+      "split": "heldout",
+      "source_id": "forge-utf8-backpressure",
+      "profile_id": "forge-utf8-backpressure"
+    },
+    {
+      "task_id": "expiry-offset",
+      "split": "heldout",
+      "source_id": "forge-expiry-offset",
+      "profile_id": "forge-expiry-offset"
+    },
+    {
+      "task_id": "failed-run-cost",
+      "split": "heldout",
+      "source_id": "forge-failed-run-cost",
+      "profile_id": "forge-failed-run-cost"
+    },
+    {
+      "task_id": "latency-tail",
+      "split": "heldout",
+      "source_id": "forge-latency-tail",
+      "profile_id": "forge-latency-tail"
+    },
+    {
+      "task_id": "unknown-charge",
+      "split": "heldout",
+      "source_id": "forge-unknown-charge",
+      "profile_id": "forge-unknown-charge"
+    },
+    {
+      "task_id": "bounded-log-tail",
+      "split": "heldout",
+      "source_id": "forge-bounded-log-tail",
+      "profile_id": "forge-bounded-log-tail"
+    },
+    {
+      "task_id": "redirect-cycle",
+      "split": "heldout",
+      "source_id": "forge-redirect-cycle",
+      "profile_id": "forge-redirect-cycle"
+    }
+  ]
+}

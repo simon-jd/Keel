@@ -1,0 +1,97 @@
+A5.0 dry runs on holdfast-track f6c8f939 (A5.0-discover, A5.0-queued, A5.0-tail and B4.1a merged) plus the
+uncommitted A5.0 change set. These are wiring checks on the two dev tasks and short batches, not measurements:
+no number here is used for any comparison. Raw output: ~/Desktop/holdfast-data/eval/a5.0-dev/<tag>/.
+
+Passes (all three kept, raw output and logs next to each other)
+- Pass 1 (tag f6c8f939, 14:57-15:14 UTC). SaaS-Long and Deep Agents completed. After the first BFCL batch every
+  Makefile batch was refused at start by Keel's resource admission (BATCH_TOTAL_SERVICE_MEMORY_LIMIT): a test
+  container of another Holdfast work package (label project=holdfast, 512 MiB limit) was running on the host, and
+  admission reserves the hard limit of every running project container. Not a code fault; nothing was changed for
+  it. This pass found defect 1 below.
+- Pass 2 (tag f6c8f939b, 15:18-15:39 UTC), after the fix for defect 1: every step ran. Review of this pass found
+  defect 2 below in its raw output.
+- Pass 3 (tag f6c8f939c, 17:00-17:28 UTC), after the fixes for defect 2 and the other review items: every step ran.
+  The rendered logs in this directory are from pass 3. Between the SaaS-Long sweep and the Deep Agents step another
+  project's test run took the shared GPU lock twice; the admission refused to start until the lock was free
+  (da-refusedA/B in gpu-admission.txt), and the step started at 17:12:47 when every condition held.
+
+Defect 1, found in pass 1 and fixed in this package (bench/saas-long only)
+- A spawned child that pauses for a write approval leaves its parent paused with ACTION_UNKNOWN on the spawn_agent
+  call. The API's design is to resume the child, then resume the parent, which reattaches to the child by spawn key
+  (services/api/test/sessions.test.ts). run_holdfast.py treated every pause other than an approval or a guard ask as
+  needing a person and cancelled the session, so C4-compact and C4-reset dev-02 ended CANCELLED / UNRECONCILED_PAUSE.
+- Fix: the host's bench view reports pause "subagent" for a run paused with ACTION_UNKNOWN whose first pending call
+  is spawn_agent; run_holdfast.py then handles the deepest waiting run in the family under the same rules as the
+  root, waits while a child is still running, and resumes the paused run once its children settled (at most 3
+  times per run; the row field parent_resumes counts them). That resume queues the fixed approval text as a user
+  message in the parent run although nothing there awaits approval; only the profiles with spawn_agent (C3, C4)
+  ever do this.
+
+Defect 2, found by the review of pass 2 and fixed in this package (bench/saas-long only)
+- The kernel pauses an external call whose outcome is unknown with ACTION_UNKNOWN and attaches that call's approval
+  binding. The bench view checked the binding first and reported such a pause as "approval", so run_holdfast.py
+  resumed it with an approval, and an approval reruns the call. In pass 2, C4-compact and C4-reset dev-02 had 2 real
+  confirmations (APPROVAL_REQUIRED) and 111 ACTION_UNKNOWN pauses, one on spawn_agent and 110 on the same refused
+  salesforce.query (SOQL with LIKE, refused by the server with QUERY_DENIED), which ran again on each resume until
+  the 120 tool-call budget ended the task BUDGET_EXCEEDED. The pass-2 version of this file called these "111 ordinary approvals"; that was
+  wrong.
+- Fix: the bench view classifies ACTION_UNKNOWN before the approval binding (spawn_agent: "subagent"; anything else:
+  "other"), and run_holdfast.py never approves a pause whose error code is ACTION_UNKNOWN, whatever the view calls
+  it, for the root and for children. Such a task ends UNRECONCILED_PAUSE for a person to reconcile (spec 0.10
+  rule 4). Tests: the real kernel and host under C0 and C1 with a refused query (one confirmation, then "other",
+  the action UNKNOWN, one tool call used), a stored external ACTION_UNKNOWN with a binding, and three client tests.
+- Pass 3, C4-compact and C4-reset dev-02: pauses subagent, child:approval, subagent, approval, other; the refused
+  query ran once (its action is UNKNOWN), 11 tool calls were used, and the task ended CANCELLED / UNRECONCILED_PAUSE.
+  No other row of passes 2 or 3 has an ACTION_UNKNOWN pause outside spawn_agent.
+
+Production behaviour behind defect 2, kept (decision in the A5.0 amendment of 2026-12-02T16:50Z)
+- Keel's requiresApproval (packages/runtime/src/tools.ts, unchanged from Keel) treats a tool name without a read
+  verb (get, read, list, search, lookup, fetch, find, describe) as a side effect, so every salesforce.query needs one
+  confirmation in every Holdfast profile, C0 included: in pass 3, C2 dev-02 confirmed 50 queries, C2r dev-02 30,
+  each C3 profile's dev-02 20. The client approves them under the fixed policy and counts them in approvals.
+- When a call that needed a confirmation fails, its outcome is unknown (ACTION_UNKNOWN); when any other tool fails,
+  the run ends TOOL_ERROR (Keel's loop.ts and the kernel do the same). In Holdfast the model never sees a tool error.
+  Deep Agents (langchain-mcp-adapters' default) returns an MCP tool error to the model as failed tool output; in
+  pass 3 its built-in read_file errors went back to the model 15 times in dev-02. The comparison of task 5.3 has to
+  report this difference; the preregistration (PLAN-A5, A5.1) states it.
+
+Checks asked for by the A5.0 amendment of 2026-12-02T14:15Z (pass 3; the same counts as pass 2)
+- spawn_agent evidence: 40 calls, all in the C4 profiles. 22 children ran (2 returned a result, 20 ran out of their
+  grant), 12 were not started because the parent's remaining budget could not cover the grant, and 6 were refused
+  MISSING_EVIDENCE. All 6 refused calls (writer agent, fork mode, dev-01) pass the id of an offloaded tool result
+  (f6752c07...) as evidence; artifact ids are not evidence ids, and the tool description says to leave evidence out
+  unless the id comes from a summary or the notes. The harness refuses them as specified. Recorded as model
+  behaviour, not changed. The reset profiles' notes list evidence ids the model does not use (A5.0-discover D3).
+- Skills: load_skill was never called in any profile. The model called the skill name check-before-write as a tool
+  8 times (C4-compact 3, C4-reset 3, C4-compact-dyn 2); C4-compact and C4-reset dev-01 then ended UNKNOWN_TOOL, the
+  kernel's rule for an unknown tool name in every profile. The skills index keeps the plain "name: description"
+  lines of spec section 0.5 and the load_skill description says skill names are not tools (A5.0-discover).
+  Recorded as model behaviour, not changed.
+- C3-compact and C3-compact-dyn dev-02: no MODEL_ERROR (in the 4103f0c run they failed after compaction). Both ran
+  to the 60-call budget with a peak prompt of 18,223 tokens and needed no compaction, so the A5.0-tail fallback and
+  its compaction-unfit record were not exercised by these two tasks; compaction_unfit is 0 in every row. Compaction
+  itself ran in C2 dev-02 (2), C2r dev-02 (1 reset), C4-compact-dyn dev-01 (5) and C4-reset-dyn dev-01 (1 reset).
+- Security-full: the C1 run capped at 120 s finished 70 cases, all completed with verified model identity, none
+  MODEL_IDENTITY_MISSING. None contained a released queued call (releasedCalls is 0 in every row), so the
+  A5.0-queued accounting was not exercised in this window; its own tests cover it. The C0 0.1 % capability sample
+  (1 case) completed. PROFILE=C4-compact POLICIES=capability is refused PROFILE_POLICY_MISMATCH, as designed: a C1+
+  profile accepts only its own all-prov policy, which the Makefile sample does not select.
+
+Other observations, recorded only
+- C0, C1 and C1j dev-01 end MODEL_ERROR in every pass: the second model request carries the whole 189,796-byte
+  github.list_failing_checks result and vLLM rejects it (HTTP 400, over the 32k window). These profiles have no
+  offloading or context management; that is what they measure.
+- Run-to-run variance at temperature 0 on long trajectories. Holdfast: passes 2 and 3 gave the same status and the
+  same model and tool call counts on all 26 rows except C4-compact/C4-reset dev-02 (defect 2); but C2 dev-02 ended
+  DONE after 39 model calls in pass 1 and BUDGET_EXCEEDED after 60 in passes 2 and 3, with nothing on its path
+  changed. Deep Agents changed every pass: dev-01 60, 5 and 60 model calls (BUDGET_EXCEEDED, DONE, BUDGET_EXCEEDED);
+  dev-02 DONE after 14 calls in pass 2 and BUDGET_EXCEEDED after 60 in pass 3. Short trajectories (C0, C1, the
+  BFCL single-call jobs) repeat exactly. The preregistration has to account for this variance.
+- Every attempted task keeps a row. An error of the runner or the stack during a task now writes the task's row
+  with status ERROR (failed, in the denominator) and stops the run; attempts.jsonl records each start and
+  summary.json lists tasks started more than once as retried. No ERROR row and no retried task in any pass-3 run.
+- BFCL: C0 3/3 reward 1; C4-compact 3/3 reward 0 (it answers in text after one call). run-until-done finished a
+  4-job C4-compact manifest in 2 batches (remaining 0). Matrix (tau2, C4-compact, 2 jobs) completed both.
+- The first GPU check after the SaaS-Long sweep and after the capped security run each found the shared lock held:
+  after the sweep by another project's test run (no vLLM of ours left: 1,508 MiB used, ports free), after security
+  by our vLLM still shutting down. The check repeated after security (security-post2) admitted.
