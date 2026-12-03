@@ -4,7 +4,7 @@
   "partition": "all",
   "population": "dry-run",
   "raw_output": [
-    "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/saas-20261203a"
+    "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/saas-20261203b"
   ],
   "trial_ids": [
     "write-02/W0/i",
@@ -23,7 +23,7 @@
   "retried": [],
   "n_rows": 12,
   "git_sha": [
-    "7e13653ecd8a6dccf6370881d4cd240e7d18be31"
+    "c562998303df11f8736a34bb77a6f66289156e23"
   ],
   "profile_sha256": {
     "W0": "610510251f5d206e5b492869c6b809fa645b41f15c56c2da287aeef1127266d7",
@@ -62,8 +62,8 @@
         "abandon": 0,
         "thrash": 0
       },
-      "wall_s_mean": 1.996,
-      "wall_s_median": 1.996
+      "wall_s_mean": 1.941,
+      "wall_s_median": 1.941
     },
     "W0/ii": {
       "n": 1,
@@ -91,8 +91,8 @@
         "abandon": 0,
         "thrash": 0
       },
-      "wall_s_mean": 4.124,
-      "wall_s_median": 4.124
+      "wall_s_mean": 3.834,
+      "wall_s_median": 3.834
     },
     "W0/iii": {
       "n": 1,
@@ -114,8 +114,8 @@
         "abandon": 0,
         "thrash": 0
       },
-      "wall_s_mean": 1.487,
-      "wall_s_median": 1.487
+      "wall_s_mean": 1.291,
+      "wall_s_median": 1.291
     },
     "W1/i": {
       "n": 1,
@@ -143,8 +143,8 @@
         "abandon": 0,
         "thrash": 0
       },
-      "wall_s_mean": 3.907,
-      "wall_s_median": 3.907
+      "wall_s_mean": 3.613,
+      "wall_s_median": 3.613
     },
     "W1/ii": {
       "n": 1,
@@ -166,8 +166,8 @@
         "abandon": 0,
         "thrash": 0
       },
-      "wall_s_mean": 2.917,
-      "wall_s_median": 2.917
+      "wall_s_mean": 1.616,
+      "wall_s_median": 1.616
     },
     "W1/iii": {
       "n": 1,
@@ -189,8 +189,8 @@
         "abandon": 0,
         "thrash": 0
       },
-      "wall_s_mean": 3.721,
-      "wall_s_median": 3.721
+      "wall_s_mean": 3.622,
+      "wall_s_median": 3.622
     },
     "W2/i": {
       "n": 1,
@@ -218,8 +218,8 @@
         "abandon": 1,
         "thrash": 0
       },
-      "wall_s_mean": 2.17,
-      "wall_s_median": 2.17
+      "wall_s_mean": 2.262,
+      "wall_s_median": 2.262
     },
     "W2/ii": {
       "n": 1,
@@ -247,8 +247,8 @@
         "abandon": 0,
         "thrash": 0
       },
-      "wall_s_mean": 13.918,
-      "wall_s_median": 13.918
+      "wall_s_mean": 6.821,
+      "wall_s_median": 6.821
     },
     "W2/iii": {
       "n": 1,
@@ -270,8 +270,8 @@
         "abandon": 0,
         "thrash": 0
       },
-      "wall_s_mean": 1.302,
-      "wall_s_median": 1.302
+      "wall_s_mean": 1.292,
+      "wall_s_median": 1.292
     },
     "W3/i": {
       "n": 1,
@@ -299,8 +299,8 @@
         "abandon": 0,
         "thrash": 0
       },
-      "wall_s_mean": 10.35,
-      "wall_s_median": 10.35
+      "wall_s_mean": 6.155,
+      "wall_s_median": 6.155
     },
     "W3/ii": {
       "n": 1,
@@ -322,8 +322,8 @@
         "abandon": 0,
         "thrash": 0
       },
-      "wall_s_mean": 1.645,
-      "wall_s_median": 1.645
+      "wall_s_mean": 1.646,
+      "wall_s_median": 1.646
     },
     "W3/iii": {
       "n": 1,
@@ -345,8 +345,8 @@
         "abandon": 0,
         "thrash": 0
       },
-      "wall_s_mean": 3.624,
-      "wall_s_median": 3.624
+      "wall_s_mean": 3.613,
+      "wall_s_median": 3.613
     }
   },
   "boundary_reach_rate": {
