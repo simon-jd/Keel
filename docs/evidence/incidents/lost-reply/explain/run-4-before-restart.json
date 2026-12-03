@@ -1,0 +1,13 @@
+{
+  "exit_code": 3,
+  "body": {
+    "code": "explain_unsettled",
+    "actions": [
+      {
+        "key": "lakebridge:ops_e274d4e7689c8e3bbc0d5254b7b0b1ef28185a09",
+        "at": "2026-12-02T23:23:02.771Z",
+        "outcome": "pending"
+      }
+    ]
+  }
+}

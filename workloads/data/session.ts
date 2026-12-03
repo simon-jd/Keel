@@ -11,7 +11,7 @@ import { readRunView, type EventInput, type PostgresStore, type RunSession, type
 import type { Budget, ErrorCode, RunResult, Task } from 'runtime/types';
 import { recoverWaitingEvent, sessionEventStore } from '../common/session.js';
 import { dataGate, lakebridgeHook, rederive, HOOK_NAME, type DataGate } from './approval.js';
-import { EVENT, foldIntents, loadIntents, openIntent, parseApprovalInput } from './idempotency.js';
+import { EVENT, RECOVER_EVENT, foldIntents, loadIntents, openIntent, parseApprovalInput, type RecoverRecord } from './idempotency.js';
 import { LB, envelope, jobSchema, presentLakebridgeTools, redactJob } from './tools.js';
 
 export const DATA_PROFILE: Profile = Object.freeze({
@@ -93,6 +93,23 @@ export async function startDataSession(o: { store: PostgresStore; model: ModelCl
     return undefined;
   }
 
+  /** B4.1b: a durable restart record for explain. Taking the run lock proves no live process holds the run, so a run still
+   * stored RUNNING was left by a control process that stopped mid-run. Busy lock or any other status: nothing is written.
+   * One record per stop: when the run's newest event already is a restart record, nothing durable happened since (for
+   * example two recovers raced and this one may still lose the kernel entry), so that record already says it all. */
+  async function noteRestart(runId: string): Promise<void> {
+    try {
+      await o.store.withRun(runId, async session => {
+        if ((await session.load())?.status !== 'RUNNING') return;
+        const listed = await session.listEvents();
+        if (listed.at(-1)?.type === RECOVER_EVENT) return;
+        const unanswered = foldIntents(listed).filter(view => !view.terminal && !view.job && view.submits > 0).map(view => ({ intentId: view.intentId, attempt: view.submits }));
+        const record: RecoverRecord = { runStatus: 'RUNNING', unanswered };
+        await session.appendEvent(RECOVER_EVENT, record);
+      });
+    } catch { /* the kernel entry that follows reports store failures */ }
+  }
+
   /** §7.4: settle an approved intent of a run whose stored result is final. No resubmit outside a kernel reservation. */
   async function finale(runId: string, result: RunResult): Promise<DataOutcome> {
     if (result.errorCode && NO_FINALE.includes(result.errorCode)) return result;
@@ -144,6 +161,8 @@ export async function startDataSession(o: { store: PostgresStore; model: ModelCl
     async recover(rawRunId, signal) {
       const runId = rawRunId.toLowerCase();
       if (!RUN_ID.safeParse(runId).success) return { status: 'FAILED', errorCode: 'RUN_INPUT_MISMATCH', budget: zero() };
+      await noteRestart(runId);
+      failpoint('lb_after_restart_note');
       return finale(runId, await enter(runId, signal));
     },
 

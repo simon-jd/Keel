@@ -1,0 +1,32 @@
+{
+  "name": "saas-long-host",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/host.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "api": "workspace:*",
+    "context": "workspace:*",
+    "fixtures": "workspace:*",
+    "mcp-common": "workspace:*",
+    "mcp-github": "workspace:*",
+    "mcp-google": "workspace:*",
+    "mcp-salesforce": "workspace:*",
+    "mcp-slack": "workspace:*",
+    "models": "workspace:*",
+    "oauth": "workspace:*",
+    "pg": "8.23.1",
+    "runtime": "workspace:*",
+    "tracing": "workspace:*",
+    "tsx": "4.21.0"
+  },
+  "devDependencies": {
+    "@testcontainers/postgresql": "10.28.0",
+    "@types/pg": "8.23.1"
+  }
+}

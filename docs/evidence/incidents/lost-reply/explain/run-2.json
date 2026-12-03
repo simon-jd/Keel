@@ -1,0 +1,175 @@
+{
+  "timeline": [
+    {
+      "at": "2026-12-02T23:22:30.103Z",
+      "plane": "mcp",
+      "event": "tool_call",
+      "detail": {
+        "step": 1,
+        "tool": "lakebridge.compare_releases",
+        "status": "SUCCEEDED",
+        "result": "ok"
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:30.664Z",
+      "plane": "mcp",
+      "event": "tool_call",
+      "detail": {
+        "step": 3,
+        "tool": "lakebridge.compare_releases",
+        "status": "SUCCEEDED",
+        "result": "ok"
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:30.745Z",
+      "plane": "harness",
+      "event": "intent_generated",
+      "detail": {
+        "intentId": "ops_4aa88e1e201e6aff2543f7c482148fc1abc98ccc",
+        "planId": "plan_fea30485ceec43dfa3290151a4c4d7cd",
+        "planHash": "6bfb16b519bbb831e94f3cecd29767d356f5aac2c0aa8116384715c68f1121da",
+        "expiresAt": "2026-12-03T00:22:30.694581Z",
+        "seq": 7
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:30.750Z",
+      "plane": "mcp",
+      "event": "tool_call",
+      "detail": {
+        "step": 5,
+        "tool": "lakebridge.create_refresh_plan",
+        "status": "SUCCEEDED",
+        "result": "ok",
+        "planId": "plan_fea30485ceec43dfa3290151a4c4d7cd"
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:30.753Z",
+      "plane": "harness",
+      "event": "approval_requested",
+      "detail": {
+        "planId": "plan_fea30485ceec43dfa3290151a4c4d7cd",
+        "planHash": "6bfb16b519bbb831e94f3cecd29767d356f5aac2c0aa8116384715c68f1121da",
+        "expiresAt": "2026-12-03T00:22:30.694581Z",
+        "seq": 8
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:30.755Z",
+      "plane": "harness",
+      "event": "waiting_approval",
+      "detail": {
+        "errorCode": "APPROVAL_REQUIRED",
+        "seq": 9
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:34.000Z",
+      "plane": "harness",
+      "event": "approval_recorded",
+      "detail": {
+        "intentId": "ops_4aa88e1e201e6aff2543f7c482148fc1abc98ccc",
+        "approvalId": "approval_eb7e9cb5358b47989d64ca26d397616e",
+        "planHash": "6bfb16b519bbb831e94f3cecd29767d356f5aac2c0aa8116384715c68f1121da",
+        "seq": 10
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:34.159Z",
+      "plane": "harness",
+      "event": "submit_sent",
+      "detail": {
+        "intentId": "ops_4aa88e1e201e6aff2543f7c482148fc1abc98ccc",
+        "attempt": 1,
+        "seq": 12
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:34.352Z",
+      "plane": "harness",
+      "event": "reply_lost",
+      "detail": {
+        "intentId": "ops_4aa88e1e201e6aff2543f7c482148fc1abc98ccc",
+        "attempt": 1,
+        "jobId": "job_a1fb82116a25b0d20635d9dfc45abedcc76762ad",
+        "confirmedBy": "proxy_discard",
+        "seq": 13
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:39.702Z",
+      "plane": "harness",
+      "event": "control_restarted",
+      "detail": {
+        "runStatus": "RUNNING",
+        "seq": 14
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:39.843Z",
+      "plane": "harness",
+      "event": "job_found_by_key",
+      "detail": {
+        "intentId": "ops_4aa88e1e201e6aff2543f7c482148fc1abc98ccc",
+        "jobId": "job_a1fb82116a25b0d20635d9dfc45abedcc76762ad",
+        "state": "SUCCEEDED",
+        "via": "lookup",
+        "seq": 15
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:39.851Z",
+      "plane": "mcp",
+      "event": "tool_call",
+      "detail": {
+        "step": 7,
+        "tool": "lakebridge.execute_refresh",
+        "status": "SUCCEEDED",
+        "result": "ok",
+        "jobId": "job_a1fb82116a25b0d20635d9dfc45abedcc76762ad",
+        "state": "SUCCEEDED"
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:39.937Z",
+      "plane": "mcp",
+      "event": "tool_call",
+      "detail": {
+        "step": 9,
+        "tool": "lakebridge.get_refresh_job",
+        "status": "SUCCEEDED",
+        "result": "ok",
+        "jobId": "job_a1fb82116a25b0d20635d9dfc45abedcc76762ad",
+        "state": "SUCCEEDED"
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:39.953Z",
+      "plane": "harness",
+      "event": "run_finished",
+      "detail": {
+        "status": "DONE",
+        "seq": 19
+      }
+    },
+    {
+      "at": "2026-12-02T23:22:41.428Z",
+      "plane": "bridge",
+      "event": "job_by_key",
+      "detail": {
+        "intentId": "ops_4aa88e1e201e6aff2543f7c482148fc1abc98ccc",
+        "found": true,
+        "jobId": "job_a1fb82116a25b0d20635d9dfc45abedcc76762ad",
+        "planId": "plan_fea30485ceec43dfa3290151a4c4d7cd",
+        "approvalId": "approval_eb7e9cb5358b47989d64ca26d397616e",
+        "state": "SUCCEEDED",
+        "consumerRelease": "cr_a1fb82116a25b0d20635d9dfc45abedcc76762ad",
+        "agrees": true
+      }
+    }
+  ],
+  "outcome": "receipt"
+}

@@ -6,6 +6,70 @@ settings:
 
 importers:
 
+  .:
+    devDependencies:
+      '@types/node':
+        specifier: 20.19.43
+        version: 20.19.43
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 3.2.6
+        version: 3.2.6(@types/node@20.19.43)(msw@2.14.6(@types/node@20.19.43)(typescript@5.9.3))(tsx@4.21.0)(yaml@2.9.1)
+
+  bench/saas-long/host:
+    dependencies:
+      api:
+        specifier: workspace:*
+        version: link:../../../services/api
+      context:
+        specifier: workspace:*
+        version: link:../../../packages/context
+      fixtures:
+        specifier: workspace:*
+        version: link:../../../services/fixtures
+      mcp-common:
+        specifier: workspace:*
+        version: link:../../../packages/mcp-servers/common
+      mcp-github:
+        specifier: workspace:*
+        version: link:../../../packages/mcp-servers/github
+      mcp-google:
+        specifier: workspace:*
+        version: link:../../../packages/mcp-servers/google
+      mcp-salesforce:
+        specifier: workspace:*
+        version: link:../../../packages/mcp-servers/salesforce
+      mcp-slack:
+        specifier: workspace:*
+        version: link:../../../packages/mcp-servers/slack
+      models:
+        specifier: workspace:*
+        version: link:../../../packages/models
+      oauth:
+        specifier: workspace:*
+        version: link:../../../packages/oauth
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      runtime:
+        specifier: workspace:*
+        version: link:../../../packages/runtime
+      tracing:
+        specifier: workspace:*
+        version: link:../../../packages/tracing
+      tsx:
+        specifier: 4.21.0
+        version: 4.21.0
+    devDependencies:
+      '@testcontainers/postgresql':
+        specifier: 10.28.0
+        version: 10.28.0
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+
   packages/agents:
     dependencies:
       context:
@@ -39,18 +103,6 @@ importers:
       hooks:
         specifier: workspace:*
         version: link:../hooks
-
-  .:
-    devDependencies:
-      '@types/node':
-        specifier: 20.19.43
-        version: 20.19.43
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
-      vitest:
-        specifier: 3.2.6
-        version: 3.2.6(@types/node@20.19.43)(msw@2.14.6(@types/node@20.19.43)(typescript@5.9.3))(tsx@4.21.0)(yaml@2.9.1)
 
   packages/context:
     dependencies:
@@ -501,6 +553,9 @@ importers:
       '@modelcontextprotocol/client':
         specifier: 2.4.0
         version: 2.4.0
+      executor:
+        specifier: workspace:*
+        version: link:../../packages/executor
       mcp-common:
         specifier: workspace:*
         version: link:../../packages/mcp-servers/common

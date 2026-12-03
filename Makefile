@@ -54,9 +54,11 @@ test-resources:
 
 test-bench:
 	cd $(ROOT)/services/bench-adapters && PYTHONPATH=$(BFCL_ROOT) $(BENCH_PY) -m unittest discover -s tests
+	cd $(ROOT)/bench && $(BENCH_PY) -m unittest discover -s tests
 	cd $(ROOT)/bench/saas-long && $(BENCH_PY) -m unittest discover -s tests
 	cd $(ROOT)/bench/write-staleness && $(BENCH_PY) -m unittest discover -s tests
 	cd $(ROOT)/bench/cross-plane-faults && $(BENCH_PY) -m unittest discover -s tests
+	cd $(ROOT)/bench/incidents/lost-reply && $(BENCH_PY) -m unittest discover -s tests
 
 test-pii:
 	cd $(ROOT) && $(WITH_PII) $(BENCH_PY) -m unittest services.pii.tests.test_app
@@ -85,7 +87,7 @@ test-real: tools-check
 # B4.1a: the spec's eight tests, T-DIFF and the 12+2 scenarios against the real light stack (Holdfast-owned
 # PostgreSQL, LakeBridge's Bridge API, worker and dbt venv; LakeBridge read-only). Not part of `make test`.
 test-real-lakebridge: tools-check
-	mkdir -p $(LAKEBRIDGE_DATA) && cd $(ROOT) && $(LAKEBRIDGE_LOCK) env LAKEBRIDGE_STACK_LOCKED=1 HOLDFAST_REAL_LAKEBRIDGE=1 $(LAKEBRIDGE_ENV) $(PNPM) --filter data exec vitest run --no-file-parallelism --reporter=verbose test/fidelity.real.test.ts test/lakebridge.real.test.ts test/scenarios.real.test.ts
+	mkdir -p $(LAKEBRIDGE_DATA) && cd $(ROOT) && $(LAKEBRIDGE_LOCK) env LAKEBRIDGE_STACK_LOCKED=1 HOLDFAST_REAL_LAKEBRIDGE=1 $(LAKEBRIDGE_ENV) $(PNPM) --filter data exec vitest run --no-file-parallelism --reporter=verbose test/fidelity.real.test.ts test/lakebridge.real.test.ts test/scenarios.real.test.ts test/incident.real.test.ts
 
 # Rewrites docs/evidence/data-agent/ from the real scenarios, T-DIFF and the scripted crash matrix.
 data-agent-evidence: tools-check
@@ -113,6 +115,7 @@ azure-down:
 VARIANT ?= original
 BFCL_CATEGORIES ?= simple_python
 MAX_JOBS ?= 400
+MATRIX_MAX_JOBS ?= 1000
 # Empty unless the caller sets PROFILE (C0, C1, C1j). Historical command lines stay unchanged.
 PROFILE_FLAG = $(if $(PROFILE),--profile $(PROFILE),)
 bfcl-prepare:
@@ -121,7 +124,7 @@ bfcl-prepare:
 
 bfcl-run:
 	cd $(ROOT) && python3 scripts/gpu_run.py --local-only --timeout-seconds 3600 -- \
-	  $(BENCH_PY) services/bench-adapters/local_batch.py $(MANIFEST) $(RESULTS) --max-jobs $(MAX_JOBS) --seconds 3500 $(PROFILE_FLAG)
+	  $(BENCH_PY) services/bench-adapters/local_batch.py $(MANIFEST) $(RESULTS) --max-jobs $(MAX_JOBS) --seconds 3500 $(if $(ARTIFACTS),--artifacts $(ARTIFACTS),) $(PROFILE_FLAG)
 
 # Task 8 matrix for one local model: tau2 3 domains x 3 seeds, plus BFCL unless BFCL_COUNT=0.
 #   make matrix-prepare MANIFEST=.tools/t8-x/m.json ROUTE_MODEL=qwen2.5-0.5b-instruct BFCL_COUNT=0
@@ -135,7 +138,7 @@ matrix-prepare:
 
 matrix-run:
 	cd $(ROOT) && python3 scripts/gpu_run.py --local-only --timeout-seconds 3600 -- \
-	  $(BENCH_PY) services/bench-adapters/local_batch.py $(MANIFEST) $(RESULTS) --max-jobs 1000 --seconds 3500 \
+	  $(BENCH_PY) services/bench-adapters/local_batch.py $(MANIFEST) $(RESULTS) --max-jobs $(MATRIX_MAX_JOBS) --seconds 3500 \
 	  --artifacts $(if $(ARTIFACTS),$(ARTIFACTS),$(dir $(RESULTS))artifacts) $(PROFILE_FLAG)
 
 # Task 11/13 defense matrix (5 policies) on one local model per GPU run.

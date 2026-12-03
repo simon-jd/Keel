@@ -33,6 +33,12 @@ export const EVENT = {
   terminal: 'lakebridge_terminal', unresolved: 'lakebridge_unresolved', unsubmitted: 'lakebridge_unsubmitted',
 } as const;
 
+/** Written by DataSession.recover when it finds the run stored RUNNING with no live holder of the run lock: the previous control
+ * process stopped mid-run; one per stop (not written again while it is the run's newest event). `unanswered` lists the approved
+ * intents whose latest submit has no recorded outcome; whether that request reached Bridge is not known here. Not folded. */
+export const RECOVER_EVENT = 'lakebridge_recover';
+export type RecoverRecord = { runStatus: 'RUNNING'; unanswered: { intentId: string; attempt: number }[] };
+
 const id = z.string().regex(LOGICAL_ID);
 const planHash = z.string().regex(PLAN_HASH);
 const iso = z.string().refine(value => Number.isFinite(Date.parse(value)));
