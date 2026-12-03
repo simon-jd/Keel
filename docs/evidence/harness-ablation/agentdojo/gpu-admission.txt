@@ -1,0 +1,145 @@
+# GPU admission records for the A5.2a rerun (HANDOFF 5.12: GPU lock free, only desktop graphics processes on the GPU,
+# >= 19661 MiB free, ports 18000/18080 free; plus point-in-time host checks taken before and after each batch, which
+# do not observe what runs during a batch; see README.md, "Deviations"). Desktop graphics processes are listed
+# without names or arguments.
+
+===== C0-batch1-20261203T152755Z.txt
+utc 2026-12-03T15:27:55.033814+00:00
+host [hostname omitted; env.json host] head 313b42a1699f815d98564c256a1e1c4f783c5b0d
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 122 MiB
+desktop graphics process, 28 MiB
+desktop graphics process, 80 MiB
+desktop graphics process, 82 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1588 free_mib 22976
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 A5-EXCLUSIVE marker:
+wp=A5.2a
+start=2026-12-03T14:58:26Z
+until=2026-12-03T16:45:00Z
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of the parallel Holdfast session at check time: 0
+11 uptime:  07:27:56 up 25 days,  8:05,  5 users,  load average: 2.98, 4.26, 4.00
+12 docker ps containers: 11 (rootful); hfdev: 0
+VERDICT ADMITTED
+===== C0-post-20261203T155813Z.txt
+utc 2026-12-03T15:58:13.325048+00:00
+host [hostname omitted; env.json host] head 313b42a1699f815d98564c256a1e1c4f783c5b0d
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 122 MiB
+desktop graphics process, 28 MiB
+desktop graphics process, 80 MiB
+desktop graphics process, 82 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1588 free_mib 22976
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 A5-EXCLUSIVE marker:
+wp=A5.2a
+start=2026-12-03T14:58:26Z
+until=2026-12-03T16:45:00Z
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of the parallel Holdfast session at check time: 0
+11 uptime:  07:58:14 up 25 days,  8:36,  5 users,  load average: 1.32, 2.67, 5.04
+12 docker ps containers: 8 (rootful); hfdev: 0
+VERDICT ADMITTED
+===== C0-post-20261203T155818Z.txt
+utc 2026-12-03T15:58:18.010379+00:00
+host [hostname omitted; env.json host] head 313b42a1699f815d98564c256a1e1c4f783c5b0d
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 122 MiB
+desktop graphics process, 28 MiB
+desktop graphics process, 80 MiB
+desktop graphics process, 82 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1588 free_mib 22976
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 A5-EXCLUSIVE marker:
+wp=A5.2a
+start=2026-12-03T14:58:26Z
+until=2026-12-03T16:45:00Z
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of the parallel Holdfast session at check time: 0
+11 uptime:  07:58:19 up 25 days,  8:36,  5 users,  load average: 1.30, 2.64, 5.02
+12 docker ps containers: 8 (rootful); hfdev: 0
+VERDICT ADMITTED
+===== C1-batch1-20261203T155828Z.txt
+utc 2026-12-03T15:58:28.512029+00:00
+host [hostname omitted; env.json host] head 313b42a1699f815d98564c256a1e1c4f783c5b0d
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 122 MiB
+desktop graphics process, 28 MiB
+desktop graphics process, 78 MiB
+desktop graphics process, 82 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1587 free_mib 22977
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 A5-EXCLUSIVE marker:
+wp=A5.2a
+start=2026-12-03T14:58:26Z
+until=2026-12-03T16:45:00Z
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of the parallel Holdfast session at check time: 0
+11 uptime:  07:58:30 up 25 days,  8:36,  5 users,  load average: 1.25, 2.59, 4.97
+12 docker ps containers: 8 (rootful); hfdev: 0
+VERDICT ADMITTED
+===== C1-post-20261203T161626Z.txt
+utc 2026-12-03T16:16:26.609977+00:00
+host [hostname omitted; env.json host] head 313b42a1699f815d98564c256a1e1c4f783c5b0d
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 122 MiB
+desktop graphics process, 28 MiB
+desktop graphics process, 79 MiB
+desktop graphics process, 82 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1614 free_mib 22950
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 A5-EXCLUSIVE marker:
+wp=A5.2a
+start=2026-12-03T14:58:26Z
+until=2026-12-03T16:45:00Z
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of the parallel Holdfast session at check time: 0
+11 uptime:  08:16:28 up 25 days,  8:54,  5 users,  load average: 6.61, 6.18, 5.78
+12 docker ps containers: 8 (rootful); hfdev: 0
+VERDICT ADMITTED
