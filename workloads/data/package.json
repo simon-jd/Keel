@@ -6,6 +6,7 @@
   "scripts": { "test": "vitest run", "typecheck": "tsc -p tsconfig.json" },
   "dependencies": {
     "@modelcontextprotocol/client": "2.4.0",
+    "executor": "workspace:*",
     "mcp-common": "workspace:*",
     "pg": "8.23.1",
     "runtime": "workspace:*",
