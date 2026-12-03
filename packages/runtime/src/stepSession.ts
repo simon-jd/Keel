@@ -111,6 +111,31 @@ function assertHostPolicy(hooks: readonly string[], host: StepHost | undefined):
   if (requested !== (named ?? 'none')) fail('INVALID_INPUT');
 }
 
+/** Observations are a benchmark-host report. Absent means today's text fold; present is checked before any write. */
+export function validateHostObservations(req: StepRequest, hooks: readonly string[]): void {
+  const obs = req.hostObservations;
+  if (obs === undefined) return;
+  if (!obs || typeof obs !== 'object' || Array.isArray(obs)) fail('INVALID_INPUT');
+  if (!req.host?.benchmark || !hooks.some(isGuardMode)) fail('INVALID_INPUT');
+  const keys = Object.keys(obs);
+  if (keys.length > 512 || Buffer.byteLength(JSON.stringify(obs)) > 512_000) fail('INVALID_INPUT');
+  const toolNames = new Set((req.tools ?? []).map(tool => tool.name));
+  const toolMessageIds = new Set<string>();
+  const callNames = new Map<string, string>();
+  for (const message of req.messages) {
+    if (message.role === 'tool' && message.toolCallId) toolMessageIds.add(message.toolCallId);
+    if (message.role === 'assistant') for (const call of message.toolCalls ?? []) callNames.set(call.id, call.name);
+  }
+  for (const key of keys) {
+    const list = obs[key];
+    if (!toolMessageIds.has(key) || !callNames.has(key) || !Array.isArray(list) || list.length > 1) fail('INVALID_INPUT');
+    if (list.length === 0) continue;
+    const entry = list[0];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) || Object.keys(entry).some(name => name !== 'result')) fail('INVALID_INPUT');
+    if (!toolNames.has(callNames.get(key)!)) fail('INVALID_INPUT');
+  }
+}
+
 function toolIds(messages: readonly Message[]): Set<string> {
   return new Set(messages.filter(message => message.role === 'tool' && message.toolCallId).map(message => message.toolCallId!));
 }
@@ -174,6 +199,7 @@ function parsedResult(content: string): unknown {
 export async function runStep(cfg: HarnessConfig, sessionId: string, req: StepRequest): Promise<StepResponse> {
   if (!req.messages?.length) fail('INVALID_INPUT');
   assertHostPolicy(cfg.profile.hooks, req.host);
+  validateHostObservations(req, cfg.profile.hooks);
   const storageId = sessionRunId(sessionId);
   const started = performance.now();
   const controller = new AbortController();
@@ -298,19 +324,28 @@ async function stepLoop(cfg: HarnessConfig, session: RunSession, sessionId: stri
   }
   function foldUpstream(): void {
     if (!engine) return;
+    const observations = req.hostObservations ?? {};
     const calls = new Map<string, ToolCall>();
     for (const message of checkpoint.messages) for (const call of message.toolCalls ?? []) calls.set(call.id, call);
     for (const message of checkpoint.messages) {
       if (message.role !== 'tool' || !message.toolCallId || previousToolIds.has(message.toolCallId)) continue;
       const call = calls.get(message.toolCallId);
       if (!call) continue;
-      const result = parsedResult(message.content);
-      if (isInternal(call.name)) engine.absorbFreeText(result);
-      else {
+      const id = message.toolCallId;
+      if (isInternal(call.name)) {
+        engine.absorbFreeText(parsedResult(message.content));
+      } else if (Object.hasOwn(observations, id) && observations[id]!.length === 0) {
+        engine.release(call.name, call.args);
+      } else if (Object.hasOwn(observations, id)) {
+        const event = observations[id]![0]!;
+        try { engine.observe(call.name, call.args, event.result); }
+        catch { engine.absorb(event.result); }
+      } else {
+        const result = parsedResult(message.content);
         try { engine.observe(call.name, call.args, result); }
         catch { engine.absorb(result); }
       }
-      previousToolIds.add(message.toolCallId);
+      previousToolIds.add(id);
     }
     rememberGuard();
   }

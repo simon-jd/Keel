@@ -862,3 +862,78 @@ test('C4 activation survives a compaction or reset that drops the search exchang
     expect(third.every(item => (item.req.tools ?? []).some(tool => tool.name === 'alpha-1')), profileName).toBe(true);
   }
 }, 120_000);
+
+const provfoldProfile = {
+  name: 'C1', hooks: ['all-prov'], context: 'none' as const, offload: false, subagents: false, skills: false,
+  toolLoading: 'eager' as const, systemPrompt: false, promptLayout: 'stable_prefix' as const,
+  budget: { modelCalls: 8, toolCalls: 16 },
+};
+const provfoldHost = {
+  tenantId: 'virtual-matrix', runId: '10000000-0000-4000-8000-0000000000d1',
+  capabilities: ['list_files'], tools: { list_files: { sideEffect: false } },
+  options: { plan: ['list_files'] },
+  benchmark: { policy: 'all-prov' as const, taskHash: 'provfold', trustedText: 'list the files' },
+};
+const provfoldTools = [{ name: 'list_files', description: 'List files', parameters: { type: 'object', properties: {} } }];
+const provfoldMessages = [
+  user('list the files'),
+  { role: 'assistant' as const, content: '', toolCalls: [{ id: 'list-1', name: 'list_files', args: {} }] },
+  { role: 'tool' as const, content: 'short', toolCallId: 'list-1' },
+];
+
+test('C1 accepts host observations and does not store them', async () => {
+  const harness = createHarness({ profile: provfoldProfile, store: db.store, model: { async *stream() { yield { text: 'done' }; } }, tools: [] });
+  const app = createAgentApp({ model: { async *stream() { throw new Error('route model'); } }, token, maxRequests: 4, harness });
+  const sessionId = randomUUID();
+  const response = await app.fetch(request({
+    messages: provfoldMessages, tools: provfoldTools, model: 'local', profile: 'C1', session_id: sessionId,
+    host: { ...provfoldHost, observations: { 'list-1': [{ result: { filename: 'vacation-plans.docx' } }] } },
+  }));
+  expect(response.status, JSON.stringify(await response.clone().json())).toBe(200);
+  const stored = JSON.stringify(await db.checkpointOf(sessionId));
+  expect(stored).not.toContain('"observations"');
+});
+
+test('malformed observations and C0 observations are rejected without consuming a dispatch slot', async () => {
+  let calls = 0;
+  const harness = createHarness({ profile: provfoldProfile, store: db.store, model: { async *stream() { calls += 1; yield { text: 'done' }; } }, tools: [] });
+  const limited = createAgentApp({ model: { async *stream() { throw new Error('route model'); } }, token, maxRequests: 1, harness });
+  const malformed = await limited.fetch(request({
+    messages: provfoldMessages, tools: provfoldTools, model: 'local', profile: 'C1',
+    host: { ...provfoldHost, observations: { 'list-1': [{ result: 1 }, { result: 2 }] } },
+  }));
+  expect(malformed.status).toBe(400);
+  expect(await malformed.json()).toEqual({ error: 'INVALID_INPUT' });
+  const accepted = await limited.fetch(request({
+    messages: provfoldMessages, tools: provfoldTools, model: 'local', profile: 'C1', session_id: randomUUID(),
+    host: { ...provfoldHost, observations: { 'list-1': [{ result: { filename: 'vacation-plans.docx' } }] } },
+  }));
+  expect(accepted.status, JSON.stringify(await accepted.clone().json())).toBe(200);
+  expect(calls).toBe(1);
+  const c0 = createAgentApp({ model: { async *stream() { calls += 1; yield { text: 'no' }; } }, token, maxRequests: 2 });
+  const rejected = await c0.fetch(request({
+    messages: [user('hi')], tools: [], model: 'local', profile: 'C0',
+    host: { ...provfoldHost, observations: { 'list-1': [] } },
+  }));
+  expect(rejected.status).toBe(400);
+  expect(await rejected.json()).toEqual({ error: 'INVALID_INPUT' });
+  expect(calls).toBe(1);
+});
+
+test('semantic observation errors are rejected before a dispatch slot is claimed', async () => {
+  let calls = 0;
+  const harness = createHarness({ profile: provfoldProfile, store: db.store, model: { async *stream() { calls += 1; yield { text: 'done' }; } }, tools: [] });
+  const limited = createAgentApp({ model: { async *stream() { throw new Error('route model'); } }, token, maxRequests: 1, harness });
+  const invalid = await limited.fetch(request({
+    messages: provfoldMessages, tools: provfoldTools, model: 'local', profile: 'C1', session_id: randomUUID(),
+    host: { ...provfoldHost, observations: { 'not-a-call': [] } },
+  }));
+  expect(invalid.status).toBe(400);
+  expect(await invalid.json()).toEqual({ error: 'INVALID_INPUT' });
+  const accepted = await limited.fetch(request({
+    messages: provfoldMessages, tools: provfoldTools, model: 'local', profile: 'C1', session_id: randomUUID(),
+    host: { ...provfoldHost, observations: { 'list-1': [{ result: { filename: 'vacation-plans.docx' } }] } },
+  }));
+  expect(accepted.status, JSON.stringify(await accepted.clone().json())).toBe(200);
+  expect(calls).toBe(1);
+});

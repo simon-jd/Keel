@@ -1,4 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["*.ts", "test/**/*.ts"]
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM"]
+  },
+  "include": ["*.ts", "test/**/*.ts", "study/**/*.ts"]
 }

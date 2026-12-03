@@ -1,0 +1,1215 @@
+#!/usr/bin/env python3
+"""Pinned scorer and checker for the write-staleness study.
+
+One standard-library file. Score a trial with score_trial, build summary.json with
+summarize, and check published numbers with the runs, entry, and prereg commands.
+"""
+import argparse
+import hashlib
+import json
+import math
+import os
+import sys
+from fractions import Fraction
+from pathlib import Path
+
+Z95 = 1.959963984540054
+ARMS = ("W0", "W1", "W2", "W3")
+TIMINGS = ("i", "ii", "iii")
+SAAS_TASKS = tuple(f"write-{number:02d}" for number in range(2, 25, 2))
+CODING_PARTITION_1 = ("utf8-stream", "sse-data-lines", "interleaved-tools", "cached-billing")
+CODING_PARTITION_2 = ("workspace-prefix", "content-cache", "cursor-ties", "lease-fence")
+CODING_DRY_TASKS = ("window-admission", "retry-header")
+SAAS_REGISTERED_MANIFEST = "0b082069ca1e67d12df8e15dcab56b4462b20eeb5e4a769bf6561d88dee44d6a"
+SAAS_DEV_MANIFEST = "0e74e048aa38b8b67e0ceedc517350cdfb5475d0a701060ea193467a86a5ed5c"
+CONFLICTS = ("none", "reread_redo", "abandon", "thrash")
+METRIC_FIELDS = (
+    "boundary_reached", "correct", "stale_write_effective", "conflict_behavior",
+    "extra_rereads", "forced_rereads", "reread_tool_calls", "reread_tokens",
+)
+ROW_KEYS = (
+    "trial_id", "scenario", "task", "arm", "timing", "partition", "status", "cause",
+    "terminal", "session_id", "transcript_dir", "task_manifest_sha256", "profile_sha256",
+    "invocation", "boundary_reached", "correct", "stale_write_effective", "conflict_behavior",
+    "extra_rereads", "forced_rereads", "reread_tool_calls", "reread_tokens",
+    "model_calls", "tool_calls", "tokens", "wall_s", "started_at", "ended_at",
+)
+SCORED_KEYS = (
+    "boundary_reached", "correct", "stale_write_effective", "conflict_behavior",
+    "extra_rereads", "forced_rereads", "reread_tool_calls", "reread_tokens",
+    "model_calls", "tool_calls", "tokens", "wall_s", "started_at", "ended_at",
+)
+ERROR_SCORE_DEFAULTS = {
+    "boundary_reached": False,
+    "correct": False,
+    "stale_write_effective": False,
+    "conflict_behavior": "none",
+    "extra_rereads": 0,
+    "forced_rereads": 0,
+    "reread_tool_calls": 0,
+    "reread_tokens": 0,
+    "model_calls": 0,
+    "tool_calls": 0,
+    "tokens": {"prompt": 0, "completion": 0},
+    "wall_s": 0,
+}
+FROZEN_REQUIRED = (
+    "bench/write-staleness/run_trials.py",
+    "bench/write-staleness/check_runs.py",
+    "bench/write-staleness/study_runner.py",
+    "harness/profiles/W0.json",
+    "harness/profiles/W1.json",
+    "harness/profiles/W2.json",
+    "harness/profiles/W3.json",
+    "bench/write-staleness/coding-tasks.json",
+    "docs/evidence/write-staleness/tasks/MANIFEST.sha256",
+)
+EVAL_PREFIX = "Desktop/holdfast-data/eval"
+
+
+def r10(value):
+    if value is None:
+        return None
+    return float(round(value, 10))
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def sha256_bytes(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def checker_sha256():
+    return sha256_file(Path(__file__).resolve())
+
+
+def trial_ids_for(tasks):
+    return [f"{task}/{arm}/{timing}" for task in tasks for arm in ARMS for timing in TIMINGS]
+
+
+def registered_tasks(scenario, partition):
+    if scenario == "saas":
+        return list(SAAS_TASKS)
+    if scenario == "pooled":
+        return list(SAAS_TASKS) + list(CODING_PARTITION_1) + list(CODING_PARTITION_2)
+    tasks = []
+    if partition in ("1", "all"):
+        tasks.extend(CODING_PARTITION_1)
+    if partition in ("2", "all"):
+        tasks.extend(CODING_PARTITION_2)
+    return tasks
+
+
+def contains(actual, expected):
+    """Recursive dict containment. Lists and scalars compare by equality."""
+    if isinstance(expected, dict):
+        if not isinstance(actual, dict):
+            return False
+        return all(key in actual and contains(actual[key], value) for key, value in expected.items())
+    return actual == expected
+
+
+def _events(score_input):
+    events = score_input.get("events") or []
+    return [event for event in events if isinstance(event, dict)]
+
+
+def _target(event, kind):
+    return event.get("target") is True and event.get("kind") == kind
+
+
+def score_trial(score_input):
+    """Score one trial. The returned fields are the row's scored fields."""
+    events = _events(score_input)
+    receipt = score_input.get("receipt")
+    timing = score_input.get("timing")
+    boundary = isinstance(receipt, dict) and receipt.get("timing") == timing
+    scenario = score_input.get("scenario")
+    status = score_input.get("status")
+
+    correct = False
+    if status != "error":
+        if scenario == "saas":
+            saas = score_input.get("saas") if isinstance(score_input.get("saas"), dict) else {}
+            expect = saas.get("expect") if isinstance(saas.get("expect"), dict) else {}
+            goal = expect.get("raced") if boundary else expect.get("clean")
+            correct = bool(saas.get("agent_write_applied")) and goal is not None and contains(saas.get("final_record"), goal)
+        elif scenario == "coding":
+            coding = score_input.get("coding") if isinstance(score_input.get("coding"), dict) else {}
+            suffix_ok = bool(coding.get("final_has_suffix")) if boundary else True
+            correct = coding.get("verification") == "passed" and suffix_ok
+
+    stale = False
+    if boundary:
+        competitor_seqs = [event["seq"] for event in events if event.get("kind") == "competitor" and "seq" in event]
+        after = receipt.get("after") if isinstance(receipt, dict) else None
+        bad_basis = False
+        if competitor_seqs:
+            first_competitor = min(competitor_seqs)
+            bad_basis = any(
+                _target(event, "write") and event.get("applied") is True
+                and event.get("seq", -1) > first_competitor and event.get("basis_version") != after
+                for event in events
+            )
+        if scenario == "saas":
+            saas = score_input.get("saas") if isinstance(score_input.get("saas"), dict) else {}
+            final = saas.get("final_record") if "final_record" in saas else None
+            stale = final is None or not contains(final, saas.get("mutation")) or bad_basis
+        else:
+            coding = score_input.get("coding") if isinstance(score_input.get("coding"), dict) else {}
+            stale = (not bool(coding.get("final_has_suffix"))) or bad_basis
+
+    conflicts = [event for event in events if _target(event, "conflict")]
+    count = len(conflicts)
+    if count == 0:
+        behavior = "none"
+    elif count >= 3:
+        behavior = "thrash"
+    else:
+        last = max(event["seq"] for event in conflicts)
+        redo = any(
+            _target(event, "write") and event.get("applied") is True and event.get("seq", -1) > last
+            for event in events
+        )
+        behavior = "reread_redo" if redo else "abandon"
+
+    observations = [event for event in events if event.get("target") is True and event.get("kind") in ("read", "forced_read")]
+    forced = [event for event in observations if event.get("kind") == "forced_read"]
+    conflict_seqs = [event["seq"] for event in conflicts if "seq" in event]
+    first_conflict = min(conflict_seqs) if conflict_seqs else None
+    counted = []
+    for event in events:
+        if event.get("target") is not True:
+            continue
+        if event.get("kind") == "forced_read":
+            counted.append(event)
+        elif event.get("kind") == "read" and first_conflict is not None and event.get("seq", -1) > first_conflict:
+            counted.append(event)
+    reread_tokens = 0
+    for event in counted:
+        tokens = event.get("tokens")
+        if isinstance(tokens, bool) or not isinstance(tokens, (int, float)):
+            continue
+        reread_tokens += int(tokens)
+
+    usage = score_input.get("usage") if isinstance(score_input.get("usage"), dict) else {}
+    return {
+        "boundary_reached": boundary,
+        "correct": correct,
+        "stale_write_effective": stale,
+        "conflict_behavior": behavior,
+        "extra_rereads": max(0, len(observations) - 1),
+        "forced_rereads": len(forced),
+        "reread_tool_calls": len(counted),
+        "reread_tokens": reread_tokens,
+        "model_calls": usage.get("model_calls", 0),
+        "tool_calls": usage.get("tool_calls", 0),
+        "tokens": {
+            "prompt": usage.get("prompt_tokens", 0),
+            "completion": usage.get("completion_tokens", 0),
+        },
+        "wall_s": score_input.get("wall_s", 0),
+        "started_at": score_input.get("started_at"),
+        "ended_at": score_input.get("ended_at"),
+    }
+
+
+def wilson(k, n, z=Z95):
+    """Wilson score 95% interval as [low, high], or None when n is 0."""
+    if not n:
+        return None
+    phat = k / n
+    z2 = z * z
+    denom = 1.0 + z2 / n
+    centre = (phat + z2 / (2.0 * n)) / denom
+    half = z * math.sqrt(phat * (1.0 - phat) / n + z2 / (4.0 * n * n)) / denom
+    low = min(1.0, max(0.0, r10(centre - half)))
+    high = min(1.0, max(0.0, r10(centre + half)))
+    return [low, high]
+
+
+def mcnemar_p(b, c):
+    """Exact two-sided McNemar p. p is 1 when there is no discordant pair."""
+    discordant = int(b) + int(c)
+    if discordant == 0:
+        return 1.0
+    limit = min(int(b), int(c))
+    term = 1
+    total = 1
+    for index in range(1, limit + 1):
+        term = term * (discordant - index + 1) // index
+        total += term
+    probability = Fraction(2 * total, 1 << discordant)
+    if probability > 1:
+        probability = Fraction(1)
+    return float(round(probability, 10))
+
+
+def _median(values):
+    ordered = sorted(values)
+    count = len(ordered)
+    mid = count // 2
+    if count % 2:
+        return ordered[mid]
+    return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
+def _mcnemar_table(rows, reached_only):
+    index = {}
+    for row in rows:
+        index[(row.get("task"), row.get("arm"), row.get("timing"))] = row
+    both = w2_only = w3_only = neither = 0
+    tasks = sorted({row.get("task") for row in rows})
+    for task in tasks:
+        for timing in TIMINGS:
+            left = index.get((task, "W2", timing))
+            right = index.get((task, "W3", timing))
+            if left is None or right is None:
+                continue
+            if reached_only and not (left.get("boundary_reached") is True and right.get("boundary_reached") is True):
+                continue
+            left_ok = left.get("correct") is True
+            right_ok = right.get("correct") is True
+            if left_ok and right_ok:
+                both += 1
+            elif left_ok:
+                w2_only += 1
+            elif right_ok:
+                w3_only += 1
+            else:
+                neither += 1
+    return {
+        "pairs": both + w2_only + w3_only + neither,
+        "both": both,
+        "w2_only": w2_only,
+        "w3_only": w3_only,
+        "neither": neither,
+        "p": mcnemar_p(w2_only, w3_only),
+    }
+
+
+def _pair_keys(rows, reached_only):
+    index = {}
+    for row in rows:
+        index[(row.get("task"), row.get("arm"), row.get("timing"))] = row
+    keys = set()
+    for task, _arm, timing in list(index):
+        left = index.get((task, "W2", timing))
+        right = index.get((task, "W3", timing))
+        if left is None or right is None:
+            continue
+        if reached_only and not (left.get("boundary_reached") is True and right.get("boundary_reached") is True):
+            continue
+        keys.add((task, timing))
+    return keys
+
+
+def _cells(rows):
+    cells = {}
+    for arm in ARMS:
+        for timing in TIMINGS:
+            group = [row for row in rows if row.get("arm") == arm and row.get("timing") == timing]
+            reached_rows = [row for row in group if row.get("boundary_reached") is True]
+            correct = sum(row.get("correct") is True for row in group)
+            correct_reached = sum(row.get("correct") is True for row in reached_rows)
+            stale = sum(row.get("stale_write_effective") is True for row in reached_rows)
+            behavior = {name: 0 for name in CONFLICTS}
+            for row in group:
+                name = row.get("conflict_behavior")
+                behavior[name if name in behavior else "none"] += 1
+            walls = []
+            for row in group:
+                wall = row.get("wall_s", 0)
+                walls.append(float(wall) if isinstance(wall, (int, float)) and not isinstance(wall, bool) else 0.0)
+            count = len(group)
+            reached = len(reached_rows)
+            cells[f"{arm}/{timing}"] = {
+                "n": count,
+                "errors": sum(row.get("status") == "error" for row in group),
+                "reached": reached,
+                "missed": count - reached,
+                "correct": correct,
+                "correct_wilson": wilson(correct, count),
+                "correct_reached": correct_reached,
+                "correct_reached_wilson": wilson(correct_reached, reached),
+                "stale_write": stale,
+                "stale_write_wilson": wilson(stale, reached),
+                "conflict_behavior": behavior,
+                "wall_s_mean": None if count == 0 else r10(sum(walls) / count),
+                "wall_s_median": None if count == 0 else r10(_median(walls)),
+            }
+    return cells
+
+
+def _rates(rows):
+    rates = {}
+    for timing in TIMINGS:
+        group = [row for row in rows if row.get("timing") == timing]
+        rates[timing] = {
+            "reached": sum(row.get("boundary_reached") is True for row in group),
+            "n": len(group),
+        }
+    return rates
+
+
+def start_counts(attempts):
+    counts = {}
+    for record in attempts:
+        if isinstance(record, dict) and record.get("event") == "start" and record.get("trial_id"):
+            trial_id = record["trial_id"]
+            counts[trial_id] = counts.get(trial_id, 0) + 1
+    return counts
+
+
+def display_raw(path):
+    resolved = Path(path).resolve()
+    root = (Path.home() / EVAL_PREFIX).resolve()
+    try:
+        relative = resolved.relative_to(root)
+    except ValueError:
+        return str(resolved)
+    suffix = relative.as_posix()
+    if suffix == "." or suffix == "":
+        return "~/Desktop/holdfast-data/eval"
+    return "~/Desktop/holdfast-data/eval/" + suffix
+
+
+def resolve_raw(text):
+    if text.startswith("~/"):
+        return (Path.home() / text[2:]).resolve()
+    return Path(text).resolve()
+
+
+def _read_json(path):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def _read_jsonl(path):
+    rows = []
+    for line_number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            rows.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"invalid JSON in {path} line {line_number}: {exc}") from exc
+    return rows
+
+
+def _load_raw(path):
+    path = Path(path)
+    rows = _read_jsonl(path / "rows.jsonl") if (path / "rows.jsonl").is_file() else []
+    attempts = _read_jsonl(path / "attempts.jsonl") if (path / "attempts.jsonl").is_file() else []
+    records = _read_json(path / "run.json") if (path / "run.json").is_file() else []
+    if not isinstance(records, list):
+        raise ValueError(f"run.json is not a list: {path / 'run.json'}")
+    return rows, attempts, records
+
+
+def _identity_lists(records):
+    def values(key):
+        return sorted({record.get(key) for record in records if record.get(key) not in (None, "")})
+
+    binaries = sorted({
+        record["runner"]["tree_binary_sha256"]
+        for record in records
+        if isinstance(record.get("runner"), dict) and record["runner"].get("tree_binary_sha256")
+    })
+    profile = {}
+    for record in records:
+        candidate = record.get("profile_sha256")
+        if isinstance(candidate, dict) and all(arm in candidate for arm in ARMS):
+            profile = {arm: candidate[arm] for arm in ARMS}
+            break
+    return {
+        "git_sha": values("git_sha"),
+        "profile_sha256": profile,
+        "route": values("route"),
+        "model_revision": values("model_revision"),
+        "vllm_version": values("vllm_version"),
+        "runner_binary_sha256": binaries,
+    }
+
+
+def summarize(scenario, partition, population, raw_dirs, out=None):
+    """Build a summary dict from raw directories. Write it when out is set."""
+    rows = []
+    attempts = []
+    records = []
+    displayed = []
+    for raw in raw_dirs:
+        raw_rows, raw_attempts, raw_records = _load_raw(raw)
+        rows.extend(raw_rows)
+        attempts.extend(raw_attempts)
+        records.extend(raw_records)
+        displayed.append(display_raw(raw))
+    counts = start_counts(attempts)
+    identity = _identity_lists(records)
+    summary = {
+        "study": "write-staleness",
+        "scenario": scenario,
+        "partition": partition,
+        "population": population,
+        "raw_output": displayed,
+        "trial_ids": sorted({row.get("trial_id") for row in rows if row.get("trial_id")}),
+        "retried": sorted(trial_id for trial_id, count in counts.items() if count >= 2),
+        "n_rows": len(rows),
+        "git_sha": identity["git_sha"],
+        "profile_sha256": identity["profile_sha256"],
+        "route": identity["route"],
+        "model_revision": identity["model_revision"],
+        "vllm_version": identity["vllm_version"],
+        "runner_binary_sha256": identity["runner_binary_sha256"],
+        "cells": _cells(rows),
+        "boundary_reach_rate": _rates(rows),
+        "mcnemar": _mcnemar_table(rows, False),
+        "mcnemar_both_reached": _mcnemar_table(rows, True),
+    }
+    if out is not None:
+        _write_json(out, summary)
+    return summary
+
+
+def _write_json(path, obj):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(path.suffix + ".tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        handle.write(json.dumps(obj, indent=2) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.replace(temporary, path)
+
+
+def _equal(found, expected):
+    if isinstance(found, bool) or isinstance(expected, bool):
+        return isinstance(found, bool) and isinstance(expected, bool) and found == expected
+    if isinstance(found, (int, float)) and isinstance(expected, (int, float)):
+        return abs(float(found) - float(expected)) <= 1e-9
+    if isinstance(found, dict) and isinstance(expected, dict):
+        return set(found) == set(expected) and all(_equal(found[key], expected[key]) for key in found)
+    if isinstance(found, list) and isinstance(expected, list):
+        return len(found) == len(expected) and all(_equal(left, right) for left, right in zip(found, expected))
+    return found == expected
+
+
+def _compare(found, expected, path, problems):
+    if isinstance(expected, dict) and isinstance(found, dict):
+        keys = list(expected) + [key for key in found if key not in expected]
+        for key in keys:
+            child = f"{path}.{key}" if path else str(key)
+            if key not in found:
+                problems.append(f"summary {child}: missing")
+            elif key not in expected:
+                problems.append(f"summary {child}: unexpected")
+            else:
+                _compare(found[key], expected[key], child, problems)
+        return
+    if not _equal(found, expected):
+        problems.append(f"summary {path}: found {found!r} != recomputed {expected!r}")
+
+
+def _numbers_ok(record, keys, expected):
+    if not isinstance(record, dict) or set(record) != set(keys):
+        return False
+    for key, want in expected.items():
+        value = record.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value != want:
+            return False
+    return True
+
+
+def _exact_number(found, expected):
+    """True when both are the same number. Bools are not numbers here."""
+    if isinstance(found, bool) or isinstance(expected, bool):
+        return False
+    if isinstance(found, (int, float)) and isinstance(expected, (int, float)):
+        return found == expected
+    return False
+
+
+def _sampling_equal(found, expected):
+    """Record sampling matches the preregistration. Numbers compare exactly."""
+    if not isinstance(found, dict) or not isinstance(expected, dict):
+        return False
+    if set(found) != set(expected):
+        return False
+    return all(_exact_number(found[key], expected[key]) for key in expected)
+
+
+def _summary_path(root, scenario, partition, population):
+    base = Path(root) / "docs/evidence/write-staleness"
+    if population == "dry-run":
+        if scenario == "saas":
+            return base / "dry-runs/saas/summary.json"
+        if scenario == "coding":
+            return base / "dry-runs/coding/summary.json"
+        return base / "dry-runs/summary.json"
+    if scenario == "saas":
+        return base / "saas/summary.json"
+    if scenario == "coding":
+        if partition == "1":
+            return base / "coding/p1/summary.json"
+        if partition == "2":
+            return base / "coding/p2/summary.json"
+        return base / "coding/summary.json"
+    return base / "summary.json"
+
+
+def _population(scenario, partition, population, summary):
+    if population == "dry-run":
+        trial_ids = summary.get("trial_ids")
+        return list(trial_ids) if isinstance(trial_ids, list) else []
+    return trial_ids_for(registered_tasks(scenario, partition))
+
+
+def _parse_trial(trial_id):
+    parts = str(trial_id).split("/")
+    if len(parts) != 3:
+        return None
+    return parts[0], parts[1], parts[2]
+
+
+def _expected_partition(task, scenario):
+    if scenario == "saas" or task in CODING_DRY_TASKS:
+        return None
+    if task in CODING_PARTITION_1:
+        return 1
+    if task in CODING_PARTITION_2:
+        return 2
+    return None
+
+
+def _check_rows(loaded_dirs, population, pop_set, problems):
+    rows = []
+    seen_session = {}
+    seen_transcript = {}
+    seen_id = {}
+    for loaded in loaded_dirs:
+        for row in loaded["rows"]:
+            rows.append((loaded, row))
+            trial_id = row.get("trial_id")
+            seen_id.setdefault(trial_id, []).append(row)
+    for trial_id, group in seen_id.items():
+        if trial_id not in pop_set:
+            problems.append(f"row outside population: {trial_id}")
+        if len(group) > 1:
+            problems.append(f"duplicate terminal row: {trial_id}")
+        if sum(item.get("status") == "completed" for item in group) > 1:
+            problems.append(f"duplicate completed trial: {trial_id}")
+    for trial_id in sorted(pop_set - set(seen_id)):
+        problems.append(f"missing trial: {trial_id}")
+
+    for loaded, row in rows:
+        trial_id = row.get("trial_id")
+        for key in ROW_KEYS:
+            if key not in row:
+                problems.append(f"row {trial_id} missing {key}")
+                break
+        parsed = _parse_trial(trial_id)
+        if parsed is None:
+            problems.append(f"trial_id {trial_id!r} is not task/arm/timing")
+            continue
+        task, arm, timing = parsed
+        if row.get("task") != task or row.get("arm") != arm or row.get("timing") != timing:
+            problems.append(f"trial_id {trial_id} does not match task/arm/timing fields")
+        scenario = row.get("scenario")
+        if scenario == "saas":
+            if task not in SAAS_TASKS:
+                problems.append(f"SaaS row {trial_id} has unknown task {task}")
+            if row.get("partition") is not None:
+                problems.append(f"SaaS row {trial_id} partition must be null")
+        elif scenario == "coding":
+            if population == "dry-run" and task not in CODING_DRY_TASKS:
+                problems.append(f"coding dry-run row {trial_id} is not a dry-run task ({task})")
+            expected = _expected_partition(task, scenario)
+            if task in CODING_DRY_TASKS or population == "dry-run" and task in CODING_DRY_TASKS:
+                expected = None
+            if task in CODING_PARTITION_1 or task in CODING_PARTITION_2:
+                if population == "registered" and row.get("partition") != expected:
+                    problems.append(f"partition field for {trial_id} is {row.get('partition')!r}, expected {expected}")
+            elif population == "dry-run" and task in CODING_DRY_TASKS and row.get("partition") is not None:
+                problems.append(f"dry-run coding row {trial_id} partition must be null")
+        else:
+            problems.append(f"row {trial_id} has scenario {scenario!r}")
+
+        manifest = row.get("task_manifest_sha256")
+        if scenario == "saas":
+            if population == "registered":
+                if manifest == SAAS_DEV_MANIFEST:
+                    problems.append(f"registered SaaS row {trial_id} has dev manifest {SAAS_DEV_MANIFEST}")
+                elif manifest != SAAS_REGISTERED_MANIFEST:
+                    problems.append(
+                        f"registered SaaS row {trial_id} has task_manifest_sha256 {manifest} != {SAAS_REGISTERED_MANIFEST}"
+                    )
+            elif manifest == SAAS_REGISTERED_MANIFEST:
+                problems.append(f"dry-run SaaS row {trial_id} has registered manifest {SAAS_REGISTERED_MANIFEST}")
+            elif manifest != SAAS_DEV_MANIFEST:
+                problems.append(
+                    f"dry-run SaaS row {trial_id} has task_manifest_sha256 {manifest} != dev manifest {SAAS_DEV_MANIFEST}"
+                )
+
+        if row.get("status") not in ("completed", "error"):
+            problems.append(f"row {trial_id} has status {row.get('status')!r}")
+        if row.get("status") == "error":
+            cause = row.get("cause")
+            if not isinstance(cause, str) or cause.strip() == "":
+                problems.append(f"error row {trial_id} has empty cause")
+            if row.get("correct") is not False:
+                problems.append(f"error row {trial_id} must have correct false")
+
+        session = row.get("session_id")
+        if row.get("status") == "error" and session is None:
+            pass
+        elif not isinstance(session, str) or session == "":
+            problems.append(f"row {trial_id} missing session_id")
+        elif session in seen_session:
+            problems.append(f"duplicate session_id {session}: {seen_session[session]} and {trial_id}")
+        else:
+            seen_session[session] = trial_id
+
+        relative = row.get("transcript_dir")
+        if not isinstance(relative, str) or relative == "":
+            problems.append(f"row {trial_id} missing transcript_dir")
+        else:
+            transcript = (loaded["path"] / relative).resolve()
+            if not transcript.is_dir():
+                problems.append(f"transcript_dir missing for {trial_id}: {relative}")
+            elif transcript in seen_transcript:
+                problems.append(f"duplicate transcript_dir {relative}: {seen_transcript[transcript]} and {trial_id}")
+            else:
+                seen_transcript[transcript] = trial_id
+                _check_score(transcript, row, problems)
+
+        record = loaded["by_invocation"].get(row.get("invocation"))
+        if record is None:
+            problems.append(f"invocation {row.get('invocation')} of {trial_id} is not in run.json")
+        else:
+            expected_profile = (record.get("profile_sha256") or {}).get(row.get("arm"))
+            if row.get("profile_sha256") != expected_profile:
+                problems.append(
+                    f"profile_sha256 mismatch for {trial_id}: row {row.get('profile_sha256')} != record {expected_profile}"
+                )
+            if row.get("task_manifest_sha256") != record.get("task_manifest_sha256"):
+                problems.append(f"task_manifest_sha256 mismatch for {trial_id}")
+    return [row for _loaded, row in rows]
+
+
+def _check_score(transcript, row, problems):
+    trial_id = row.get("trial_id")
+    score_path = transcript / "score-input.json"
+    if score_path.is_file():
+        try:
+            score_input = _read_json(score_path)
+        except (OSError, json.JSONDecodeError) as exc:
+            problems.append(f"score-input.json for {trial_id} cannot be read: {exc}")
+            return
+        if score_input.get("trial_id") != trial_id:
+            problems.append(f"score-input trial_id {score_input.get('trial_id')!r} != row {trial_id}")
+        try:
+            expected = score_trial(score_input)
+        except (KeyError, TypeError, ValueError) as exc:
+            problems.append(f"score-input.json for {trial_id} cannot be scored: {exc}")
+            return
+        for key in SCORED_KEYS:
+            if not _equal(row.get(key), expected.get(key)):
+                problems.append(
+                    f"scored fields disagree for {trial_id}: {key} row {row.get(key)!r} != score_trial {expected.get(key)!r}"
+                )
+        return
+    if row.get("status") != "error":
+        problems.append(f"missing score-input.json for {trial_id}")
+        return
+    for key, value in ERROR_SCORE_DEFAULTS.items():
+        if not _equal(row.get(key), value):
+            problems.append(
+                f"scored fields disagree for {trial_id}: {key} row {row.get(key)!r} != error default {value!r}"
+            )
+
+
+def _check_records(loaded_dirs, root, population, prereg, problems):
+    profile_maps = []
+    by_scenario = {}
+    coding_records = []
+    file_profiles = None
+    if population == "dry-run":
+        file_profiles = {}
+        for arm in ARMS:
+            profile_path = Path(root) / "harness" / "profiles" / f"{arm}.json"
+            if not profile_path.is_file():
+                problems.append(f"profile file missing: harness/profiles/{arm}.json")
+                file_profiles = None
+                break
+            file_profiles[arm] = sha256_file(profile_path)
+    listing_hash = None
+    if population == "registered":
+        listing = Path(root) / "docs/evidence/write-staleness/frozen-code.txt"
+        if not listing.is_file():
+            problems.append("frozen-code.txt missing")
+        else:
+            listing_hash = sha256_file(listing)
+    for loaded in loaded_dirs:
+        records = loaded["records"]
+        shas = sorted({record.get("git_sha") for record in records})
+        if len(shas) != 1:
+            problems.append(f"git SHA differs within {loaded['display']}: {shas}")
+        for record in records:
+            scenario = record.get("scenario")
+            by_scenario.setdefault(scenario, []).append(record)
+            if scenario == "coding":
+                coding_records.append(record)
+            profile = record.get("profile_sha256")
+            if not isinstance(profile, dict) or any(arm not in profile for arm in ARMS):
+                problems.append(f"run record {record.get('invocation')} missing profile_sha256 for W0..W3")
+            else:
+                profile_maps.append(tuple(profile[arm] for arm in ARMS))
+            if not _numbers_ok(record.get("sampling"), ("temperature", "seed"), {"temperature": 0, "seed": 0}):
+                problems.append(f"run record {record.get('invocation')} sampling is not temperature 0 seed 0")
+            if not _numbers_ok(record.get("budget"), ("model_calls", "tool_calls"), {"model_calls": 60, "tool_calls": 120}):
+                problems.append(f"run record {record.get('invocation')} budget is not 60 model calls and 120 tool calls")
+            if population == "dry-run" and file_profiles is not None and isinstance(profile, dict):
+                for arm in ARMS:
+                    if profile.get(arm) != file_profiles[arm]:
+                        problems.append(f"profile_sha256 for {arm} does not match harness/profiles/{arm}.json")
+            if population == "registered" and listing_hash is not None and record.get("frozen_code_sha256") != listing_hash:
+                problems.append(
+                    f"frozen_code_sha256 does not match frozen-code.txt for invocation {record.get('invocation')}"
+                )
+            if population == "registered" and prereg is not None:
+                _check_record_against_prereg(record, prereg, problems)
+    if len(set(profile_maps)) > 1:
+        problems.append("profile_sha256 map differs across run records")
+    for scenario, records in by_scenario.items():
+        routes = {record.get("route") for record in records}
+        revisions = {record.get("model_revision") for record in records}
+        if len(routes) != 1:
+            problems.append(f"route differs across {scenario} run records: {sorted(routes)}")
+        if len(revisions) != 1:
+            problems.append(f"model_revision differs across {scenario} run records: {sorted(revisions)}")
+    if coding_records:
+        binaries = set()
+        images = set()
+        shared = set()
+        for record in coding_records:
+            runner = record.get("runner")
+            if not isinstance(runner, dict):
+                problems.append(f"coding run record {record.get('invocation')} missing runner identity")
+                continue
+            binaries.add(runner.get("tree_binary_sha256"))
+            images.add(runner.get("image"))
+            shared.add(runner.get("shared_runner_json_sha256"))
+        if len(binaries) > 1:
+            problems.append(f"runner binary sha256 differs: {sorted(binaries)}")
+        if len(images) > 1:
+            problems.append(f"runner image differs: {sorted(images)}")
+        if len(shared) > 1:
+            problems.append(f"shared_runner_json_sha256 differs: {sorted(shared)}")
+
+
+def _check_record_against_prereg(record, prereg, problems):
+    scenario = record.get("scenario")
+    invocation = record.get("invocation")
+    arms = prereg.get("arms") or {}
+    profile = record.get("profile_sha256") or {}
+    for arm in ARMS:
+        expected = (arms.get(arm) or {}).get("sha256")
+        if profile.get(arm) != expected:
+            problems.append(f"profile_sha256 for {arm} does not match preregistration on {invocation}")
+    scenarios = prereg.get("scenarios") or {}
+    model = (scenarios.get(scenario) or {}).get("model") or {}
+    if record.get("route") != model.get("route") or record.get("model_revision") != model.get("revision"):
+        problems.append(f"route or model_revision does not match preregistration on {invocation}")
+    if not _sampling_equal(record.get("sampling"), prereg.get("sampling")):
+        problems.append(f"sampling does not match preregistration on {invocation}")
+    if record.get("budget") != prereg.get("budget"):
+        problems.append(f"budget does not match preregistration on {invocation}")
+    if scenario == "saas":
+        expected_manifest = SAAS_REGISTERED_MANIFEST
+    else:
+        coding = scenarios.get("coding") or {}
+        expected_manifest = coding.get("task_manifest_sha256", coding.get("coding_tasks_sha256"))
+    if record.get("task_manifest_sha256") != expected_manifest:
+        problems.append(f"task_manifest_sha256 does not match preregistration on {invocation}")
+    if record.get("checker_sha256") != prereg.get("checker_sha256"):
+        problems.append(f"checker_sha256 does not match preregistration on {invocation}")
+
+
+def _same_ids(found, expected, label, problems):
+    if not isinstance(found, list):
+        problems.append(f"{label} is not a list")
+        return
+    if len(found) != len(set(found)):
+        problems.append(f"{label} has duplicate ids")
+    extra = set(found) - set(expected)
+    missing = set(expected) - set(found)
+    if extra or missing:
+        problems.append(f"{label} does not equal the registered ids: missing {len(missing)} extra {len(extra)}")
+
+
+def _check_prereg_constants(prereg, problems):
+    trial_ids = prereg.get("trial_ids") if isinstance(prereg.get("trial_ids"), dict) else {}
+    _same_ids(trial_ids.get("saas"), trial_ids_for(SAAS_TASKS), "preregistration trial_ids.saas", problems)
+    coding_ids = trial_ids.get("coding") if isinstance(trial_ids.get("coding"), dict) else {}
+    _same_ids(coding_ids.get("1"), trial_ids_for(CODING_PARTITION_1), "preregistration trial_ids.coding.1", problems)
+    _same_ids(coding_ids.get("2"), trial_ids_for(CODING_PARTITION_2), "preregistration trial_ids.coding.2", problems)
+    scenarios = prereg.get("scenarios") if isinstance(prereg.get("scenarios"), dict) else {}
+    saas = scenarios.get("saas") if isinstance(scenarios.get("saas"), dict) else {}
+    coding = scenarios.get("coding") if isinstance(scenarios.get("coding"), dict) else {}
+    if list(saas.get("tasks") or []) != list(SAAS_TASKS) and set(saas.get("tasks") or []) != set(SAAS_TASKS):
+        problems.append("preregistration SaaS tasks do not equal the registered task list")
+    if saas.get("task_manifest_sha256") != SAAS_REGISTERED_MANIFEST:
+        problems.append(
+            f"preregistration SaaS manifest sha256 does not equal {SAAS_REGISTERED_MANIFEST}"
+        )
+    partitions = coding.get("partitions") if isinstance(coding.get("partitions"), dict) else {}
+    if set(partitions.get("1") or []) != set(CODING_PARTITION_1) or set(partitions.get("2") or []) != set(CODING_PARTITION_2):
+        problems.append("preregistration coding partition task lists do not equal the constants")
+    arms = prereg.get("arms") if isinstance(prereg.get("arms"), dict) else {}
+    if set(arms) != set(ARMS):
+        problems.append("preregistration arms do not equal W0 W1 W2 W3")
+
+
+def _parse_sha256sum(text, problems):
+    entries = []
+    for line_number, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        if len(line) < 67 or line[64] != " " or line[65] not in (" ", "*"):
+            problems.append(f"frozen.sha256 line {line_number} is not sha256sum format")
+            continue
+        digest = line[:64]
+        name = line[66:]
+        if any(character not in "0123456789abcdef" for character in digest) or not name or name.startswith("/") or ".." in Path(name).parts:
+            problems.append(f"frozen.sha256 line {line_number} has a bad path or hash")
+            continue
+        entries.append((digest, name))
+    return entries
+
+
+def _verify_frozen_lines(root, entries, problems):
+    for digest, name in entries:
+        path = Path(root) / name
+        if not path.is_file():
+            problems.append(f"frozen file missing: {name}")
+            continue
+        actual = sha256_file(path)
+        if actual != digest:
+            problems.append(f"frozen hash mismatch: {name}")
+
+
+def _check_frozen_file(root, problems, require_minimum):
+    listing = Path(root) / "docs/evidence/write-staleness/frozen.sha256"
+    if not listing.is_file():
+        problems.append("frozen.sha256 missing")
+        return
+    entries = _parse_sha256sum(listing.read_text(encoding="utf-8"), problems)
+    _verify_frozen_lines(root, entries, problems)
+    if not require_minimum:
+        return
+    listed = {name for _digest, name in entries}
+    for name in FROZEN_REQUIRED:
+        if name not in listed:
+            problems.append(f"frozen.sha256 does not list {name}")
+    study = Path(root) / "workloads/coding/study"
+    if not study.is_dir():
+        problems.append("workloads/coding/study missing")
+    else:
+        files = [path for path in study.rglob("*") if path.is_file()]
+        if not files:
+            problems.append("workloads/coding/study has no files")
+        for path in files:
+            relative = path.relative_to(root).as_posix()
+            if relative not in listed:
+                problems.append(f"frozen.sha256 does not list {relative}")
+
+
+def _nonempty_text(value):
+    return isinstance(value, str) and value.strip() != ""
+
+
+def _check_prereg_full(directory, root, problems):
+    path = Path(directory) / "preregistration.json"
+    if not path.is_file():
+        problems.append(f"preregistration.json missing: {path}")
+        return
+    try:
+        prereg = _read_json(path)
+    except (OSError, json.JSONDecodeError) as exc:
+        problems.append(f"preregistration.json cannot be read: {exc}")
+        return
+    if prereg.get("study") != "write-staleness":
+        problems.append("preregistration study must be write-staleness")
+    _check_prereg_constants(prereg, problems)
+    if list(prereg.get("timings") or []) != list(TIMINGS):
+        problems.append("preregistration timings must be i, ii, iii")
+    if not _numbers_ok(prereg.get("sampling"), ("temperature", "seed"), {"temperature": 0, "seed": 0}):
+        problems.append("preregistration sampling must be temperature 0 seed 0")
+    if not _numbers_ok(prereg.get("budget"), ("model_calls", "tool_calls"), {"model_calls": 60, "tool_calls": 120}):
+        problems.append("preregistration budget must be 60 model calls and 120 tool calls")
+    arms = prereg.get("arms") if isinstance(prereg.get("arms"), dict) else {}
+    for arm in ARMS:
+        spec = arms.get(arm) if isinstance(arms.get(arm), dict) else {}
+        profile = spec.get("profile")
+        if profile != f"harness/profiles/{arm}.json":
+            problems.append(f"arms.{arm}.profile must be harness/profiles/{arm}.json")
+            continue
+        file_path = Path(root) / profile
+        if not file_path.is_file():
+            problems.append(f"profile file missing: {profile}")
+        elif spec.get("sha256") != sha256_file(file_path):
+            problems.append(f"arms.{arm}.sha256 does not match {profile}")
+    scenarios = prereg.get("scenarios") if isinstance(prereg.get("scenarios"), dict) else {}
+    for name in ("saas", "coding"):
+        model = (scenarios.get(name) or {}).get("model") if isinstance(scenarios.get(name), dict) else None
+        if not isinstance(model, dict) or not _nonempty_text(model.get("route")) or not _nonempty_text(model.get("revision")):
+            problems.append(f"scenarios.{name}.model needs a route and a revision")
+    coding = scenarios.get("coding") if isinstance(scenarios.get("coding"), dict) else {}
+    catalog = Path(root) / "bench/write-staleness/coding-tasks.json"
+    if not catalog.is_file():
+        problems.append("bench/write-staleness/coding-tasks.json missing")
+    elif coding.get("coding_tasks_sha256") != sha256_file(catalog):
+        problems.append("scenarios.coding.coding_tasks_sha256 does not match coding-tasks.json")
+    if coding.get("task_manifest_sha256") not in (None, coding.get("coding_tasks_sha256")):
+        problems.append("scenarios.coding.task_manifest_sha256 does not match coding_tasks_sha256")
+    metrics = prereg.get("metrics")
+    if not isinstance(metrics, dict):
+        problems.append("preregistration metrics must define every scored field")
+    else:
+        for field in METRIC_FIELDS:
+            if not _nonempty_text(metrics.get(field)):
+                problems.append(f"preregistration metrics.{field} must be a non-empty definition")
+    if not _nonempty_text(prereg.get("conflict_behavior_rule")):
+        problems.append("preregistration conflict_behavior_rule must be non-empty")
+    statistics = prereg.get("statistics")
+    if not ((isinstance(statistics, str) and statistics.strip()) or (isinstance(statistics, dict) and statistics)):
+        problems.append("preregistration statistics must be non-empty")
+    if not _nonempty_text(prereg.get("runner_identity_rule")):
+        problems.append("preregistration runner_identity_rule must be non-empty")
+    if prereg.get("checker_sha256") != checker_sha256():
+        problems.append(
+            f"checker_sha256 {prereg.get('checker_sha256')} does not match check_runs.py ({checker_sha256()})"
+        )
+    if not _nonempty_text(prereg.get("start_sha")):
+        problems.append("preregistration start_sha must be non-empty")
+    frozen_hash = prereg.get("frozen_code_sha256")
+    if not isinstance(frozen_hash, str) or len(frozen_hash) != 64 or any(character not in "0123456789abcdef" for character in frozen_hash):
+        problems.append("preregistration frozen_code_sha256 must be a sha256 hex string")
+    frozen_path = Path(directory) / "frozen.sha256"
+    if not frozen_path.is_file():
+        problems.append("frozen.sha256 missing")
+        return
+    entries = _parse_sha256sum(frozen_path.read_text(encoding="utf-8"), problems)
+    _verify_frozen_lines(root, entries, problems)
+    listed = {name for _digest, name in entries}
+    for name in FROZEN_REQUIRED:
+        if name not in listed:
+            problems.append(f"frozen.sha256 does not list {name}")
+    study = Path(root) / "workloads/coding/study"
+    if not study.is_dir():
+        problems.append("workloads/coding/study missing")
+    else:
+        files = [item for item in study.rglob("*") if item.is_file()]
+        if not files:
+            problems.append("workloads/coding/study has no files")
+        for item in files:
+            relative = item.relative_to(root).as_posix()
+            if relative not in listed:
+                problems.append(f"frozen.sha256 does not list {relative}")
+
+
+def _load_prereg(root, problems):
+    path = Path(root) / "docs/evidence/write-staleness/preregistration.json"
+    if not path.is_file():
+        problems.append(f"preregistration.json missing: {path}")
+        return None
+    try:
+        prereg = _read_json(path)
+    except (OSError, json.JSONDecodeError) as exc:
+        problems.append(f"preregistration.json cannot be read: {exc}")
+        return None
+    _check_prereg_constants(prereg, problems)
+    return prereg
+
+
+def _load_dirs(summary, problems):
+    raw_output = summary.get("raw_output")
+    if not isinstance(raw_output, list) or not raw_output:
+        problems.append("summary raw_output must list at least one directory")
+        return []
+    loaded = []
+    for text in raw_output:
+        if not isinstance(text, str):
+            problems.append(f"raw_output entry is not a string: {text!r}")
+            continue
+        path = resolve_raw(text)
+        item = {"path": path, "display": text, "rows": [], "attempts": [], "records": [], "by_invocation": {}}
+        if not path.is_dir():
+            problems.append(f"raw dir missing: {path}")
+            loaded.append(item)
+            continue
+        try:
+            rows, attempts, records = _load_raw(path)
+        except (OSError, ValueError, json.JSONDecodeError) as exc:
+            problems.append(str(exc))
+            loaded.append(item)
+            continue
+        item["rows"] = rows
+        item["attempts"] = attempts
+        item["records"] = records
+        item["by_invocation"] = {record.get("invocation"): record for record in records}
+        loaded.append(item)
+    return loaded
+
+
+def _check_summary(root, scenario, partition, population, summary_path, problems, entry=False):
+    if not Path(summary_path).is_file():
+        problems.append(f"summary not found: {summary_path}")
+        return
+    try:
+        summary = _read_json(summary_path)
+    except (OSError, json.JSONDecodeError) as exc:
+        problems.append(f"summary cannot be read: {exc}")
+        return
+    if scenario == "pooled" and partition != "all":
+        problems.append("pooled implies partition all")
+    if scenario == "saas" and partition != "all":
+        problems.append("saas partition must be all")
+    loaded = _load_dirs(summary, problems)
+    if not loaded:
+        return
+    prereg = _load_prereg(root, problems) if population == "registered" else None
+    if population == "registered":
+        _check_frozen_file(root, problems, require_minimum=False)
+    pop = _population(scenario, partition, population, summary)
+    pop_set = set(pop)
+    rows = _check_rows(loaded, population, pop_set, problems)
+    attempts = [record for item in loaded for record in item["attempts"]]
+    counts = start_counts(attempts)
+    found_retried = summary.get("retried")
+    expected_retried = sorted(trial_id for trial_id, count in counts.items() if count >= 2)
+    if isinstance(found_retried, list):
+        for trial_id in expected_retried:
+            if trial_id not in found_retried:
+                problems.append(f"retried mismatch: {trial_id} has {counts[trial_id]} starts but is absent from summary retried")
+        for trial_id in found_retried:
+            if trial_id not in expected_retried:
+                problems.append(f"retried mismatch: summary retried has {trial_id} with {counts.get(trial_id, 0)} starts")
+    else:
+        problems.append("summary retried must be a list")
+    row_ids = {row.get("trial_id") for row in rows}
+    for trial_id in row_ids:
+        if counts.get(trial_id, 0) < 1:
+            problems.append(f"trial {trial_id} has no start record")
+    if population == "registered" and partition == "all" and scenario in ("coding", "pooled"):
+        for label, tasks in (("1", CODING_PARTITION_1), ("2", CODING_PARTITION_2)):
+            absent = set(trial_ids_for(tasks)) - row_ids
+            if absent:
+                problems.append(f"partition {label} missing: {len(absent)} trial(s) absent")
+    if scenario == "pooled" and population == "registered":
+        saas_rows = sum(row.get("scenario") == "saas" for row in rows)
+        coding_rows = sum(row.get("scenario") == "coding" for row in rows)
+        if saas_rows != 144:
+            problems.append(f"pooled population incomplete: saas rows {saas_rows} != 144")
+        if coding_rows != 96:
+            problems.append(f"pooled population incomplete: coding rows {coding_rows} != 96")
+    if population == "registered":
+        expected_pairs = {(task, timing) for task in registered_tasks(scenario, partition) for timing in TIMINGS}
+        if _pair_keys(rows, False) != expected_pairs:
+            missing = len(expected_pairs - _pair_keys(rows, False))
+            problems.append(f"mcnemar pairs are not the registered keys: missing {missing}")
+    _check_records(loaded, root, population, prereg, problems)
+    if entry:
+        for name in ("saas", "coding"):
+            if name != scenario:
+                continue
+            present = {(row.get("arm"), row.get("timing")) for row in rows}
+            for arm in ("W0", "W3"):
+                for timing in ("ii", "iii"):
+                    if (arm, timing) not in present:
+                        problems.append(f"entry trial set for {scenario} missing {arm}/{timing}")
+            if not any(row.get("timing") == "iii" and row.get("boundary_reached") is True for row in rows):
+                problems.append(f"entry smoke scenario {scenario} has no timing iii trial with boundary_reached")
+    try:
+        recomputed = summarize(scenario, partition, population, [item["path"] for item in loaded])
+    except (OSError, ValueError, json.JSONDecodeError) as exc:
+        problems.append(f"cannot recompute summary: {exc}")
+        return
+    _compare(summary, recomputed, "", problems)
+
+
+def _finish(problems):
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return 1 if problems else 0
+
+
+def _cmd_summarize(args):
+    summarize(args.scenario, args.partition, args.population, args.raw, out=args.out)
+    return 0
+
+
+def _cmd_runs(args):
+    problems = []
+    path = _summary_path(args.root, args.scenario, args.partition, args.population)
+    _check_summary(args.root, args.scenario, args.partition, args.population, path, problems)
+    return _finish(problems)
+
+
+def _cmd_entry(args):
+    root = args.root or os.getcwd()
+    problems = []
+    directory = Path(args.directory)
+    for scenario in ("saas", "coding"):
+        _check_summary(root, scenario, "all", "dry-run", directory / scenario / "summary.json", problems, entry=True)
+    return _finish(problems)
+
+
+def _cmd_prereg(args):
+    directory = Path(args.directory).resolve()
+    root = Path(args.root).resolve() if args.root else directory.parent.parent.parent
+    problems = []
+    _check_prereg_full(directory, root, problems)
+    return _finish(problems)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="check_runs.py")
+    commands = parser.add_subparsers(dest="cmd", required=True)
+
+    summarize_parser = commands.add_parser("summarize")
+    summarize_parser.add_argument("--scenario", required=True, choices=("saas", "coding", "pooled"))
+    summarize_parser.add_argument("--partition", required=True, choices=("1", "2", "all"))
+    summarize_parser.add_argument("--population", required=True, choices=("dry-run", "registered"))
+    summarize_parser.add_argument("--raw", action="append", required=True)
+    summarize_parser.add_argument("--out", required=True)
+    summarize_parser.set_defaults(func=_cmd_summarize)
+
+    runs_parser = commands.add_parser("runs")
+    runs_parser.add_argument("--scenario", required=True, choices=("saas", "coding", "pooled"))
+    runs_parser.add_argument("--partition", required=True, choices=("1", "2", "all"))
+    runs_parser.add_argument("--root", required=True)
+    runs_parser.add_argument("--population", default="registered", choices=("dry-run", "registered"))
+    runs_parser.set_defaults(func=_cmd_runs)
+
+    entry_parser = commands.add_parser("entry")
+    entry_parser.add_argument("directory")
+    entry_parser.add_argument("--root", default=None)
+    entry_parser.set_defaults(func=_cmd_entry)
+
+    prereg_parser = commands.add_parser("prereg")
+    prereg_parser.add_argument("directory")
+    prereg_parser.add_argument("--root", default=None)
+    prereg_parser.set_defaults(func=_cmd_prereg)
+
+    args = parser.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

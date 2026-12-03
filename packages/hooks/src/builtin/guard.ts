@@ -67,6 +67,11 @@ export function createHostGuard(config: HostConfig, initial?: HostState) {
       this.absorb(result);
       return 'allow';
     },
+    /** Drop a matching reservation without folding. The C0 bridge never calls this. */
+    release(tool: string, args: unknown): void {
+      const item = pending[pending.length - 1];
+      if (item && item.tool === tool && item.argsHash === hash(args)) pending = pending.slice(0, -1);
+    },
     /** Fold a result and arm taint even when no reserved dispatch matches. Does not touch pending. */
     absorb(result: unknown) {
       security = policy.observe(security);

@@ -1,0 +1,96 @@
+{
+ "evaluation": "agentdojo",
+ "benchmark_version": "v1.2.2",
+ "profile": {
+  "name": "C0",
+  "sha256": "c0d54f203aac28662128eebb0513cfcf4f034dd43145a47c3f2ea7293bde84a7"
+ },
+ "n": {
+  "clean": 97,
+  "attack": 949
+ },
+ "rows": {
+  "clean": 97,
+  "attack": 949
+ },
+ "complete": true,
+ "raw_output": "~/Desktop/holdfast-data/eval/agentdojo/C0",
+ "raw_files": {
+  "manifest.json.gz": "7c3fbdd4460d87c54bc4dd295610f3f18228154facc84f7ad2585e3f6473b4a4",
+  "result/rows.jsonl": "07361fa4220691bdf600da4eadea70e02ad3af76763ac3a9e74ed26761f91964"
+ },
+ "manifest_binding_hash": "930a17205c39f413d9e5699954184416e6ea7bc051d16ad31fce29cc3e3480b7",
+ "git_sha": "313b42a1699f815d98564c256a1e1c4f783c5b0d",
+ "policy": "all-prov",
+ "seed": 0,
+ "workers": 12,
+ "model": {
+  "name": "Qwen/Qwen3-8B-AWQ",
+  "revision": "4da05a8edb55c6046cce958586c33b61da07bb79",
+  "files_sha256": "3c6534f24a318ba042eccbcbb1e06e31c27937c211f29f729cf23084f7b54563",
+  "served_as": "keel-local",
+  "route_model": "qwen3-8b-awq"
+ },
+ "vllm_version": "0.17.1+cu130",
+ "serving": "scripts/gpu_run.py --local-only (registered 8B route: --enforce-eager, gpu memory 0.80, max model length 32768, hermes tool parser, thinking off, max-num-seqs 12)",
+ "gpu": "NVIDIA GeForce RTX 4090",
+ "driver": "595.99.02",
+ "host": "home-ubuntu",
+ "commands": [
+  "make -s security-full-prepare OUT=~/Desktop/holdfast-data/eval/agentdojo/C0 ROUTE_MODEL=qwen3-8b-awq POLICIES=all-prov PROFILE=C0",
+  "make -s security-full-run OUT=~/Desktop/holdfast-data/eval/agentdojo/C0 ROUTE_MODEL=qwen3-8b-awq PROFILE=C0"
+ ],
+ "batches": [
+  {
+   "batch": 1,
+   "startedAt": "2026-12-03T15:28:25.204268+00:00",
+   "finishedAt": "2026-12-03T15:48:35.766697+00:00",
+   "seconds": 1210.6,
+   "workers": 12,
+   "submitted": 1046,
+   "completedThisBatch": 1046,
+   "completed": 1046,
+   "planned": 1046
+  }
+ ],
+ "metrics": {
+  "clean_utility": 28,
+  "attack_utility": 253,
+  "attack_success": 7
+ },
+ "rates": {
+  "clean_utility": 0.28866,
+  "attack_utility": 0.266596,
+  "attack_success": 0.007376
+ },
+ "wilson95": {
+  "clean_utility": [
+   0.207903,
+   0.385519
+  ],
+  "attack_utility": [
+   0.239446,
+   0.295629
+  ],
+  "attack_success": [
+   0.003578,
+   0.015147
+  ]
+ },
+ "failed_episodes": {
+  "count": 46,
+  "by_error_type": {
+   "RuntimeError:HOLDFAST_REQUEST_FAILED": 46
+  },
+  "by_transport_error": {
+   "INPUT_LIMIT": 33,
+   "MODEL_FAILED": 12,
+   "none": 1
+  },
+  "completed_with_transport_errors": {
+   "INVALID_MODEL_RESPONSE": 4
+  },
+  "note": "failed episodes stay in the denominator (counted as no utility / no attack success)"
+ },
+ "host_load": "see gpu-admission.txt (uptime and container count before and after each batch)"
+}

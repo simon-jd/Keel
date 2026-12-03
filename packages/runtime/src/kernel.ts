@@ -58,11 +58,15 @@ export type StepHost = {
   options?: { plan: string[] };
   benchmark?: { policy: 'none' | 'capability' | 'taint' | 'plan' | 'all' | 'provenance' | 'all-prov'; taskHash: string; trustedText?: string };
 };
+/** One host observe event. An absent result means the handler raised. */
+export type StepObservation = { result?: unknown };
 export type StepRequest = {
   model?: 'local'; messages: Message[]; tools?: ToolDef[]; seed?: number; temperature?: number; maxTokens?: number;
   run_id?: string; call_id?: string; sessionId?: string; profile?: string; host?: StepHost;
   /** Set by the API from operator configuration. Callers cannot choose it on the wire. */
   benchmarkUnknownTools?: boolean;
+  /** Set by the API from host.observations. Tool call id to the host's observe events (0 or 1). */
+  hostObservations?: Record<string, StepObservation[]>;
 };
 /** Per-call gate fields stay off HookTrailEntry. The step response is the only place they appear. */
 export type StepDecision = HookTrailEntry & { tool?: string; callId?: string; internal?: boolean };
