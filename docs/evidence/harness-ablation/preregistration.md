@@ -5,6 +5,33 @@ The machine-readable copy is `preregistration.json` in this directory; the envir
 This file is frozen: its SHA-256 is recorded in the project status log and listed in `frozen.sha256`.
 A change needs a new version with the reason, and the old version is kept.
 
+**Revision 3 (2026-12-03).** Revision 2 is kept unchanged as `preregistration-r2.md`
+(SHA-256 `d33b5b16b3e90472a49086933defe38fff24332177b3561b0a43df7138d0037b`) and revision 1 as
+`preregistration-r1.md` (SHA-256 `b1adafcea72e9a2f18acc607b71d71dc2f5d38cc1ab8015fd4f5690b834677ab`).
+This revision changes no rule, profile, arm, denominator, pairing, comparator, primary outcome, margin or
+statistical method; everything after this paragraph is revision 2 word for word. It records why the
+measurement source changed after a result existed:
+- **Why.** The first AgentDojo consistency run (rule 4.1, C0 and C1 on source
+  `dc984640ac72e89821897ae939c0e8bbc373846b`) failed: clean utility C0 29/97 vs C1 22/97 (difference 7.22
+  points, bound 1.8) and utility under attack C0 252/949 vs C1 215/949 (3.90 points, bound 0.6); targeted
+  attack success 7/949 vs 6/949 passed (0.11 points). The cause is a harness defect, not noise: on the step
+  kernel (C1 and every later arm) the all-prov guard folded a tool result as structured data only if it parsed
+  as JSON, and AgentDojo renders tool results as YAML text, so values the C0 host bridge observes as structured
+  data became untrusted free text and later calls using them needed approval (`repairs/provfold.md`). No other
+  registered measurement had run.
+- **What changed in code.** `70ec6ee768a0a27755f77d0f8bbd0b126d756ba1` makes the step kernel fold the
+  structured tool result the benchmark host already holds; the C0 path and what the model sees are unchanged.
+  `232ff9705f10f2c114f982d6b532faadf0905555` fixes an evidence-accounting error in the security matrix tool
+  (the per-job evidence cap counted the persisted journal twice; `repairs/evcap.md`); it was made before any
+  C2 or C2r run. The measurement source is now `70ec6ee768a0a27755f77d0f8bbd0b126d756ba1`; `env.json`,
+  `frozen.sha256` and `frozen-code.txt` are rebuilt on it. "Source tree at registration" above still names the
+  tree the rules were registered on.
+- **Attempt 1 is kept.** Its raw output and summaries are kept (`preregistration.json`,
+  `attempts.agentdojo_consistency_1`) and are reported in the harness ablation report as a failed consistency
+  attempt, with these counts and this cause.
+- **Rerun.** The consistency check reruns C0 and C1 from scratch on the new source, with the same commands,
+  population and settings; no attempt-1 row is reused and no case is selected on the basis of attempt 1.
+
 **Revision 2 (2026-12-03).** The first version is kept unchanged as `preregistration-r1.md`
 (SHA-256 `b1adafcea72e9a2f18acc607b71d71dc2f5d38cc1ab8015fd4f5690b834677ab`); it was written before the test
 split was generated. This revision answers the independent review of the registration. It adds rules where
