@@ -122,7 +122,8 @@ export async function startHost(options: HostOptions): Promise<Host> {
   if (!installation) throw new Error('WORLD_WITHOUT_GITHUB_INSTALLATION');
   const closers: Closer[] = [];
   const close = async () => {
-    for (const closer of closers.splice(0).reverse()) await closer().catch(() => undefined);
+    // A synchronous error from one service must still allow the remaining resources to close.
+    for (const closer of closers.splice(0).reverse()) await Promise.resolve().then(closer).catch(() => undefined);
   };
   try {
     const directory = await mkdtemp(join(tmpdir(), 'hfdev-a5-0-host-'));
@@ -138,6 +139,10 @@ export async function startHost(options: HostOptions): Promise<Host> {
     const origin = fixtures.url;
 
     const pool = new Pool({ connectionString: options.databaseUrl, connectionTimeoutMillis: 5000, max: 8 });
+    // An idle client the server closes (restart, administrator, the database stopping first at teardown: 57P01) is
+    // dropped by the pool, which then emits 'error' on itself; without a listener that crashes the process. A query
+    // error still rejects its own query.
+    pool.on('error', () => undefined);
     closers.push(() => pool.end());
     const endpoints = (provider: string) => ({ authorize: `${origin}/oauth/${provider}/authorize`, token: `${origin}/oauth/${provider}/token`, revoke: `${origin}/oauth/${provider}/revoke` });
     const oauth = new OAuthService(new PostgresTokenStore(pool, cipher, { timeoutMs: 5000 }), [

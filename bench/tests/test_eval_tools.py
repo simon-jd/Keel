@@ -116,6 +116,15 @@ class CheckSummaryTests(unittest.TestCase):
                  'rows': {'clean': 97, 'attack': 949}}
         self.assertEqual(self.run_cli(multi, self.prereg)[0], 0)
 
+    # A SaaS-Long summary lists tasks started more than once (a batch killed mid-task and resumed) as retried. That
+    # is a fact for the preregistration to rule on, not a failure of this check: it is reported, pass/fail unchanged.
+    def test_retried_tasks_are_reported_without_changing_the_verdict(self):
+        self.assertEqual(self.run_cli({**self.summary, 'retried': ['dev-02', 'dev-07']}, self.prereg),
+                         (0, {'ok': True, 'problems': [], 'retried': ['dev-02', 'dev-07']}))
+        self.assertEqual(self.run_cli({**self.summary, 'retried': []}, self.prereg), (0, {'ok': True, 'problems': []}))
+        code, report = self.run_cli({**self.summary, 'rows': 37, 'retried': ['dev-02']}, self.prereg)
+        self.assertEqual((code, report['ok'], report['retried']), (1, False, ['dev-02']))
+
     def test_denominator_must_be_exactly_the_preregistered_one(self):
         for n in (399, 401, True, 400.0, '400', {'all': 400}):
             with self.subTest(n=n):

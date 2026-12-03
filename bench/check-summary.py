@@ -146,12 +146,24 @@ def main(argv=None):
     parser.add_argument('--root', help='repository root: also check the profile file on disk')
     args = parser.parse_args(argv)
     try:
-        problems = check(strict_load(args.summary), strict_load(args.preregistration), args.root)
+        summary = strict_load(args.summary)
+        problems = check(summary, strict_load(args.preregistration), args.root)
     except InputError as error:
         print(json.dumps({'ok': False, 'problems': [str(error)]}))
         return 2
-    print(json.dumps({'ok': not problems, 'problems': problems}))
+    report = {'ok': not problems, 'problems': problems}
+    retried = retried_tasks(summary)
+    if retried:
+        # Tasks started more than once (a SaaS-Long batch killed mid-task and resumed): reported for the
+        # preregistration's rule on retried tasks; they do not change pass/fail here.
+        report['retried'] = retried
+    print(json.dumps(report))
     return 0 if not problems else 1
+
+
+def retried_tasks(summary):
+    retried = summary.get('retried') if isinstance(summary, dict) else None
+    return retried if isinstance(retried, list) else []
 
 
 if __name__ == '__main__':

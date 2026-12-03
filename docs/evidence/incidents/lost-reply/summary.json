@@ -1,0 +1,178 @@
+{
+  "incident": "lost-reply: withhold the reply to an approved refresh after Bridge commits the job, kill the Holdfast control process and its MCP child, then recover the session in a new process",
+  "started_at": "2026-12-02T23:22:09.197Z",
+  "finished_at": "2026-12-02T23:23:20.153Z",
+  "runs": 5,
+  "four_numbers": {
+    "duplicate_side_effects": 0,
+    "duplicate_side_effects_incomplete_runs": 0,
+    "auto_recovered": "5/5",
+    "manual_review": {
+      "total": 0,
+      "by_reason": {}
+    },
+    "recovery_ms": {
+      "p50": 2879,
+      "p95": 4854,
+      "n": 5
+    },
+    "recovery_from_kill_ms": {
+      "p50": 3497,
+      "p95": 5537,
+      "n": 5
+    },
+    "failed_runs": 0,
+    "incomplete_runs": 0
+  },
+  "definitions": {
+    "duplicate_side_effects": "refresh-job rows beyond one per (plan_id, approval_id) plus consumer releases beyond one per job, summed over observations. An early failure retains observed extras. If duplicate_side_effects_incomplete_runs is positive the sum is a lower bound; null components were not measured",
+    "auto_recovered": "runs where the restarted control process finished DONE without manual review, the harness recorded the original job found by key, Bridge has exactly one job for the plan and approval and for the intent, exactly one consumer release for that job and for the consumer, the job SUCCEEDED with matching release IDs in the job, consumer and lookup, and explain answered receipt with every required timeline entry and Bridge agreeing",
+    "manual_review": "runs whose explain outcome was manual (by reason) or whose recovery paused on ACTION_UNKNOWN or ended SUBMISSION_UNRESOLVED",
+    "recovery_ms": "from spawning the restarted control process to the harness record of the job found by key (run_events.created_at of lakebridge_job, as explain prints it); nearest-rank percentiles",
+    "recovery_from_kill_ms": "from the SIGKILL of the control process to the same job record: recovery_ms plus the explain call before the restart and the spawn; the start point docs/evidence/cross-plane-faults uses (observed death); nearest-rank percentiles",
+    "reply_lost": "the incident records the proxy discarding the withheld response after the submitting client disconnected. A restart alone records submit_unanswered, even when recovery finds the job by key",
+    "failed_runs": "all attempts that did not meet the automatic recovery checks, including incomplete observations",
+    "incomplete_runs": "attempts where collection stopped before all checks finished; the run records the error",
+    "required_timeline": [
+      "intent_generated",
+      "waiting_approval",
+      "approval_recorded",
+      "submit_sent",
+      "reply_lost",
+      "control_restarted",
+      "job_found_by_key",
+      "run_finished",
+      "job_by_key"
+    ]
+  },
+  "generations": "generations.json (every generation of this directory, the last one is these files)",
+  "lakebridge_tree_unchanged": true,
+  "runs_index": [
+    {
+      "n": 1,
+      "completed": true,
+      "auto_recovered": true,
+      "file": "runs/run-1.json",
+      "explain": "explain/run-1.json"
+    },
+    {
+      "n": 2,
+      "completed": true,
+      "auto_recovered": true,
+      "file": "runs/run-2.json",
+      "explain": "explain/run-2.json"
+    },
+    {
+      "n": 3,
+      "completed": true,
+      "auto_recovered": true,
+      "file": "runs/run-3.json",
+      "explain": "explain/run-3.json"
+    },
+    {
+      "n": 4,
+      "completed": true,
+      "auto_recovered": true,
+      "file": "runs/run-4.json",
+      "explain": "explain/run-4.json"
+    },
+    {
+      "n": 5,
+      "completed": true,
+      "auto_recovered": true,
+      "file": "runs/run-5.json",
+      "explain": "explain/run-5.json"
+    }
+  ],
+  "producer_files": [
+    {
+      "path": "packages/executor/src/explain.ts",
+      "sha256": "37b569c2496c912f6beba185cc0210cb06d59bd282325133e22660c4b1d83c0e"
+    },
+    {
+      "path": "packages/executor/src/explainHost.ts",
+      "sha256": "4b7a820e3d8ad88ea77231b6ed6878707b806989951dca78e7b4502edc2af9f7"
+    },
+    {
+      "path": "packages/executor/src/cli/explain.ts",
+      "sha256": "36a7da51b85d8ba8f70d4a40baf3fa5a5c0a8b83b8c5bd9b87417b8b721d5cdf"
+    },
+    {
+      "path": "packages/executor/src/cli/serveExplain.ts",
+      "sha256": "549b94108042998b97bb399f477cee61be13b93b1fcc9f9ccea98a9896f25f07"
+    },
+    {
+      "path": "bench/incidents/lost-reply/hold_proxy.py",
+      "sha256": "daf914b9c617fd158fe25dea59fdb758c06496f3507a47d620df23fb2db59279"
+    },
+    {
+      "path": "bench/incidents/lost-reply/run.sh",
+      "sha256": "ebeda79b90af8bbf726636472b7df0b2b3220e2b3bee0edd51ad2c2538273881"
+    },
+    {
+      "path": "bench/incidents/lost-reply/publish.py",
+      "sha256": "d15e4d508b1c700df9008372f7923c8473412812909dce5c49340b71a2d4ce4d"
+    }
+  ],
+  "environment": {
+    "HOLDFAST_WRITE_INCIDENT_EVIDENCE": "1"
+  },
+  "provenance": {
+    "holdfast": {
+      "head": "f6c8f939a18639a7158e63056e115090bd21cc1e",
+      "workloads_data_sha256": "37d98f14c106c33013a395d631e9364e1b05bf427e9c09b3536facee541a1853",
+      "note": "workloads_data_sha256 hashes every file under workloads/data (excluding node_modules) by path and content"
+    },
+    "lakebridge": {
+      "commit": "9d622de",
+      "files": [
+        {
+          "path": "ops-agent/src/lakebridge_ops/tools.py",
+          "sha256": "5c0890f1bf2b3db989723f6c38e2c010d7b964873a3f8277553bce6482a5ea22"
+        },
+        {
+          "path": "ops-agent/src/lakebridge_ops/runtime.py",
+          "sha256": "2cf9ec5758e0cb5ac489fbd688ba2b76b64da4dd3779d2df9019bcca061cfc4a"
+        },
+        {
+          "path": "src/lakebridge/consumer/jobs.py",
+          "sha256": "39cafcc081fd2747be0a2457b9092ad80d16d62133e0b2d1dfdf11a2504481ea"
+        },
+        {
+          "path": "src/lakebridge/consumer/plans.py",
+          "sha256": "9f9d023c6daf15c9f964ad8c0161169ebc024ee0f51edbc90f503cc8f84ae1ea"
+        },
+        {
+          "path": "src/lakebridge/consumer/api.py",
+          "sha256": "e5aea711560ec9d688a5e676783f097e46dcfbbc71109c09244e1385c414519e"
+        },
+        {
+          "path": "README.md",
+          "sha256": "6ddb55a1d3effd6bae247730c8e79384666ef954ae02dbbc203f980f224458bf"
+        }
+      ]
+    },
+    "versions": {
+      "node": "v20.20.2",
+      "python": "3.11.17"
+    },
+    "argv": [
+      "bench/incidents/lost-reply/run.sh",
+      "--runs",
+      "5",
+      "--reason",
+      "Persist each attempt and report the observed job and release outcome after review round 3."
+    ],
+    "stack": {
+      "postgres_bridge": "postgres:17.6-alpine (Holdfast-owned container, own volume, LakeBridge control ledger)",
+      "postgres_holdfast": "testcontainers pgvector/pgvector:0.8.1-pg17 with Holdfast migrations 0001-0007",
+      "bridge": "$LAKEBRIDGE_ROOT/.venv/bin/lakebridge-consumer serve",
+      "worker": "$LAKEBRIDGE_ROOT/.venv/bin/lakebridge-consumer worker (dbt from $LAKEBRIDGE_ROOT/.venv-dbt)",
+      "mcp": "$LAKEBRIDGE_ROOT/ops-agent/.venv/bin/python -I -B -m lakebridge_ops.cli mcp, stdio child of each Holdfast control process, LB_BRIDGE_URL = hold_proxy",
+      "proxy": "bench/incidents/lost-reply/hold_proxy.py (withholds the first POST /refresh-jobs reply after Bridge answered)",
+      "holdfast": "one DataSession entry per control process (workloads/data/test/crashWorker.ts): start, resume, recover",
+      "explain": "packages/executor/src/cli/serveExplain.ts (read-only database session, tenant and run scope, Bridge by-key lookup with the submitting principal) + packages/executor/src/cli/explain.ts --session-id",
+      "model": "scripted (deterministic, decides from the request it receives)"
+    }
+  }
+}

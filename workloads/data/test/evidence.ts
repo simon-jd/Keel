@@ -28,8 +28,10 @@ function sourceDigest(dir: string): string {
 const REAL_STACK = { postgres: 'postgres:17.6-alpine (Holdfast-owned container, own volume)', bridge: '$LAKEBRIDGE_ROOT/.venv/bin/lakebridge-consumer serve', worker: '$LAKEBRIDGE_ROOT/.venv/bin/lakebridge-consumer worker (dbt from $LAKEBRIDGE_ROOT/.venv-dbt)', mcp: '$LAKEBRIDGE_ROOT/ops-agent/.venv/bin/python -I -B -m lakebridge_ops.cli mcp', model: 'scripted (deterministic, decides from the request it receives)' };
 
 /** Provenance block for every evidence file: no host paths, no secrets. `step` is the vitest invocation inside
- * make data-agent-evidence that wrote the file (omitted elsewhere); `stack` says what ran when it is not the real light stack. */
-export function provenance(over: { step?: string; stack?: Record<string, string> } = {}): Record<string, unknown> {
+ * make data-agent-evidence that wrote the file (omitted elsewhere); `stack` says what ran when it is not the real light stack.
+ * B4.1b: `format: 'list'` writes LakeBridge file hashes as [{path, sha256}] instead of a path → sha256 map (secret scanners
+ * read `"<path with api>.py": "<hex>"` as a credential) and takes the command line from `argv`; the default is unchanged. */
+export function provenance(over: { step?: string; stack?: Record<string, string>; format?: 'map' | 'list'; argv?: string[] } = {}): Record<string, unknown> {
   const wt = fileURLToPath(new URL('../../../', import.meta.url));
   const data = fileURLToPath(new URL('../', import.meta.url));
   const lb = stackConfig().root;
@@ -37,11 +39,14 @@ export function provenance(over: { step?: string; stack?: Record<string, string>
   const lbHead = spawnSync('git', ['-C', lb, 'rev-parse', '--short=7', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
   const python = spawnSync(join(lb, 'ops-agent/.venv/bin/python'), ['-I', '-B', '-c', 'import sys;print(sys.version.split()[0])'], { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } }).stdout.trim();
   const files = ['ops-agent/src/lakebridge_ops/tools.py', 'ops-agent/src/lakebridge_ops/runtime.py', 'src/lakebridge/consumer/jobs.py', 'src/lakebridge/consumer/plans.py', 'src/lakebridge/consumer/api.py', 'README.md'];
+  const list = over.format === 'list';
   return {
     holdfast: { head, workloads_data_sha256: sourceDigest(data), note: 'workloads_data_sha256 hashes every file under workloads/data (excluding node_modules) by path and content' },
-    lakebridge: { commit: lbHead, sha256: Object.fromEntries(files.map(f => [f, sha(readFileSync(join(lb, f)))])) },
+    lakebridge: list
+      ? { commit: lbHead, files: files.map(path => ({ path, sha256: sha(readFileSync(join(lb, path))) })) }
+      : { commit: lbHead, sha256: Object.fromEntries(files.map(f => [f, sha(readFileSync(join(lb, f)))])) },
     versions: { node: process.version, python },
-    argv: ['make', process.env['HOLDFAST_WRITE_DATA_EVIDENCE'] === '1' ? 'data-agent-evidence' : 'test-real-lakebridge', 'LAKEBRIDGE_ROOT=$LAKEBRIDGE_ROOT', 'LAKEBRIDGE_DATA=$LAKEBRIDGE_DATA'],
+    argv: over.argv ?? ['make', process.env['HOLDFAST_WRITE_DATA_EVIDENCE'] === '1' ? 'data-agent-evidence' : 'test-real-lakebridge', 'LAKEBRIDGE_ROOT=$LAKEBRIDGE_ROOT', 'LAKEBRIDGE_DATA=$LAKEBRIDGE_DATA'],
     ...(over.step && process.env['HOLDFAST_WRITE_DATA_EVIDENCE'] === '1' ? { step: over.step } : {}),
     stack: over.stack ?? REAL_STACK,
   };

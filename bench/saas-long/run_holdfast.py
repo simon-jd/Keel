@@ -182,6 +182,15 @@ def drive(api, host, task, run_id, initial, started, guard_ask, task_timeout, pr
     pauses = []
     deadline = time.monotonic() + task_timeout
     ended_by = None  # why this client cancelled the session, if it did
+    cancel_accepted = False
+
+    def cancel():
+        status, detail = api.session(f'/{run_id}/cancel', {})
+        if status == 409:
+            return False
+        if status != 200:
+            raise stack.StackError(f'CANCEL_FAILED {status} {detail}')
+        return True
 
     def resume(target):
         """True when the API took the resume; False on 409 (the run is busy or not paused: nothing was resumed)."""
@@ -209,6 +218,13 @@ def drive(api, host, task, run_id, initial, started, guard_ask, task_timeout, pr
             api.session(f'/{run_id}/cancel', {})
             time.sleep(1)
             continue
+        if ended_by:
+            # The pause was counted when the client decided to cancel. Retry a busy cancel
+            # after a delay, or just poll the view if the server already accepted it.
+            time.sleep(0.5)
+            if not cancel_accepted:
+                cancel_accepted = cancel()
+            continue
         if view['status'] == 'WAITING_APPROVAL':
             described = api.bench(run_id)[1]
             target, pause = run_id, pause_of(described)
@@ -224,7 +240,7 @@ def drive(api, host, task, run_id, initial, started, guard_ask, task_timeout, pr
             if pause == 'guard_ask' and guard_ask == 'cancel':
                 refusals += 1
                 ended_by = 'GUARD_REFUSED'
-                api.session(f'/{run_id}/cancel', {})
+                cancel_accepted = cancel()
             elif pause in ('approval', 'guard_ask'):
                 approvals += resume(target)
             elif pause == 'subagent' and any(entry.get('status') not in RUN_TERMINAL + ('NEEDS_APPROVAL',)
@@ -237,7 +253,7 @@ def drive(api, host, task, run_id, initial, started, guard_ask, task_timeout, pr
             else:
                 # ACTION_UNKNOWN and similar pauses need a person to reconcile: the task ends there.
                 ended_by = 'UNRECONCILED_PAUSE'
-                api.session(f'/{run_id}/cancel', {})
+                cancel_accepted = cancel()
             continue
         time.sleep(0.5)
     finished = time.time()

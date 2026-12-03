@@ -1,0 +1,108 @@
+{
+  "n": 2,
+  "completed": true,
+  "ids": {
+    "run_id": "c79104d6-df90-4bd3-ba7d-cba4c4114072",
+    "consumer": "inc2_<rand>",
+    "plan_id": "plan_fea30485ceec43dfa3290151a4c4d7cd",
+    "intent_id": "ops_4aa88e1e201e6aff2543f7c482148fc1abc98ccc",
+    "approval_id": "approval_eb7e9cb5358b47989d64ca26d397616e",
+    "job_id": "job_a1fb82116a25b0d20635d9dfc45abedcc76762ad",
+    "consumer_release_id": "cr_a1fb82116a25b0d20635d9dfc45abedcc76762ad"
+  },
+  "steps": {
+    "paused": {
+      "status": "NEEDS_APPROVAL",
+      "errorCode": "APPROVAL_REQUIRED"
+    },
+    "approved": {
+      "at": "2026-12-02T23:22:30.918Z",
+      "http": 201
+    },
+    "reply_held": {
+      "at": "2026-12-02T23:22:34.241Z",
+      "route": "POST /refresh-jobs",
+      "status": 202,
+      "job_state": "PENDING",
+      "jobs_in_bridge": 1,
+      "job_bound_to_intent": true
+    },
+    "killed": {
+      "at": "2026-12-02T23:22:34.306Z",
+      "holdfast_signal": "SIGKILL",
+      "holdfast_result_printed": false,
+      "mcp_children_killed": 1,
+      "survivors": 0
+    },
+    "after_kill": {
+      "reply_discarded": "client_gone",
+      "run_status": "RUNNING",
+      "submits": 1,
+      "job_recorded": false
+    },
+    "explain_before_restart": {
+      "exit_code": 3,
+      "code": "explain_unsettled"
+    },
+    "recovered": {
+      "spawned_at": "2026-12-02T23:22:34.989Z",
+      "status": "DONE",
+      "tool_calls": 6,
+      "exit": 0
+    },
+    "final": {
+      "job_state": "SUCCEEDED",
+      "job_row_state": "SUCCEEDED",
+      "consumer_release_matches": true,
+      "harness_job": {
+        "via": "lookup",
+        "same_job": true
+      },
+      "harness_terminal": null,
+      "submits": 1,
+      "job_records": 1
+    }
+  },
+  "counts": {
+    "proxy_routes": {
+      "POST /comparisons": 2,
+      "GET /comparisons/:id": 2,
+      "POST /refresh-plans": 1,
+      "GET /refresh-jobs/by-key": 3,
+      "POST /refresh-jobs": 1,
+      "GET /refresh-jobs/:id": 2
+    },
+    "proxy_held": 1,
+    "jobs_for_plan_approval": 1,
+    "jobs_for_intent": 1,
+    "releases_for_job": 1,
+    "releases_for_consumer": 1,
+    "consumer_generation": 1,
+    "refresh_job_posts_reaching_bridge": 1,
+    "restart_records": 1
+  },
+  "recovery_ms": 4854,
+  "recovery_from_kill_ms": 5537,
+  "recover_wall_ms": 5405,
+  "auto_recovered": true,
+  "manual_review": null,
+  "duplicate_side_effects": {
+    "extra_jobs_per_plan_approval": 0,
+    "extra_releases_per_job": 0
+  },
+  "explain": {
+    "exit_code": 0,
+    "outcome": "receipt",
+    "missing": [],
+    "bridge": {
+      "intentId": "ops_4aa88e1e201e6aff2543f7c482148fc1abc98ccc",
+      "found": true,
+      "jobId": "job_a1fb82116a25b0d20635d9dfc45abedcc76762ad",
+      "planId": "plan_fea30485ceec43dfa3290151a4c4d7cd",
+      "approvalId": "approval_eb7e9cb5358b47989d64ca26d397616e",
+      "state": "SUCCEEDED",
+      "consumerRelease": "cr_a1fb82116a25b0d20635d9dfc45abedcc76762ad",
+      "agrees": true
+    }
+  }
+}

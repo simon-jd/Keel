@@ -553,6 +553,9 @@ importers:
       '@modelcontextprotocol/client':
         specifier: 2.4.0
         version: 2.4.0
+      executor:
+        specifier: workspace:*
+        version: link:../../packages/executor
       mcp-common:
         specifier: workspace:*
         version: link:../../packages/mcp-servers/common

@@ -19,8 +19,9 @@ WORLD = json.loads((HERE / 'dev' / CALENDAR['world']).read_text())
 class FakeApi:
     """The sessions API, the bench view and the fixture admin routes, scripted per test."""
 
-    def __init__(self, statuses, pauses=(), output='', final=None, unfit=(), codes=(), resume_statuses=()):
+    def __init__(self, statuses, pauses=(), output='', final=None, unfit=(), codes=(), resume_statuses=(), cancel_statuses=()):
         self.statuses = list(statuses)
+        self.cancel_statuses = list(cancel_statuses)  # HTTP status of each cancel (default 200)
         self.pauses = list(pauses)
         self.codes = list(codes)  # the bench view's errorCode for each pause read
         self.resume_statuses = list(resume_statuses)  # HTTP status of each resume (default 200)
@@ -46,6 +47,10 @@ class FakeApi:
             code = self.resume_statuses.pop(0)
             if code != 200:
                 return code, {'error': {'code': 'RUN_BUSY' if code == 409 else 'INTERNAL'}}
+        if path.endswith('/cancel') and self.cancel_statuses:
+            code = self.cancel_statuses.pop(0)
+            if code != 200:
+                return code, {'error': 'RUN_BUSY' if code == 409 else 'INTERNAL'}
         if path.endswith('/resume') or path.endswith('/cancel'):
             if path.endswith('/cancel'):
                 self.statuses = ['CANCELLED']
@@ -223,6 +228,48 @@ class RunTaskTests(unittest.TestCase):
         self.assertEqual((row['status'], row['approvals']), ('DONE', 1))
         self.assertEqual(len([c for c in api.calls if c[0] == 'session' and c[1].endswith('/resume')]), 2)
         self.assertTrue(sleep.called)
+
+    # The cancel route answers 409 RUN_BUSY while the run or a child is busy. The client already decided to end the
+    # task: it counts that pause once, keeps the reason, and retries the cancel after a pause instead of re-reading
+    # and re-counting the same pause on every pass.
+    def test_a_cancel_refused_as_busy_counts_the_pause_once_and_is_retried_after_a_pause(self):
+        cases = [('other', None, 'UNRECONCILED_PAUSE', 0), ('approval', 'ACTION_UNKNOWN', 'UNRECONCILED_PAUSE', 0), ('guard_ask', None, 'GUARD_REFUSED', 1)]
+        for pause, code, reason, refusals in cases:
+            with self.subTest(pause=pause, code=code):
+                api = FakeApi(['WAITING_APPROVAL'], pauses=[pause] * 8, codes=[code] * 8, cancel_statuses=[409] * 5 + [200])
+                with tempfile.TemporaryDirectory() as folder, mock.patch.object(run_holdfast.time, 'sleep') as sleep:
+                    row, _ = run_holdfast.run_task(api, FakeHost(folder, []), CALENDAR, HERE / 'dev', 'C1', 'cancel', 60)
+                cancels = [c for c in api.calls if c[0] == 'session' and c[1].endswith('/cancel')]
+                self.assertEqual(len(cancels), 6)
+                self.assertGreaterEqual(sleep.call_count, 5)
+                # the pause is described once; the second read is the usage read after the run ended
+                self.assertEqual([c for c in api.calls if c[0] == 'bench' and not c[1].endswith('?full=1')], [('bench', RUN)] * 2)
+                self.assertEqual((row['status'], row['failure_reason'], row['error_code']), ('CANCELLED', reason, reason))
+                self.assertEqual((row['pauses'], row['guard_refusals'], row['approvals']), ([pause if code is None else 'other'], refusals, 0))
+
+    def test_a_taken_cancel_whose_view_has_not_settled_is_polled_with_a_pause(self):
+        class SlowCancel(FakeApi):
+            def session(self, path='', body=None, timeout=60):
+                code, answer = super().session(path, body, timeout)
+                if path.endswith('/cancel') and not getattr(self, 'slowed', False):
+                    self.slowed = True  # the first cancel is taken, but the view shows the pause twice more
+                    self.statuses = ['WAITING_APPROVAL', 'WAITING_APPROVAL', 'CANCELLED']
+                return code, answer
+        api = SlowCancel(['WAITING_APPROVAL'], pauses=['other'] * 4)
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(run_holdfast.time, 'sleep') as sleep:
+            row, _ = run_holdfast.run_task(api, FakeHost(folder, []), CALENDAR, HERE / 'dev', 'C1', 'cancel', 60)
+        cancels = [c for c in api.calls if c[0] == 'session' and c[1].endswith('/cancel')]
+        self.assertEqual(len(cancels), 1)
+        self.assertGreaterEqual(sleep.call_count, 1)
+        self.assertEqual((row['pauses'], row['failure_reason'], row['status']), (['other'], 'UNRECONCILED_PAUSE', 'CANCELLED'))
+
+    def test_a_cancel_error_after_a_busy_retry_reaches_the_failed_task(self):
+        api = FakeApi(['WAITING_APPROVAL'], pauses=['other'], cancel_statuses=[409, 500, 200])
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(run_holdfast.time, 'sleep'):
+            with self.assertRaisesRegex(run_holdfast.stack.StackError, 'CANCEL_FAILED 500') as raised:
+                run_holdfast.run_task(api, FakeHost(folder, []), CALENDAR, HERE / 'dev', 'C1', 'cancel', 60)
+        self.assertEqual(raised.exception.run_id, RUN)
+        self.assertEqual(api.cancel_statuses, [200])
 
     def test_a_resume_that_fails_raises_with_the_run_id(self):
         api = FakeApi(['WAITING_APPROVAL'], pauses=['approval'], resume_statuses=[500])

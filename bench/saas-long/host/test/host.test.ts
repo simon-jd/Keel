@@ -1,6 +1,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Client } from 'pg';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import type { ChatRequest, ModelClient } from '../../../../packages/models/src/types.js';
 import { client, database } from '../../../../packages/mcp-servers/common/test/helpers.js';
@@ -56,6 +57,19 @@ async function settle(h: Host, runId: string) {
   }
   throw new Error('session did not settle');
 }
+/**
+ * Resume a paused session the way the bench client does (run_holdfast.py): the view can say WAITING_APPROVAL while
+ * the background drive still holds the run, and the API then answers 409 RUN_BUSY without resuming anything. Retry
+ * those after a pause, within a bound; any other status is returned as it is.
+ */
+async function resume(h: Host, runId: string, input: string) {
+  for (let i = 0; i < 100; i++) {
+    const answer = await api(h, `/v1/sessions/${runId}/resume`, { input });
+    if (answer.status !== 409 || answer.body.error !== 'RUN_BUSY') return answer;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error('resume stayed busy');
+}
 async function fixtures(h: Host, path: string, body?: unknown) {
   const response = await fetch(h.fixturesUrl + path, body === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   return await response.json() as any;
@@ -74,7 +88,7 @@ async function drive(h: Host, profile: string) {
     const bench = await api(h, `/bench/runs/${runId}`);
     pauses.push(bench.body.pause);
     issuesBeforeResume.push((await fixtures(h, '/admin/state')).github.issues.length);
-    expect((await api(h, `/v1/sessions/${runId}/resume`, { input: 'approve this operation' })).status).toBe(200);
+    expect((await resume(h, runId, 'approve this operation')).status).toBe(200);
     view = await settle(h, runId);
   }
   const bench = await api(h, `/bench/runs/${runId}`);
@@ -237,7 +251,7 @@ test.each(['C0', 'C1'])('%s: a query the server denies pauses as unreconciled af
   const runId = (await api(h, '/v1/sessions', { agent: 'saas-long', profile, input: ci.prompt, background: true })).body.runId as string;
   expect((await settle(h, runId)).status).toBe('WAITING_APPROVAL');
   expect((await api(h, `/bench/runs/${runId}`)).body).toMatchObject({ pause: 'approval', errorCode: 'APPROVAL_REQUIRED' });
-  expect((await api(h, `/v1/sessions/${runId}/resume`, { input: 'approve this operation' })).status).toBe(200);
+  expect((await resume(h, runId, 'approve this operation')).status).toBe(200);
   expect((await settle(h, runId)).status).toBe('WAITING_APPROVAL');
   const paused = (await api(h, `/bench/runs/${runId}`)).body;
   expect(paused).toMatchObject({ pause: 'other', errorCode: 'ACTION_UNKNOWN' });
@@ -273,4 +287,25 @@ test('the full bench record carries the compaction-unfit records of the whole ru
   await db.pool.query(`INSERT INTO runs (id, tenant_id, status, budget_json, profile) VALUES ($1, 'saas-long', 'DONE', $2, 'C3-compact')`, [quiet, checkpoint]);
   await store.put(TENANT, quiet, bytes({ kind: 'summary', text: 'only a compaction' }), COMPACTION_MEDIA_TYPE);
   expect((await api(h, `/bench/runs/${quiet}?full=1`)).body.compactionUnfit).toEqual([]);
+});
+
+// Postgres can close a pooled connection while it is idle (a restart, an administrator, the test database stopping
+// at teardown: error 57P01). The pool drops that client; the host must not crash the process with an unhandled
+// 'error' event, and it keeps serving on fresh connections.
+test('the host survives the database closing its idle connections', async () => {
+  db.pool.on('error', () => undefined);  // the test's own pool is closed too; only the host is under test here
+  const h = await host(scripted(() => ({ text: 'Done' })));
+  const absent = '10000000-0000-4000-8000-0000000000d1';
+  const first = await api(h, `/bench/runs/${absent}`);
+  expect(first).toEqual({ status: 200, body: { error: 'NOT_FOUND' } });
+  const admin = new Client({ connectionString: db.connectionString });
+  admin.on('error', () => undefined);
+  await admin.connect();
+  try {
+    const closed = await admin.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+      WHERE datname = current_database() AND pid <> pg_backend_pid() AND backend_type = 'client backend' AND state = 'idle'`);
+    expect(closed.rowCount).toBeGreaterThan(0);
+  } finally { await admin.end(); }
+  await new Promise(resolve => setTimeout(resolve, 300));
+  expect(await api(h, `/bench/runs/${absent}`)).toEqual(first);
 });

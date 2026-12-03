@@ -49,8 +49,11 @@ Production behaviour behind defect 2, kept (decision in the A5.0 amendment of 20
   verb (get, read, list, search, lookup, fetch, find, describe) as a side effect, so every salesforce.query needs one
   confirmation in every Holdfast profile, C0 included: in pass 3, C2 dev-02 confirmed 50 queries, C2r dev-02 30,
   each C3 profile's dev-02 20. The client approves them under the fixed policy and counts them in approvals.
-- When a call that needed a confirmation fails, its outcome is unknown (ACTION_UNKNOWN); when any other tool fails,
-  the run ends TOOL_ERROR (Keel's loop.ts and the kernel do the same). In Holdfast the model never sees a tool error.
+- External tool execution failures normally end the run with TOOL_ERROR or, for calls requiring confirmation,
+  leave the outcome unknown (ACTION_UNKNOWN). The client ends a denied query with UNRECONCILED_PAUSE. In these
+  cases the model never receives the execution error. The kernel does return PRECONDITION_FAILED from
+  salesforce.update_case_status and google.update_event, invalid calls (UNKNOWN_TOOL or INVALID_TOOL_ARGS),
+  and internal tool refusals such as spawn_agent's MISSING_EVIDENCE as tool messages.
   Deep Agents (langchain-mcp-adapters' default) returns an MCP tool error to the model as failed tool output; in
   pass 3 its built-in read_file errors went back to the model 15 times in dev-02. The comparison of task 5.3 has to
   report this difference; the preregistration (PLAN-A5, A5.1) states it.

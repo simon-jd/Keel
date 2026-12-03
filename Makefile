@@ -58,6 +58,7 @@ test-bench:
 	cd $(ROOT)/bench/saas-long && $(BENCH_PY) -m unittest discover -s tests
 	cd $(ROOT)/bench/write-staleness && $(BENCH_PY) -m unittest discover -s tests
 	cd $(ROOT)/bench/cross-plane-faults && $(BENCH_PY) -m unittest discover -s tests
+	cd $(ROOT)/bench/incidents/lost-reply && $(BENCH_PY) -m unittest discover -s tests
 
 test-pii:
 	cd $(ROOT) && $(WITH_PII) $(BENCH_PY) -m unittest services.pii.tests.test_app
@@ -86,7 +87,7 @@ test-real: tools-check
 # B4.1a: the spec's eight tests, T-DIFF and the 12+2 scenarios against the real light stack (Holdfast-owned
 # PostgreSQL, LakeBridge's Bridge API, worker and dbt venv; LakeBridge read-only). Not part of `make test`.
 test-real-lakebridge: tools-check
-	mkdir -p $(LAKEBRIDGE_DATA) && cd $(ROOT) && $(LAKEBRIDGE_LOCK) env LAKEBRIDGE_STACK_LOCKED=1 HOLDFAST_REAL_LAKEBRIDGE=1 $(LAKEBRIDGE_ENV) $(PNPM) --filter data exec vitest run --no-file-parallelism --reporter=verbose test/fidelity.real.test.ts test/lakebridge.real.test.ts test/scenarios.real.test.ts
+	mkdir -p $(LAKEBRIDGE_DATA) && cd $(ROOT) && $(LAKEBRIDGE_LOCK) env LAKEBRIDGE_STACK_LOCKED=1 HOLDFAST_REAL_LAKEBRIDGE=1 $(LAKEBRIDGE_ENV) $(PNPM) --filter data exec vitest run --no-file-parallelism --reporter=verbose test/fidelity.real.test.ts test/lakebridge.real.test.ts test/scenarios.real.test.ts test/incident.real.test.ts
 
 # Rewrites docs/evidence/data-agent/ from the real scenarios, T-DIFF and the scripted crash matrix.
 data-agent-evidence: tools-check

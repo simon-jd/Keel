@@ -1,0 +1,148 @@
+[
+  {
+    "generation": 1,
+    "started_at": "2026-12-02T15:41:16Z",
+    "finished_at": "2026-12-02T15:43:41Z",
+    "runs": 5,
+    "four_numbers": {
+      "duplicate_side_effects": 0,
+      "auto_recovered": "5/5",
+      "manual_review": {
+        "total": 0,
+        "by_reason": {}
+      },
+      "recovery_ms": {
+        "p50": 7109,
+        "p95": 8620,
+        "n": 5
+      },
+      "recovery_from_kill_ms": null,
+      "failed_runs": 0
+    },
+    "summary_sha256": null,
+    "holdfast_head": "f6c8f939a18639a7158e63056e115090bd21cc1e",
+    "workloads_data_sha256": null,
+    "rerun_reason": null,
+    "note": "Entered by hand when generations.json was introduced, after the code review of generation 2, from the per-run log of generation 1 (kept on the generating host, not in this repository); its summary.json, runs/ and explain/ had been overwritten by generation 2. started_at and finished_at are the timestamp of its stack run directory and the last write of its log. recovery_from_kill_ms was not recorded: the log has each kill time but not the time of the job record. Code: the same as generation 2 except workloads/data/incident/main.ts, which did not write producer_files yet. Other jobs loaded the host heavily while it ran."
+  },
+  {
+    "generation": 2,
+    "started_at": "2026-12-02T15:48:00.619Z",
+    "finished_at": "2026-12-02T15:49:18.725Z",
+    "runs": 5,
+    "four_numbers": {
+      "duplicate_side_effects": 0,
+      "auto_recovered": "5/5",
+      "manual_review": {
+        "total": 0,
+        "by_reason": {}
+      },
+      "recovery_ms": {
+        "p50": 3517,
+        "p95": 4060,
+        "n": 5
+      },
+      "recovery_from_kill_ms": {
+        "p50": 4188,
+        "p95": 4686,
+        "n": 5
+      },
+      "failed_runs": 0
+    },
+    "summary_sha256": "1975e1e1d8c436eb8f36704a0ffa74660e67528448431efdd69ecc7e119c3a60",
+    "holdfast_head": "f6c8f939a18639a7158e63056e115090bd21cc1e",
+    "workloads_data_sha256": "7103244f25afe61466887f8044f0fb088aee733883e95906b74d7b2895c71974",
+    "rerun_reason": "summary.json gained producer_files (the sha256 of the evidence-producing files outside workloads/data); the incident, the stack and the counting were unchanged",
+    "note": "Entered by hand when generations.json was introduced, from generation 2's summary.json (summary_sha256), before generation 3 replaced the directory. Its recovery_from_kill_ms was computed then from its runs/ and explain/ files (steps.killed.at to the job_found_by_key entry)."
+  },
+  {
+    "generation": 3,
+    "started_at": "2026-12-02T18:47:17.166Z",
+    "finished_at": "2026-12-02T18:48:35.239Z",
+    "runs": 5,
+    "four_numbers": {
+      "duplicate_side_effects": 0,
+      "auto_recovered": "5/5",
+      "manual_review": {
+        "total": 0,
+        "by_reason": {}
+      },
+      "recovery_ms": {
+        "p50": 3072,
+        "p95": 3272,
+        "n": 5
+      },
+      "recovery_from_kill_ms": {
+        "p50": 3624,
+        "p95": 3932,
+        "n": 5
+      },
+      "failed_runs": 0
+    },
+    "summary_sha256": "e027f372a9b3709cd19bd1d8311ba4d733c990d9211c9a20cbc9b566f972a196",
+    "holdfast_head": "f6c8f939a18639a7158e63056e115090bd21cc1e",
+    "workloads_data_sha256": "57de58e0d615824414b0562e392c6d41336c97fe7b43946931a83899bd51b7a8",
+    "rerun_reason": "code review round 1 of this package: explain shows a submit the restart record lists as reply_lost only when recovery found the job by key with no second submit (else submit_unanswered); recover writes one restart record per stop; a failed step kills the resumed control process; recovery from the kill is reported; generations.json was introduced"
+  },
+  {
+    "generation": 4,
+    "started_at": "2026-12-02T20:52:52.637Z",
+    "finished_at": "2026-12-02T20:54:35.877Z",
+    "runs": 5,
+    "four_numbers": {
+      "duplicate_side_effects": 0,
+      "duplicate_side_effects_incomplete_runs": 0,
+      "auto_recovered": "5/5",
+      "manual_review": {
+        "total": 0,
+        "by_reason": {}
+      },
+      "recovery_ms": {
+        "p50": 4336,
+        "p95": 6686,
+        "n": 5
+      },
+      "recovery_from_kill_ms": {
+        "p50": 5003,
+        "p95": 8278,
+        "n": 5
+      },
+      "failed_runs": 0
+    },
+    "summary_sha256": "ea4dcd1a8bf71d13c05f6c06dd1ecf44930e3eccace8a0ebff4ba1e8b7faa07f",
+    "holdfast_head": "f6c8f939a18639a7158e63056e115090bd21cc1e",
+    "workloads_data_sha256": "82ba95d2b942fbb12eee7ff77a21b8fe41f4728e87e2676cdd6bdb29436a18ea",
+    "rerun_reason": "Record the proxy's observed discard, retain partial duplicate counts, and publish the complete evidence generation atomically."
+  },
+  {
+    "generation": 5,
+    "started_at": "2026-12-02T23:22:09.197Z",
+    "finished_at": "2026-12-02T23:23:20.153Z",
+    "runs": 5,
+    "four_numbers": {
+      "duplicate_side_effects": 0,
+      "duplicate_side_effects_incomplete_runs": 0,
+      "auto_recovered": "5/5",
+      "manual_review": {
+        "total": 0,
+        "by_reason": {}
+      },
+      "recovery_ms": {
+        "p50": 2879,
+        "p95": 4854,
+        "n": 5
+      },
+      "recovery_from_kill_ms": {
+        "p50": 3497,
+        "p95": 5537,
+        "n": 5
+      },
+      "failed_runs": 0,
+      "incomplete_runs": 0
+    },
+    "summary_sha256": "a2f7fc9232addd30377df7ab4419d619aace20728bda723e3dd3e76515895f41",
+    "holdfast_head": "f6c8f939a18639a7158e63056e115090bd21cc1e",
+    "workloads_data_sha256": "37d98f14c106c33013a395d631e9364e1b05bf427e9c09b3536facee541a1853",
+    "rerun_reason": "Persist each attempt and report the observed job and release outcome after review round 3."
+  }
+]
