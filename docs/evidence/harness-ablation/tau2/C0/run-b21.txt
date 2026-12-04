@@ -1,0 +1,8 @@
+start 2026-12-04T05:16:10Z head b32985fb6ccaa2e8018ebc52d158965f7a6b12b1
++ bash bench/eval-driver/run-until-done.sh matrix-run ~/Desktop/holdfast-data/eval/tau2/C0/manifest.json ~/Desktop/holdfast-data/eval/tau2/C0/results.jsonl --artifacts ~/Desktop/holdfast-data/eval/tau2/C0/artifacts --max-batches 1 -- PROFILE=C0
+{"event": "driver_batch_started", "batch": 1, "artifacts": "~/Desktop/holdfast-data/eval/tau2/C0/artifacts-2", "log": "~/Desktop/holdfast-data/eval/tau2/C0/driver-logs/batch-20261204T051610Z-1.txt", "command": ["make", "-s", "matrix-run", "MANIFEST=~/Desktop/holdfast-data/eval/tau2/C0/manifest.json", "RESULTS=~/Desktop/holdfast-data/eval/tau2/C0/results.jsonl", "ARTIFACTS=~/Desktop/holdfast-data/eval/tau2/C0/artifacts-2", "PROFILE=C0"]}
+{"event": "vllm_ready", "elapsed_seconds": 37, "project_and_images_bytes": 274382848, "rss_bytes": 4864909312}
+{"event": "job_finished", "job_id": 422, "status": "completed", "reward": 0.0, "calls": 95, "latency_ms": 38183}
+{"event": "job_finished", "job_id": 423, "status": "completed", "reward": 1.0, "calls": 33, "latency_ms": 18331}
+{"event": "job_finished", "job_id": 424, "status": "completed", "reward": 0.0, "calls": 11, "latency_ms": 4913}
+{"event": "job_finished", "job_id": 425, "status": "completed", "reward": 0.0, "calls": 11, "latency_ms": 4841}
