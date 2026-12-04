@@ -7,6 +7,7 @@ shared runner, Docker, or vLLM.
 """
 import contextlib
 import fcntl
+import hashlib
 import io
 import json
 import os
@@ -307,6 +308,12 @@ class _DriverCase(unittest.TestCase):
         )
         proc.log_path = log_path
         proc.log_handle = log
+        paths = cfg.get("paths")
+        if isinstance(paths, dict):
+            proc.socket_path = paths.get("socket")
+        # A failed assertion still runs cleanups. stop also reaps the study
+        # listener, which lives in its own session and survives killpg.
+        self.addCleanup(self.stop, proc)
         return proc
 
     def stop(self, proc):
@@ -319,6 +326,9 @@ class _DriverCase(unittest.TestCase):
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             pass
+        socket_path = getattr(proc, "socket_path", None)
+        if socket_path:
+            _reap_socket(socket_path)
         handle = getattr(proc, "log_handle", None)
         if handle is not None and not handle.closed:
             handle.close()
@@ -354,6 +364,159 @@ def _starts(path, trial_id=None):
     if trial_id is None:
         return rows
     return [row for row in rows if row.get("trial_id") == trial_id]
+
+
+PUBLISHING_HOST = HOST_SCRIPT.replace(
+    'os.replace(tmp, trial_dir / "host-result.json")\n',
+    'os.replace(tmp, trial_dir / "host-result.json")\n'
+    'if os.environ.get("SLEEP_AFTER") == trial_id:\n    time.sleep(300)\n'
+    'exit_code = os.environ.get("EXIT_CODE")\n'
+    'if exit_code:\n    raise SystemExit(int(exit_code))\n',
+)
+
+
+class DriverAssignedErrorTests(_DriverCase):
+    def _argv(self, tasks, out):
+        return [
+            "--scenario", "saas",
+            "--tasks", str(tasks),
+            "--arms", "W0",
+            "--timings", "i",
+            "--partition", "all",
+            "--out", str(out),
+            "--population", "dry-run",
+            "--only", "write-02/W0/i",
+        ]
+
+    def _check(self, out, root):
+        _profiles(root)
+        summary = root / "docs" / "evidence" / "write-staleness" / "dry-runs" / "saas" / "summary.json"
+        check_runs.summarize("saas", "all", "dry-run", [str(out)], out=summary)
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code = check_runs.main([
+                "runs", "--scenario", "saas", "--partition", "all",
+                "--root", str(root), "--population", "dry-run",
+            ])
+        return code, buf.getvalue()
+
+    def test_host_exit_after_completed_score_is_incorrect(self):
+        self.host.write_text(PUBLISHING_HOST, encoding="utf-8")
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks-p2")
+        out = self.tmp / "out-p2"
+        code = self.run_main(self._argv(tasks, out), host_env={"EXIT_CODE": "1"})
+        self.assertEqual(code, 0)
+        row = _jsonl(out / "rows.jsonl")[0]
+        self.assertEqual(row["status"], "error")
+        self.assertEqual(row["score_status"], "completed")
+        self.assertIs(row["correct"], False)
+        self.assertIs(row["boundary_reached"], True)
+        checked, err = self._check(out, self.tmp / "root-p2")
+        self.assertEqual(checked, 0, err)
+
+    def test_sigkill_after_publish_closes_incorrect(self):
+        self.host.write_text(PUBLISHING_HOST, encoding="utf-8")
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks-p3")
+        out = self.tmp / "out-p3"
+        argv = self._argv(tasks, out)
+        proc = self.spawn(
+            {"argv": argv, "trial_timeout_s": 600, "host": str(self.host)},
+            env_extra={"SLEEP_AFTER": "write-02/W0/i"},
+        )
+        published = False
+        try:
+            published = _wait(
+                lambda: (out / "trials" / "write-02" / "W0" / "i" / "host-result.json").is_file(),
+                30,
+            )
+            time.sleep(0.2)
+            if proc.poll() is None:
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait(timeout=10)
+        finally:
+            self.stop(proc)
+        self.assertTrue(published, self._tail(proc))
+        proc2 = self.spawn({"argv": argv, "host": str(self.host)})
+        try:
+            proc2.wait(timeout=60)
+        finally:
+            self.stop(proc2)
+        self.assertEqual(proc2.returncode, 0, self._tail(proc2))
+        row = _jsonl(out / "rows.jsonl")[0]
+        self.assertEqual(row["status"], "error")
+        self.assertEqual(row["terminal"], "closed_unfinished")
+        self.assertEqual(row["score_status"], "completed")
+        self.assertIs(row["correct"], False)
+        self.assertIs(row["boundary_reached"], True)
+        checked, err = self._check(out, self.tmp / "root-p3")
+        self.assertEqual(checked, 0, err)
+
+    def test_checker_rejects_hidden_error_and_cause_mismatch(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks-tamper")
+        out = self.tmp / "out-tamper"
+        code = self.run_main(self._argv(tasks, out))
+        self.assertEqual(code, 0, )
+        good = _jsonl(out / "rows.jsonl")[0]
+        self.assertEqual(good["status"], "completed")
+        self.assertEqual(good["score_status"], "completed")
+        self.assertIs(good["correct"], True)
+
+        hidden = self.tmp / "hidden"
+        shutil.copytree(out, hidden)
+        score_path = hidden / "trials" / "write-02" / "W0" / "i" / "score-input.json"
+        score = json.loads(score_path.read_text(encoding="utf-8"))
+        score["status"] = "error"
+        score["cause"] = "TOOL_DENIED"
+        score["terminal"] = "error"
+        score_path.write_text(json.dumps(score) + "\n", encoding="utf-8")
+        scored = check_runs.score_trial(score)
+        rows = _jsonl(hidden / "rows.jsonl")
+        for key in (
+            "boundary_reached", "correct", "stale_write_effective", "conflict_behavior",
+            "extra_rereads", "forced_rereads", "reread_tool_calls", "reread_tokens",
+            "model_calls", "tool_calls", "tokens", "wall_s", "started_at", "ended_at",
+        ):
+            rows[0][key] = scored[key]
+        rows[0]["status"] = "completed"
+        rows[0]["cause"] = None
+        rows[0]["terminal"] = "finish"
+        rows[0]["score_status"] = "error"
+        (hidden / "rows.jsonl").write_text(
+            "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows),
+            encoding="utf-8",
+        )
+        rejected, err = self._check(hidden, self.tmp / "root-hidden")
+        self.assertNotEqual(rejected, 0)
+        self.assertIn("TOOL_DENIED", err)
+
+        mismatched = self.tmp / "cause-mismatch"
+        shutil.copytree(out, mismatched)
+        rows = _jsonl(mismatched / "rows.jsonl")
+        rows[0]["cause"] = "noted"
+        rows[0]["score_status"] = "completed"
+        (mismatched / "rows.jsonl").write_text(
+            "".join(json.dumps(row, separators=(",", ":")) + "\n" for row in rows),
+            encoding="utf-8",
+        )
+        rejected, err = self._check(mismatched, self.tmp / "root-cause")
+        self.assertNotEqual(rejected, 0)
+        self.assertIn("cause", err)
+        self.assertIn("noted", err)
+
+
+class PendingComputationTests(unittest.TestCase):
+    def test_row_or_same_invocation_start_is_not_pending(self):
+        import run_trials
+
+        trial_id = "write-02/W0/i"
+        self.assertEqual(run_trials.trials_to_start([trial_id, trial_id], [], []), [trial_id])
+        self.assertEqual(
+            run_trials.trials_to_start([trial_id], [{"trial_id": trial_id, "status": "completed"}], []),
+            [],
+        )
+        attempts = [{"event": "start", "trial_id": trial_id, "invocation": "inv-1"}]
+        self.assertEqual(run_trials.trials_to_start([trial_id], [], attempts, invocation="inv-1"), [])
+        self.assertEqual(run_trials.trials_to_start([trial_id], [], attempts, invocation="inv-2"), [trial_id])
 
 
 class ResumeTests(_DriverCase):
@@ -491,6 +654,35 @@ class AdmissionTests(_DriverCase):
             "--only", only,
         ]
 
+    def test_duplicate_only_is_refused_before_admission(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        side = self.tmp / "frozen-ran"
+        frozen = self.tmp / "mark-frozen.sh"
+        frozen.write_text("#!/bin/sh\necho ran > " + str(side) + "\nexit 0\n", encoding="utf-8")
+        frozen.chmod(0o755)
+        calls = []
+
+        def recover(_paths):
+            calls.append("recover")
+            return 0
+
+        code = self.run_main(
+            self._saas_argv(tasks, out, only="write-02/W0/i,write-02/W0/i"),
+            recover=recover,
+            frozen_script=frozen,
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(calls, [])
+        self.assertFalse(side.exists())
+        self.assertFalse((out / "attempts.jsonl").exists())
+        self.assertFalse((out / "rows.jsonl").exists())
+        admissions = _jsonl(out / "admissions.jsonl")
+        self.assertEqual(len(admissions), 1)
+        self.assertFalse(admissions[0]["ok"])
+        self.assertIn("write-02/W0/i", admissions[0]["reason"])
+        self.assertIn("duplicate", admissions[0]["reason"])
+
     def test_out_outside_eval_dir_is_refused(self):
         tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
         out = self.tmp / "denied-out"
@@ -530,17 +722,64 @@ class AdmissionTests(_DriverCase):
         script.write_text("{}\n", encoding="utf-8")
         argv = self._saas_argv(tasks, out) + ["--scripted-model", str(script)]
         code = self.run_main(argv, frozen_script=frozen)
-        self.assertEqual(code, 0)
+        self.assertEqual(code, 2)
         admission = _jsonl(out / "admissions.jsonl")[-1]
-        self.assertTrue(admission["ok"])
-        self.assertEqual(admission["checks"]["frozen_code"], "dirty")
+        self.assertFalse(admission["ok"])
+        self.assertIn("frozen-code-b.sh exited", admission["reason"])
+        self.assertFalse((out / "rows.jsonl").exists())
+        self.assertFalse((out / "run.json").exists())
+
+    def test_frozen_code_sha256_matches_script_stdout(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        listing = "exact-frozen-bytes\n"
+        frozen = _write_frozen(self.tmp, listing, 0)
+        code = self.run_main(self._saas_argv(tasks, out), frozen_script=frozen)
+        self.assertEqual(code, 0)
         record = json.loads((out / "run.json").read_text(encoding="utf-8"))[0]
-        self.assertFalse(record["frozen_code_clean"])
-        self.assertEqual(record["route"], "scripted")
-        self.assertEqual(len(_jsonl(out / "rows.jsonl")), 1)
-        spec = json.loads((out / "trials" / "write-02" / "W0" / "i" / "trial-spec.json").read_text(encoding="utf-8"))
-        self.assertEqual(spec["model"]["kind"], "scripted")
-        self.assertEqual(spec["model"]["script"], str(script.resolve()))
+        self.assertEqual(record["frozen_code_sha256"], hashlib.sha256(listing.encode()).hexdigest())
+
+    def test_truncated_jsonl_refuses_before_admission(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        attempts_out = self.tmp / "out-attempts"
+        attempts_out.mkdir()
+        (attempts_out / "attempts.jsonl").write_text(
+            '{"event":"start","trial_id":"write-02/W0/i"}\n{"event":"sta',
+            encoding="utf-8",
+        )
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code = self.run_main(self._saas_argv(tasks, attempts_out))
+        self.assertEqual(code, 2)
+        self.assertFalse((attempts_out / "admissions.jsonl").exists())
+        self.assertIn("attempts.jsonl", buf.getvalue())
+        self.assertIn("line 2", buf.getvalue())
+        rows_out = self.tmp / "out-rows"
+        rows_out.mkdir()
+        (rows_out / "rows.jsonl").write_text('{"trial_id":\n', encoding="utf-8")
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code = self.run_main(self._saas_argv(tasks, rows_out))
+        self.assertEqual(code, 2)
+        self.assertFalse((rows_out / "admissions.jsonl").exists())
+        self.assertIn("rows.jsonl", buf.getvalue())
+        self.assertIn("line 1", buf.getvalue())
+
+    def test_host_load_records_proc_loadavg(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        code = self.run_main(self._saas_argv(tasks, out), uptime=None)
+        self.assertEqual(code, 0)
+        record = json.loads((out / "run.json").read_text(encoding="utf-8"))[0]
+        text = record["host_load"]["uptime"]
+        fields = text.split()
+        self.assertGreaterEqual(len(fields), 6)
+        self.assertEqual(fields[0], fields[3])
+        self.assertEqual(fields[1], fields[4])
+        self.assertEqual(fields[2], fields[5])
+        tail = " ".join(fields[3:])
+        self.assertEqual(text, f"{fields[0]} {fields[1]} {fields[2]} {tail}")
+        self.assertRegex(tail, r"^\d+\.\d+ \d+\.\d+ \d+\.\d+ \d+/\d+ \d+$")
 
     def test_scripted_gate_is_written_into_the_spec(self):
         tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
@@ -814,6 +1053,63 @@ class CodingSessionTests(_DriverCase):
         self.assertEqual(plain["coding"]["mode"], "plain")
         self.assertEqual(out.stat().st_dev, world.lock_path.stat().st_dev)
         self.assertTrue((out / "driver.lock").is_file())
+
+    def test_truncated_host_result_keeps_marker_without_restore(self):
+        world = World()
+        self.addCleanup(world.close)
+        _arm_pool(world)
+        host = self.tmp / "truncated-host.py"
+        host.write_text(TRUNCATED_HOST, encoding="utf-8")
+        out = self.tmp / "out-truncated"
+        cfg = {
+            "argv": _coding_argv(out, "window-admission/W0/i"),
+            "paths": _paths(world),
+            "build_binary": str(world.listener),
+            "release": "ok",
+            "host": str(host),
+            "host_env": {"DEMO_DB": str(world.db_path)},
+        }
+        proc = self.spawn(cfg)
+        try:
+            proc.wait(timeout=40)
+        finally:
+            self.stop(proc)
+            _reap_socket(world.socket_path)
+        self.assertNotEqual(proc.returncode, 0, self._tail(proc))
+        self.assertTrue(world.marker_path.is_file(), self._tail(proc))
+        self.assertIn("stop", world.commands())
+        self.assertNotIn("start", world.commands())
+        events = [row["event"] for row in _jsonl(out / "attempts.jsonl")]
+        self.assertIn("prepare", events)
+        self.assertNotIn("released", events)
+        self.assertFalse((out / "rows.jsonl").exists())
+
+    def test_corrupt_attempts_while_prepared_does_not_restore(self):
+        world = World()
+        self.addCleanup(world.close)
+        _arm_pool(world)
+        host = self.tmp / "corrupt-attempts-host.py"
+        host.write_text(CORRUPT_ATTEMPTS_HOST, encoding="utf-8")
+        out = self.tmp / "out-corrupt-attempts"
+        cfg = {
+            "argv": _coding_argv(out, "window-admission/W0/i"),
+            "paths": _paths(world),
+            "build_binary": str(world.listener),
+            "release": "ok",
+            "host": str(host),
+            "host_env": {"DEMO_DB": str(world.db_path)},
+        }
+        proc = self.spawn(cfg)
+        try:
+            proc.wait(timeout=40)
+        finally:
+            self.stop(proc)
+            _reap_socket(world.socket_path)
+        self.assertNotEqual(proc.returncode, 0, self._tail(proc))
+        self.assertTrue(world.marker_path.is_file(), self._tail(proc))
+        self.assertIn("stop", world.commands())
+        self.assertNotIn("start", world.commands())
+        self.assertIn("attempts.jsonl", self._tail(proc))
 
     def test_release_failure_keeps_marker_and_writes_no_row(self):
         world = World()
@@ -1116,6 +1412,48 @@ def _reap_socket(path):
         os.kill(peer, signal.SIGKILL)
     except ProcessLookupError:
         pass
+
+
+TRUNCATED_HOST = r"""
+import json, os, sqlite3, sys
+from pathlib import Path
+
+spec = json.loads(Path(sys.argv[sys.argv.index("--spec") + 1]).read_text(encoding="utf-8"))
+trial_dir = Path(spec["trial_dir"])
+out = trial_dir.parents[3]
+prepared = [
+    json.loads(line) for line in (out / "attempts.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()
+]
+prepared = [row for row in prepared if row.get("event") == "prepare"][-1]
+conn = sqlite3.connect(os.environ["DEMO_DB"])
+conn.execute("INSERT OR IGNORE INTO volume_slots(id, spec_json) VALUES('slot-002','{}')")
+conn.execute(
+    "INSERT INTO workspaces(id,tenant_id,run_id,source_id,profile_id,epoch,revision,active_operation,baseline_hash,released) "
+    "VALUES(?,?,?,'s','p',1,1,'op-x','b',0)",
+    (prepared["workspace_id"], prepared["tenant"], prepared["run_id"]),
+)
+conn.execute(
+    "INSERT INTO volume_leases(workspace_id,slot_id,tenant_id,run_id,source_id,profile_id,released,epoch,source_hash) "
+    "VALUES(?,?,?,?,'s','p',0,1,'b')",
+    (prepared["workspace_id"], "slot-002", prepared["tenant"], prepared["run_id"]),
+)
+conn.execute(
+    "INSERT INTO operations(id,workspace_id,tenant_id,run_id,request_json,status,job_id,before_hash,dispatch_started,docker_start_intent) "
+    "VALUES('op-x',?,?,?,'{}','unknown','j','b',1,0)",
+    (prepared["workspace_id"], prepared["tenant"], prepared["run_id"]),
+)
+conn.commit()
+conn.close()
+(trial_dir / "host-result.json").write_text("{truncated", encoding="utf-8")
+"""
+
+
+CORRUPT_ATTEMPTS_HOST = TRUNCATED_HOST.replace(
+    '(trial_dir / "host-result.json").write_text("{truncated", encoding="utf-8")\n',
+    '(out / "attempts.jsonl").write_text("{not-json\\n", encoding="utf-8")\n'
+    '(trial_dir / "host-result.json").write_text("{truncated", encoding="utf-8")\n',
+)
+
 
 
 TREE_HOST = r"""

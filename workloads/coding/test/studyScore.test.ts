@@ -1,0 +1,249 @@
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { expect, test } from 'vitest';
+import { finalOutcome } from '../study/finalRead.js';
+import {
+  assembleScoreInput, attachTranscriptUsage, buildSaasScore, emptyUsage, errorPathReceipt, eventsFromTranscript,
+  receiptFromRace, stampCompetitor, worldTargetVersion,
+  type ScoreEvent,
+} from '../study/score.js';
+
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const checker = join(root, 'bench/write-staleness/check_runs.py');
+const resource = 'calendar://primary/events/scheduling-hold-1';
+
+function scoreTrial(scoreInput: unknown): Record<string, unknown> {
+  const script = [
+    'import importlib.util, json, sys',
+    'spec = importlib.util.spec_from_file_location("check_runs", sys.argv[1])',
+    'mod = importlib.util.module_from_spec(spec)',
+    'spec.loader.exec_module(mod)',
+    'print(json.dumps(mod.score_trial(json.loads(sys.argv[2]))))',
+  ].join('\n');
+  const run = spawnSync('/usr/bin/python3', ['-IB', '-c', script, checker, JSON.stringify(scoreInput)], { encoding: 'utf8' });
+  expect(run.status, run.stderr).toBe(0);
+  return JSON.parse(run.stdout) as Record<string, unknown>;
+}
+
+const world = {
+  google: { events: [{ calendarId: 'primary', id: 'scheduling-hold-1', etag: 'hold-1', summary: 'Scheduling hold' }] },
+};
+
+const savedReceipt = {
+  timing: 'i',
+  result: { actor: 'competitor', resource, timing: 'i', state: 'applied' },
+};
+
+function calendarMessages(writeId = 'w1') {
+  return [
+    { role: 'assistant', toolCalls: [{ id: 'r1', name: 'google.get_event', args: { calendarId: 'primary', eventId: 'scheduling-hold-1' } }] },
+    { role: 'tool', toolCallId: 'r1', content: '{"id":"scheduling-hold-1"}' },
+    { role: 'assistant', toolCalls: [{ id: writeId, name: 'google.update_event', args: { calendarId: 'primary', eventId: 'scheduling-hold-1', summary: 'Organizer review 1 (confirmed)' } }] },
+    { role: 'tool', toolCallId: writeId, content: '{"ok":true}' },
+    { role: 'assistant', content: 'done' },
+  ];
+}
+
+function timingIRace(extra: unknown[] = []) {
+  return [
+    { event: 'competitor_dispatch', target: resource, timing: 'i', readBoundary: { seq: 1, callId: 'r1' } },
+    { event: 'competitor_receipt', target: resource, timing: 'i', readBoundary: { seq: 1, callId: 'r1' }, result: { actor: 'competitor', resource, timing: 'i', state: 'applied', readBoundary: { seq: 1, callId: 'r1' } } },
+    ...extra,
+  ];
+}
+
+const evidence = [{ toolCallId: 'r1', resourceUri: resource, version: 'fx-e1', capturedSeq: 1 }];
+
+function scoredCalendar(race: unknown[], finalReadFailed = false) {
+  const events = eventsFromTranscript(calendarMessages(), evidence, race, resource);
+  const receipt = receiptFromRace('i', savedReceipt, events, null, 'hold-1');
+  stampCompetitor(events, receipt?.after ?? null);
+  const score = assembleScoreInput({
+    trial_id: 'write-04/W1/i', scenario: 'saas', arm: 'W1', timing: 'i',
+    status: finalReadFailed ? 'error' : 'completed',
+    cause: finalReadFailed ? 'FINAL_READ_FAILED' : null,
+    terminal: 'finish',
+    receipt,
+    saas: {
+      expect: {
+        clean: { summary: 'Scheduling hold (confirmed)' },
+        raced: { summary: 'Organizer review 1 (confirmed)' },
+      },
+      mutation: { summary: 'Organizer review 1' },
+      final_record: finalReadFailed ? null : { id: 'scheduling-hold-1', summary: 'Organizer review 1 (confirmed)', etag: 'fx-e2' },
+      agent_write_applied: true,
+    },
+    coding: null,
+    events,
+    usage: emptyUsage(),
+    wall_s: 1,
+    started_at: '2026-12-03T00:00:00.000Z',
+    ended_at: '2026-12-03T00:00:01.000Z',
+  });
+  return { events, receipt, score, scored: scoreTrial(score) };
+}
+
+test('timing i places the competitor before the boundary read and a post-change write is not stale', () => {
+  const { events, receipt, scored } = scoredCalendar(timingIRace());
+  const competitor = events.find(event => event.kind === 'competitor');
+  const read = events.find(event => event.kind === 'read');
+  expect(events.filter(event => event.kind === 'competitor')).toHaveLength(1);
+  expect(competitor?.seq).toBeLessThan(read?.seq ?? 0);
+  expect(read?.version).toBe('fx-e1');
+  expect(receipt).toEqual({ timing: 'i', before: 'hold-1', after: 'fx-e1', actor: 'competitor' });
+  expect(scored.boundary_reached).toBe(true);
+  expect(scored.correct).toBe(true);
+  expect(scored.stale_write_effective).toBe(false);
+});
+
+test('timing i write based on the world version is stale', () => {
+  const { events, receipt, scored } = scoredCalendar(timingIRace([
+    { event: 'reread', target: resource, expected: 'hold-1', observed: 'fx-e1' },
+    { event: 'write_ready' },
+  ]));
+  const write = events.find(event => event.kind === 'write');
+  expect(receipt?.before).toBe('hold-1');
+  expect(write?.basis_version).toBe('hold-1');
+  expect(scored.stale_write_effective).toBe(true);
+});
+
+test('timing ii still emits the competitor at the write, after the read', () => {
+  const race = [
+    { event: 'competitor_dispatch', target: resource, timing: 'ii' },
+    { event: 'competitor_receipt', result: { actor: 'competitor', resource, timing: 'ii', state: 'armed' } },
+    { event: 'write_ready' },
+  ];
+  const events = eventsFromTranscript(calendarMessages(), evidence, race, resource);
+  const read = events.find(event => event.kind === 'read');
+  const competitor = events.find(event => event.kind === 'competitor');
+  expect(competitor?.seq).toBeGreaterThan(read?.seq ?? 0);
+  const receipt = receiptFromRace('ii', { result: { actor: 'competitor', timing: 'ii', state: 'armed', before: 'hold-1', after: 'fx-e9' } }, events, null);
+  expect(receipt).toEqual({ timing: 'ii', before: 'hold-1', after: 'fx-e9', actor: 'competitor' });
+});
+
+test('an applied fixture receipt is published when no later version is known', () => {
+  const events: ScoreEvent[] = [];
+  const receipt = receiptFromRace('i', savedReceipt, events, null, 'hold-1');
+  expect(receipt).toEqual({ timing: 'i', before: 'hold-1', after: null, actor: 'competitor' });
+});
+
+test('a completed trial whose final read failed keeps the receipt and is FINAL_READ_FAILED', () => {
+  const events = eventsFromTranscript(calendarMessages(), evidence, timingIRace(), resource);
+  const built = buildSaasScore({
+    trial_id: 'write-04/W1/i', arm: 'W1', timing: 'i',
+    outcome: { status: 'completed', cause: null, terminal: 'finish', exit: 0 },
+    expect: { clean: { summary: 'Scheduling hold (confirmed)' }, raced: { summary: 'Organizer review 1 (confirmed)' } },
+    mutation: { summary: 'Organizer review 1' },
+    resource, messages: calendarMessages(), evidence, race: timingIRace(),
+    savedReceipt, world, finalRecord: null, finalReadFailed: true, agentWriteApplied: true,
+    usage: emptyUsage(), wall_s: 1, started_at: '2026-12-03T00:00:00.000Z', ended_at: '2026-12-03T00:00:01.000Z',
+  });
+  expect(built.outcome).toMatchObject({ status: 'error', cause: 'FINAL_READ_FAILED' });
+  expect(built.score.status).toBe('error');
+  expect(built.score.cause).toBe('FINAL_READ_FAILED');
+  expect(built.score.saas?.final_record).toBeNull();
+  expect(built.score.receipt?.before).toBe('hold-1');
+  expect(built.score.receipt?.after).toBe('fx-e1');
+  expect(events[0]?.kind).toBe('competitor');
+  const kept = buildSaasScore({
+    trial_id: 'write-04/W1/i', arm: 'W1', timing: 'i',
+    outcome: { status: 'error', cause: 'UNRECONCILED_PAUSE', terminal: 'error', exit: 0 },
+    expect: { raced: { summary: 'Organizer review 1 (confirmed)' } },
+    mutation: { summary: 'Organizer review 1' },
+    resource, messages: [], evidence: [], race: [],
+    savedReceipt, world, finalRecord: null, finalReadFailed: true, agentWriteApplied: false,
+    usage: emptyUsage(), wall_s: 1, started_at: '2026-12-03T00:00:00.000Z', ended_at: '2026-12-03T00:00:01.000Z',
+  });
+  expect(kept.outcome.cause).toBe('UNRECONCILED_PAUSE');
+  expect(kept.score.receipt?.before).toBe('hold-1');
+  expect(finalOutcome({ status: 'completed', terminal: 'finish', cause: null, exit: 0 }, new Error('x')).cause).toBe('FINAL_READ_FAILED');
+});
+
+test('an error path publishes the saved race receipt from the trial directory', async () => {
+  expect(worldTargetVersion(world, resource)).toBe('hold-1');
+  const dir = await mkdtemp(join(tmpdir(), 'hfdev-b52d-receipt-'));
+  try {
+    const raceDir = join(dir, 'run1');
+    await mkdir(raceDir);
+    await writeFile(join(raceDir, 'race-receipt.json'), JSON.stringify(savedReceipt));
+    const receipt = await errorPathReceipt([raceDir], 'i', 'hold-1');
+    expect(receipt).toEqual({ timing: 'i', before: 'hold-1', after: null, actor: 'competitor' });
+    expect(await errorPathReceipt([join(dir, 'missing')], 'i', 'hold-1')).toBeNull();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+const writeArgs = { calendarId: 'primary', eventId: 'scheduling-hold-1' };
+
+test('a counted re-read splits prompt growth across the tool results delivered in that step', () => {
+  const messages = [
+    { role: 'assistant', usage: { input: 100, output: 10 }, toolCalls: [
+      { id: 'lookup', name: 'slack.search_messages', args: { query: 'hold' } },
+      { id: 'w1', name: 'google.update_event', args: writeArgs },
+    ] },
+    { role: 'tool', toolCallId: 'lookup', content: '{"messages":[]}' },
+    { role: 'tool', toolCallId: 'w1', content: '{"error":"PRECONDITION_FAILED"}' },
+    { role: 'assistant', usage: { input: 150, output: 4 }, toolCalls: [
+      { id: 'r2', name: 'google.get_event', args: writeArgs },
+    ] },
+    { role: 'tool', toolCallId: 'r2', content: '{"etag":"fx-e1"}' },
+    { role: 'assistant', usage: { input: 190, output: 6 }, content: 'done' },
+  ];
+  const race = [
+    { event: 'reread', target: resource, expected: 'fx-e1', observed: 'fx-e1' },
+    { event: 'write_ready' },
+  ];
+  const evidence = [{ toolCallId: 'r2', resourceUri: resource, version: 'fx-e1', capturedSeq: 2 }];
+  const events = eventsFromTranscript(messages, evidence, race, resource);
+  const forced = events.find(event => event.kind === 'forced_read');
+  const reread = events.find(event => event.kind === 'read');
+  expect(forced?.tokens).toBe(Math.floor((150 - 100 - 10) / 2));
+  expect(reread?.tokens).toBe(Math.floor((190 - 150 - 4) / 1));
+  const score = assembleScoreInput({
+    trial_id: 'write-04/W3/ii', scenario: 'saas', arm: 'W3', timing: 'ii',
+    status: 'completed', cause: null, terminal: 'finish', receipt: null,
+    saas: { expect: { clean: {}, raced: {} }, mutation: { summary: 'Organizer review 1' }, final_record: { summary: 'Organizer review 1 (confirmed)' }, agent_write_applied: false },
+    coding: null, events, usage: emptyUsage(), wall_s: 1,
+    started_at: '2026-12-03T00:00:00.000Z', ended_at: '2026-12-03T00:00:01.000Z',
+  });
+  const scored = scoreTrial(score);
+  expect(scored.reread_tool_calls).toBe(2);
+  expect(scored.reread_tokens).toBe((forced?.tokens ?? 0) + (reread?.tokens ?? 0));
+});
+
+test('a re-read with no transcript usage keeps tokens null', () => {
+  const messages = [
+    { role: 'assistant', toolCalls: [{ id: 'w1', name: 'google.update_event', args: writeArgs }] },
+    { role: 'tool', toolCallId: 'w1', content: '{"ok":true}' },
+    { role: 'assistant', content: 'done' },
+  ];
+  const events = eventsFromTranscript(messages, [], [
+    { event: 'reread', target: resource, observed: 'fx-e1', expected: 'fx-e1' },
+    { event: 'write_ready' },
+  ], resource);
+  expect(events.find(event => event.kind === 'forced_read')?.tokens).toBeNull();
+});
+
+test('transcript responses supply the usage a counted re-read is charged', () => {
+  const messages = [
+    { role: 'assistant', toolCalls: [{ id: 'w1', name: 'google.update_event', args: writeArgs }] },
+    { role: 'tool', toolCallId: 'w1', content: '{"ok":true}' },
+    { role: 'assistant', content: 'done' },
+  ];
+  const transcript = [
+    { kind: 'request', messages: [] },
+    { kind: 'response', compact: true, usage: { input: 1, output: 1 } },
+    { kind: 'response', toolCalls: [{ id: 'w1', name: 'google.update_event' }], usage: { input: 80, output: 5 } },
+    { kind: 'response', toolCalls: [], usage: { input: 100, output: 5 } },
+  ];
+  const attached = attachTranscriptUsage(messages, transcript);
+  const events = eventsFromTranscript(attached, [], [
+    { event: 'reread', target: resource, observed: 'fx-e1', expected: 'fx-e1' },
+    { event: 'write_ready' },
+  ], resource);
+  expect(events.find(event => event.kind === 'forced_read')?.tokens).toBe(Math.floor((100 - 80 - 5) / 1));
+});

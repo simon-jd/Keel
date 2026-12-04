@@ -25,6 +25,7 @@ from pathlib import Path
 from study_runner import (
     INSPECT_BOUND_S,
     NodeSettleRpc,
+    ProtocolError,
     RestoreCheckError,
     StudyPaths,
     StudySession,
@@ -32,6 +33,8 @@ from study_runner import (
     driver_identity,
     identity_alive,
     recover,
+    ro_connect,
+    write_unconditional_config,
     run_in_group,
     runner_command,
     sha256_file,
@@ -302,6 +305,10 @@ class World:
         self.procs = []
         for pid in list(self.children):
             self.kill(pid)
+        # The study listener is start_new_session and is not in procs or children.
+        peer = _peer(self.socket_path)
+        if peer:
+            self.kill(peer)
         for key, value in self._env_before.items():
             if value is None:
                 os.environ.pop(key, None)
@@ -526,6 +533,40 @@ class IdentityTests(_Case):
         self.assertEqual(self.world.commands(), [])
         self.assertIsNone(_peer(self.world.socket_path))
         self.world.assert_config_untouched(self)
+
+    def test_live_driver_does_not_acquire_pool_lock(self):
+        pool = _load_pool_lock()
+        calls = []
+        original = pool.acquire
+
+        def wrapped(*args, **kwargs):
+            calls.append(args)
+            return original(*args, **kwargs)
+
+        pool.acquire = wrapped
+        try:
+            self.world.write_marker(self.world.base_marker(driver_identity(os.getpid())))
+            code, out, _elapsed = self.recover(bound_s=30)
+        finally:
+            pool.acquire = original
+        self.assertEqual(code, 0)
+        self.assertIn("study in progress", out)
+        self.assertEqual(calls, [])
+
+    def test_non_utf8_comm_is_still_alive(self):
+        pid = os.fork()
+        if pid == 0:
+            try:
+                fd = os.open("/proc/self/comm", os.O_WRONLY)
+                os.write(fd, b"\xff\xfe")
+                os.close(fd)
+                time.sleep(30)
+            finally:
+                os._exit(0)
+        self.addCleanup(self.world.kill, pid)
+        ident = driver_identity(pid)
+        self.assertEqual(ident["pid"], pid)
+        self.assertTrue(identity_alive(ident))
 
     def test_other_start_time_boot_id_and_zombie_are_dead(self):
         live = driver_identity(os.getpid())
@@ -874,7 +915,11 @@ class RecoverTests(_Case):
         before_prepare = (self.world.raw / "attempts.jsonl").read_bytes()
         self.world.write_marker(self.world.base_marker(self.world.dead_driver()))
         bound = 0.45
-        rpc = _ScriptedRpc(unknown_until_stop=True)
+        rpc = _NotingRpc(
+            self.world.socket_path,
+            unknown_until_stop=True,
+            on_release=lambda: self.world.release_lease("study-ws"),
+        )
         os.environ["HOLDFAST_PROC_TAG"] = "study-tag"
         os.environ["CODEX_TAKEOVER_SESSION"] = "sess-1"
         os.environ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = "http://127.0.0.1:9"
@@ -896,8 +941,9 @@ class RecoverTests(_Case):
         self.assertEqual(sum(1 for event in rpc.events if event[0] == "stop"), 1)
         self.assertTrue(any(event[0] == "inspect" and event[1] < stopped and not event[2] for event in rpc.events))
         self.assertIsNotNone(rpc.peer)
-        self.assertEqual(os.getpgid(rpc.peer), rpc.peer)
-        self.assertNotEqual(os.getpgid(rpc.peer), os.getpgrp())
+        self.assertEqual(rpc.pgid, rpc.peer)
+        self.assertNotEqual(rpc.pgid, os.getpgrp())
+        self.assertFalse(Path(f"/proc/{rpc.peer}").exists())
         self.assertEqual(rpc.environ.get("HOLDFAST_PROC_TAG"), "study-tag")
         self.assertEqual(rpc.environ.get("CODEX_TAKEOVER_SESSION"), "sess-1")
         self.assertNotIn("HOLDFAST_POOL_FD", rpc.environ)
@@ -1114,6 +1160,253 @@ while True:
         self.assertIsNone(_peer(self.world.socket_path))
         self.assertIn("cmd:start", self.world.log_text())
         self.world.assert_config_untouched(self)
+
+
+class StopFailureTests(_Case):
+    """A Stop that returns reconciliation_required does not abort recover."""
+
+    def _two_workspaces(self):
+        self.world.add_workspace(
+            "slot-002", "gap-ws", epoch=2, active="op-gap", operation_id="op-gap",
+            dispatch_started=1, docker_start_intent=1, run_id="run-gap",
+        )
+        self.world.add_workspace(
+            "slot-003", "other-ws", epoch=3, active="op-ok", operation_id="op-ok",
+            dispatch_started=1, docker_start_intent=0, run_id="run-other",
+        )
+        self.world.prepare("gap-ws", run_id="run-gap", trial_id="window-admission/W0/i", invocation="inv-gap")
+        self.world.prepare("other-ws", run_id="run-other", trial_id="window-admission/W0/ii", invocation="inv-other")
+
+    def _assert_refused_only_the_gap(self, code, out, rpc):
+        self.assertEqual(code, 4, out)
+        self.assertIn("reconciliation_required", out)
+        self.assertIn("stop failed gap-ws", out)
+        stops = [event[1] for event in rpc.events if event[0] == "stop"]
+        self.assertEqual(stops, ["gap-ws", "other-ws"])
+        last_other = max(
+            index for index, event in enumerate(rpc.events)
+            if event[0] == "inspect" and event[1] == "other-ws"
+        )
+        stop_other = next(
+            index for index, event in enumerate(rpc.events)
+            if event[0] == "stop" and event[1] == "other-ws"
+        )
+        self.assertGreater(last_other, stop_other)
+        marker = json.loads(self.world.marker_path.read_text(encoding="utf-8"))
+        refused = {item["operation_id"]: item for item in marker["refused"]}
+        self.assertEqual(set(refused), {"op-gap"})
+        self.assertEqual(refused["op-gap"]["workspace_id"], "gap-ws")
+        self.assertEqual(refused["op-gap"]["docker_start_intent"], 1)
+        self.assertEqual(refused["op-gap"]["dispatch_started"], 1)
+        self.assertNotIn("cmd:start", self.world.log_text())
+        self.assertIsNone(_peer(self.world.socket_path))
+
+    def test_case_ii_stop_error_refuses_and_stops_the_started_runner(self):
+        self._two_workspaces()
+        self.world.write_marker(self.world.base_marker(self.world.dead_driver()))
+        rpc = _StopFailsRpc("gap-ws", self.world.socket_path)
+        code, out, _elapsed = self.recover(bound_s=0.25, rpc=rpc, poll_s=0.02)
+        self._assert_refused_only_the_gap(code, out, rpc)
+        self.assertIsNotNone(rpc.peer)
+        self.assertFalse(Path(f"/proc/{rpc.peer}").exists())
+
+    def test_case_i_stop_error_stops_the_adopted_runner(self):
+        peer = self.world.serve_foreign()
+        self._two_workspaces()
+        marker = self.world.base_marker(self.world.dead_driver())
+        marker["study_runner_pid"] = peer
+        marker["mode"] = "plain"
+        marker["config_copy"] = str(self.world.config_path)
+        self.world.write_marker(marker)
+        rpc = _StopFailsRpc("gap-ws", self.world.socket_path)
+        code, out, _elapsed = self.recover(bound_s=0.25, rpc=rpc, poll_s=0.02)
+        self._assert_refused_only_the_gap(code, out, rpc)
+        self.assertEqual(rpc.peer, peer)
+        self.assertFalse(Path(f"/proc/{peer}").exists())
+
+
+class ReviewRecoveryTests(_Case):
+    def _case_iii_marker(self):
+        marker = self.world.base_marker(self.world.dead_driver())
+        marker["saved_binary_sha256"] = sha256_file(self.world.binary)
+        marker["runner_json_sha256"] = sha256_file(self.world.config_path)
+        return marker
+
+    def test_case_iii_does_not_stop_when_operations_stay_unknown(self):
+        self.world.add_workspace(
+            "slot-002", "study-ws", epoch=5, active="op-1", operation_id="op-1", status="unknown",
+        )
+        self.world.prepare("study-ws", trial_id="window-admission/W3/i", invocation="inv-3")
+        shared = self.world.serve_shared()
+        self.world.write_marker(self._case_iii_marker())
+        rpc = _ScriptedRpc(unknown_until_stop=False, become_terminal=False)
+        code, out, _elapsed = self.recover(bound_s=0.2, rpc=rpc, poll_s=0.02)
+        self.assertEqual(code, 4, out)
+        self.assertNotIn("stop", [event[0] for event in rpc.events])
+        self.assertEqual(_peer(self.world.socket_path), shared)
+        marker = json.loads(self.world.marker_path.read_text(encoding="utf-8"))
+        self.assertIn("refused", marker)
+
+    def test_case_i_adopts_a_runner_with_the_recorded_config_path(self):
+        peer = self.world.serve_foreign()
+        self.world.add_workspace(
+            "slot-002", "study-ws", epoch=4, active="op-1", operation_id="op-1", status="unknown",
+        )
+        self.world.prepare("study-ws")
+        (self.world.state / "running").write_text("1", encoding="utf-8")
+        marker = self.world.base_marker(self.world.dead_driver())
+        marker["study_runner_pid"] = peer
+        marker["mode"] = "plain"
+        marker["config_copy"] = str(self.world.config_path)
+        self.world.write_marker(marker)
+        rpc = _ScriptedRpc(
+            unknown_until_stop=False, become_terminal=True,
+            on_release=lambda: self.world.release_lease("study-ws"),
+        )
+        code, out, _elapsed = self.recover(bound_s=1, rpc=rpc, poll_s=0.02)
+        self.assertEqual(code, 0, out)
+        self.assertFalse(self.world.marker_path.exists())
+        self.assertNotIn("stop", [event[0] for event in rpc.events])
+        self.assertIn("release", [event[0] for event in rpc.events])
+        self.assertFalse(Path(f"/proc/{peer}").exists())
+        self.assertIn("--restore-binary", self.world.log_text())
+
+    def test_case_i_rejects_a_peer_whose_argv_lacks_the_config_path(self):
+        peer = self.world.serve_foreign()
+        marker = self.world.base_marker(self.world.dead_driver())
+        marker["study_runner_pid"] = peer
+        marker["config_copy"] = str(self.world.root / "not-the-config.json")
+        before = self.world.write_marker(marker)
+        code, out, _elapsed = self.recover(bound_s=1)
+        self.assertEqual(code, 6, out)
+        self.assertIn("unexpected", out.lower())
+        self.assertEqual(self.world.marker_path.read_bytes(), before)
+        self.assertEqual(_peer(self.world.socket_path), peer)
+
+    def test_case_iii_rejects_a_runner_json_sha_mismatch(self):
+        shared = self.world.serve_shared()
+        marker = self._case_iii_marker()
+        marker["runner_json_sha256"] = "0" * 64
+        before = self.world.write_marker(marker)
+        code, out, _elapsed = self.recover(bound_s=1)
+        self.assertEqual(code, 6, out)
+        self.assertIn("unexpected", out.lower())
+        self.assertEqual(self.world.marker_path.read_bytes(), before)
+        self.assertEqual(_peer(self.world.socket_path), shared)
+
+    def test_case_ii_rejects_a_tree_binary_sha_mismatch(self):
+        marker = self.world.base_marker(self.world.dead_driver())
+        marker["tree_binary_sha256"] = "0" * 64
+        before = self.world.write_marker(marker)
+        code, out, _elapsed = self.recover(bound_s=1)
+        self.assertEqual(code, 6, out)
+        self.assertIn("tree binary", out)
+        self.assertEqual(self.world.marker_path.read_bytes(), before)
+        self.assertIsNone(_peer(self.world.socket_path))
+
+    def test_release_uses_the_epoch_current_at_release(self):
+        self.world.add_workspace(
+            "slot-002", "study-ws", epoch=4, active="op-1", operation_id="op-1", status="unknown",
+        )
+        self.world.prepare("study-ws")
+        self.world.serve_shared()
+        (self.world.state / "running").write_text("1", encoding="utf-8")
+        self.world.write_marker(self._case_iii_marker())
+
+        class _BumpEpochRpc(_ScriptedRpc):
+            def __init__(self, world):
+                super().__init__(unknown_until_stop=False, become_terminal=True, on_release=lambda: world.release_lease("study-ws"))
+                self.world = world
+                self.bumped = False
+
+            def inspect(self, workspace, operation_ids):
+                if not self.bumped:
+                    conn = self.world.connect()
+                    try:
+                        conn.execute("UPDATE workspaces SET epoch=9 WHERE id=?", (workspace["workspace_id"],))
+                        conn.execute("UPDATE volume_leases SET epoch=9 WHERE workspace_id=?", (workspace["workspace_id"],))
+                        conn.commit()
+                    finally:
+                        conn.close()
+                    self.bumped = True
+                return super().inspect(workspace, operation_ids)
+
+        code, out, _elapsed = self.recover(bound_s=1, rpc=_BumpEpochRpc(self.world), poll_s=0.02)
+        self.assertEqual(code, 0, out)
+        released = json.loads((self.world.raw / "attempts.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+        self.assertEqual(released["epoch"], 9)
+        self.assertNotEqual(released["epoch"], 4)
+
+    def test_ro_connect_refuses_writes_including_a_hash_in_the_path(self):
+        conn = ro_connect(self.world.db_path)
+        try:
+            with self.assertRaises(sqlite3.OperationalError):
+                conn.execute("UPDATE workspaces SET epoch=9")
+        finally:
+            conn.close()
+        nested = self.world.root / "db#name"
+        nested.mkdir()
+        copied = nested / "runner.db"
+        shutil.copy(self.world.db_path, copied)
+        conn = ro_connect(copied)
+        try:
+            count = conn.execute("SELECT COUNT(*) AS n FROM workspaces").fetchone()["n"]
+            self.assertGreater(count, 0)
+            with self.assertRaises(sqlite3.OperationalError):
+                conn.execute("UPDATE workspaces SET epoch=9")
+        finally:
+            conn.close()
+
+    def test_unconditional_config_keeps_the_original_bytes(self):
+        source = self.world.root / "runner.json"
+        source.write_bytes(b'{\n  "z": 1,\n  "a": {"keep": true}\n}\n')
+        dest = self.world.root / "runner.unconditional.json"
+        write_unconditional_config(source, dest)
+        raw = source.read_bytes()
+        head, sep, tail = raw.rpartition(b"}")
+        self.assertEqual(dest.read_bytes(), head + b',\n  "allow_unconditional_patch": true' + sep + tail)
+        parsed = json.loads(dest.read_text(encoding="utf-8"))
+        self.assertIs(parsed.pop("allow_unconditional_patch"), True)
+        self.assertEqual(parsed, json.loads(raw))
+
+    def test_node_settle_stop_exit_refuses(self):
+        """A settle script that exits 1 on stop is the dispatch-gap refusal path."""
+        script = self.world.root / "settle-standin.py"
+        script.write_text(
+            "#!/usr/bin/python3\n"
+            "import json, sys\n"
+            "req = json.loads(sys.stdin.read() or '{}')\n"
+            "action = req.get('action')\n"
+            "if action == 'inspect':\n"
+            "    ops = [{'operation_id': op, 'status': 'unknown', 'error': ''}\n"
+            "           for op in req.get('operation_ids') or []]\n"
+            "    sys.stdout.write(json.dumps({'operations': ops}))\n"
+            "    raise SystemExit(0)\n"
+            "if action == 'stop':\n"
+            "    sys.stderr.write('reconciliation_required\\n')\n"
+            "    raise SystemExit(1)\n"
+            "sys.stderr.write('unexpected action\\n')\n"
+            "raise SystemExit(2)\n",
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+        self.world.add_workspace(
+            "slot-002", "study-ws", epoch=4, active="op-1", operation_id="op-1",
+            dispatch_started=1, docker_start_intent=1,
+        )
+        self.world.prepare("study-ws", trial_id="window-admission/W0/ii", invocation="inv-gap")
+        before = self.world.write_marker(self.world.base_marker(self.world.dead_driver()))
+        rpc = NodeSettleRpc(self.world.socket_path, self.world.config_path, tsx=PY, script=script)
+        code, out, _elapsed = self.recover(bound_s=0.2, rpc=rpc, poll_s=0.02)
+        self.assertEqual(code, 4, out)
+        self.assertIn("reconciliation_required", out)
+        self.assertNotEqual(self.world.marker_path.read_bytes(), before)
+        marker = json.loads(self.world.marker_path.read_text(encoding="utf-8"))
+        self.assertEqual(len(marker["refused"]), 1)
+        self.assertEqual(marker["refused"][0]["operation_id"], "op-1")
+        self.assertEqual(marker["refused"][0]["status"], "unknown")
+        self.assertIsNone(_peer(self.world.socket_path))
+        self.assertNotIn("cmd:start", self.world.log_text())
 
 
 class SessionTests(_Case):
@@ -1390,9 +1683,31 @@ class _ScriptedRpc:
         return {"ok": True}
 
 
-def _socket_from_env():
-    # Filled by RecoverTests via a wrapper. Placeholder replaced below.
-    return None
+class _StopFailsRpc(_ScriptedRpc):
+    """Stop raises reconciliation_required for one workspace and settles the other."""
+
+    def __init__(self, failing, socket_path):
+        super().__init__(unknown_until_stop=False)
+        self.failing = failing
+        self.socket_path = socket_path
+        self.stopped_ok = set()
+        self.peer = None
+
+    def inspect(self, workspace, operation_ids):
+        if self.peer is None:
+            self.peer = _peer(self.socket_path)
+        workspace_id = workspace["workspace_id"]
+        self.events.append(("inspect", workspace_id))
+        status = "cancelled" if workspace_id in self.stopped_ok else "unknown"
+        return [{"operation_id": operation_id, "status": status} for operation_id in operation_ids]
+
+    def stop(self, workspace):
+        workspace_id = workspace["workspace_id"]
+        self.events.append(("stop", workspace_id))
+        if workspace_id == self.failing:
+            raise ProtocolError(6, "reconciliation_required")
+        self.stopped_ok.add(workspace_id)
+        return {"ok": True}
 
 
 class _NotingRpc(_ScriptedRpc):
@@ -1592,115 +1907,6 @@ def _spawn_survivor_group():
     ident = driver_identity(leader)
     os.waitpid(leader, 0)
     return ident, member
-
-
-# The case-ii test needs the noting rpc. Swap the class used there by
-# patching RecoverTests after the helper exists. Done by overriding the
-# method's rpc construction: _ScriptedRpc.inspect looks up a module global
-# set by the test. Set it from World via the socket path stored on the class.
-_ACTIVE_SOCKET = None
-
-
-def _socket_from_env():
-    return _ACTIVE_SOCKET
-
-
-# Rebind the module-level helper used by _ScriptedRpc.inspect.
-def _install_socket(path):
-    global _ACTIVE_SOCKET
-    _ACTIVE_SOCKET = path
-
-
-_orig_case_ii = RecoverTests.test_case_ii_stops_only_after_the_bound_then_restores
-
-
-def _case_ii(self):
-    _install_socket(self.world.socket_path)
-    try:
-        saved = RecoverTests.test_case_ii_stops_only_after_the_bound_then_restores
-        # Call the original body but with _NotingRpc. The original constructs
-        # _ScriptedRpc; replace the name for the duration of the call.
-        global _ScriptedRpc
-        original = _ScriptedRpc
-
-        class _Bound(_NotingRpc):
-            def __init__(self, **kwargs):
-                super().__init__(self_socket, **kwargs)
-
-        self_socket = self.world.socket_path
-        _ScriptedRpc = _Bound
-        try:
-            return saved(self)
-        finally:
-            _ScriptedRpc = original
-    finally:
-        _install_socket(None)
-
-
-# The wrapper above would recurse because it replaces the method with itself
-# if assigned onto the class before saving. Keep the original function.
-def test_case_ii_stops_only_after_the_bound_then_restores(self):
-    socket_path = self.world.socket_path
-    self.world.add_workspace(
-        "slot-002", "study-ws", epoch=4, active="op-1", operation_id="op-1",
-        dispatch_started=1, docker_start_intent=0,
-    )
-    self.world.prepare("study-ws", trial_id="window-admission/W0/ii", invocation="inv-9")
-    before_prepare = (self.world.raw / "attempts.jsonl").read_bytes()
-    self.world.write_marker(self.world.base_marker(self.world.dead_driver()))
-    bound = 0.45
-    rpc = _NotingRpc(socket_path, unknown_until_stop=True, on_release=lambda: self.world.release_lease("study-ws"))
-    os.environ["HOLDFAST_PROC_TAG"] = "study-tag"
-    os.environ["CODEX_TAKEOVER_SESSION"] = "sess-1"
-    os.environ["OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"] = "http://127.0.0.1:9"
-    try:
-        code, _out, _elapsed = self.recover(bound_s=bound, rpc=rpc, poll_s=0.05)
-    finally:
-        os.environ.pop("HOLDFAST_PROC_TAG", None)
-        os.environ.pop("CODEX_TAKEOVER_SESSION", None)
-        os.environ.pop("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", None)
-    self.assertEqual(code, 0)
-    self.assertFalse(self.world.marker_path.exists())
-    kinds = [event[0] for event in rpc.events]
-    self.assertIn("stop", kinds)
-    self.assertIn("release", kinds)
-    self.assertLess(kinds.index("stop"), kinds.index("release"))
-    first = next(event[1] for event in rpc.events if event[0] == "inspect")
-    stopped = next(event[1] for event in rpc.events if event[0] == "stop")
-    self.assertGreaterEqual(stopped - first, bound - 0.1)
-    self.assertEqual(sum(1 for event in rpc.events if event[0] == "stop"), 1)
-    self.assertTrue(any(event[0] == "inspect" and event[1] < stopped and not event[2] for event in rpc.events))
-    self.assertIsNotNone(rpc.peer)
-    self.assertEqual(rpc.pgid, rpc.peer)
-    self.assertNotEqual(rpc.pgid, os.getpgrp())
-    self.assertFalse(Path(f"/proc/{rpc.peer}").exists())
-    self.assertEqual(rpc.environ.get("HOLDFAST_PROC_TAG"), "study-tag")
-    self.assertEqual(rpc.environ.get("CODEX_TAKEOVER_SESSION"), "sess-1")
-    self.assertNotIn("HOLDFAST_POOL_FD", rpc.environ)
-    self.assertNotIn("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", rpc.environ)
-    self.assertNotIn(str(self.world.lock_path), " ".join(rpc.fds))
-    released = json.loads((self.world.raw / "attempts.jsonl").read_text(encoding="utf-8").splitlines()[-1])
-    self.assertEqual(released["event"], "released")
-    self.assertEqual(released["by"], "recover")
-    self.assertEqual(released["trial_id"], "window-admission/W0/ii")
-    self.assertEqual(released["workspace_id"], "study-ws")
-    self.assertEqual(released["epoch"], 4)
-    self.assertEqual(released["invocation"], "inv-9")
-    self.assertTrue((self.world.raw / "attempts.jsonl").read_bytes().startswith(before_prepare))
-    text = self.world.log_text()
-    self.assertIn("cmd:start", text)
-    self.assertIn("--restore-binary", text)
-    self.assertIn("--sha256", text)
-    self.assertIn(sha256_file(self.world.binary), text)
-    self.assertNotIn("cmd:stop", text)
-    self.assertRegex(text, r"pool_fd:\d+")
-    self.assertIn(self.world.lock_path.name, text)
-    self.assertNotIn("marker-missing", text)
-    self.assertIsNone(_peer(self.world.socket_path))
-    self.world.assert_config_untouched(self)
-
-
-RecoverTests.test_case_ii_stops_only_after_the_bound_then_restores = test_case_ii_stops_only_after_the_bound_then_restores
 
 
 # World.add_operation is used by the refusal test. Attach it here so the

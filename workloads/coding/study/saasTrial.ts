@@ -7,15 +7,14 @@ import { createEvidenceRegistry } from 'context/evidence';
 import { loadProfile } from 'runtime/profiles';
 import { describeRun } from '../../../bench/saas-long/host/src/host.js';
 import type { World } from '../../../services/fixtures/src/server.js';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { isoNow, readJson, readJsonl, writeJsonAtomic } from './io.js';
+import { isoNow, readJsonl, writeJsonAtomic } from './io.js';
 import { trialModel } from './model.js';
 import { killDescendants } from './proc.js';
 import { publishHostFiles, type HostResultBody } from './publish.js';
-import { pauseAction, type PauseAction } from './saasPolicy.js';
+import { type PauseAction } from './saasPolicy.js';
+import { settleSaasApprovals } from './saasApprovals.js';
 import {
-  assembleScoreInput, emptyUsage, eventsFromTranscript, receiptFromRace, recordVersion, stampCompetitor,
-  usageFromCheckpoint, type EvidenceLike, type ScoreInput,
+  attachTranscriptUsage, buildSaasScore, emptyUsage, readRaceReceipt, usageFromCheckpoint, type ScoreInput,
 } from './score.js';
 import { startSaasStack, type SaasStack } from './saasStack.js';
 import { parseTrialSpec, specPathFromArgv, type TrialSpec } from './spec.js';
@@ -23,10 +22,6 @@ import { parseTrialSpec, specPathFromArgv, type TrialSpec } from './spec.js';
 const WRITE_TOOLS = ['salesforce.update_case_status', 'google.update_event'];
 const APPROVE = 'approve this operation';
 const AGENT = 'saas-long';
-
-function sessionTerminal(status: string): boolean {
-  return status === 'DONE' || status === 'FAILED' || status === 'BUDGET_EXCEEDED' || status === 'CANCELLED';
-}
 
 function describedPause(described: unknown): string | null {
   if (!described || typeof described !== 'object') return null;
@@ -124,26 +119,35 @@ async function appliedWrite(pool: Pool, runId: string): Promise<boolean> {
   return rows.rowCount === 1;
 }
 
-async function finalRecord(origin: string, resource: string, apiVersion: string): Promise<Record<string, unknown> | null> {
-  let path = '';
-  if (resource.startsWith('sfdc://Case/')) {
-    const id = resource.split('/').at(-1) ?? '';
-    path = `/services/data/${apiVersion}/sobjects/Case/${encodeURIComponent(id)}`;
-  } else if (resource.startsWith('calendar://')) {
-    const rest = resource.slice('calendar://'.length);
-    const split = rest.split('/events/');
-    const calendarId = split[0];
-    const eventId = split[1];
-    if (!calendarId || !eventId) return null;
-    path = `/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
-  } else return null;
-  const response = await fetch(origin + path, {
-    headers: { authorization: 'Bearer benchmark-reader' },
-    signal: AbortSignal.timeout(5000),
-  });
-  if (!response.ok) return null;
-  const body = await response.json() as unknown;
-  return body && typeof body === 'object' && !Array.isArray(body) ? body as Record<string, unknown> : null;
+async function finalRecord(origin: string, resource: string, apiVersion: string): Promise<{ record: Record<string, unknown> | null; failed: boolean }> {
+  const fail = (detail: string) => {
+    process.stderr.write(`FINAL_READ_FAILED: ${detail}\n`);
+    return { record: null, failed: true as const };
+  };
+  try {
+    let path = '';
+    if (resource.startsWith('sfdc://Case/')) {
+      const id = resource.split('/').at(-1) ?? '';
+      path = `/services/data/${apiVersion}/sobjects/Case/${encodeURIComponent(id)}`;
+    } else if (resource.startsWith('calendar://')) {
+      const rest = resource.slice('calendar://'.length);
+      const split = rest.split('/events/');
+      const calendarId = split[0];
+      const eventId = split[1];
+      if (!calendarId || !eventId) return fail('unparsed calendar resource');
+      path = `/calendar/v3/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+    } else return fail('unsupported resource');
+    const response = await fetch(origin + path, {
+      headers: { authorization: 'Bearer benchmark-reader' },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!response.ok) return fail('HTTP ' + response.status);
+    const body = await response.json() as unknown;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return fail('final record is not an object');
+    return { record: body as Record<string, unknown>, failed: false };
+  } catch (error) {
+    return fail(error instanceof Error ? error.message : String(error));
+  }
 }
 
 async function placeRace(trialDir: string, sessionId: string, runId: string): Promise<void> {
@@ -187,13 +191,25 @@ async function main(): Promise<void> {
   const profileSha = createHash('sha256').update(profileBytes).digest('hex');
   if (profileSha !== spec.profile_sha256 || profileSha !== profile.sha256) throw new Error('profile sha256 mismatch');
 
-  const blank = (cause: string, terminal: string): ScoreInput => assembleScoreInput({
-    trial_id: spec.trial_id, scenario: 'saas', arm: spec.arm, timing: spec.timing,
-    status: 'error', cause, terminal, receipt: null,
-    saas: { expect: task.expect, mutation: task.mutation, final_record: null, agent_write_applied: false },
-    coding: null, events: [], usage: emptyUsage(),
-    wall_s: (Date.now() - started) / 1000, started_at: startedAt, ended_at: isoNow(),
-  });
+  const blank = async (cause: string, terminal: string): Promise<ScoreInput> => {
+    let saved: unknown = null;
+    try {
+      if (sessionId) await placeRace(spec.trial_dir, sessionId, spec.run_id);
+      const dirs = [join(spec.trial_dir, spec.run_id), ...(sessionId ? [join(spec.trial_dir, sessionId)] : [])];
+      saved = await readRaceReceipt(dirs);
+    } catch (error) {
+      process.stderr.write(`race receipt unreadable: ${error instanceof Error ? error.message : String(error)}\n`);
+      saved = null;
+    }
+    return buildSaasScore({
+      trial_id: spec.trial_id, arm: spec.arm, timing: spec.timing,
+      outcome: { status: 'error', cause, terminal, exit: 1 },
+      expect: task.expect, mutation: task.mutation, resource: task.resource,
+      messages: [], evidence: [], race: [], savedReceipt: saved, world,
+      finalRecord: null, finalReadFailed: false, agentWriteApplied: false, usage: emptyUsage(),
+      wall_s: (Date.now() - started) / 1000, started_at: startedAt, ended_at: isoNow(),
+    }).score;
+  };
 
   const publish = async (score: ScoreInput, result: HostResultBody, code: number): Promise<void> => {
     if (published) return;
@@ -212,10 +228,10 @@ async function main(): Promise<void> {
     sigterm = true;
     hostAbort.abort();
     setTimeout(() => {
-      void publish(blank('trial host received SIGTERM', 'timeout'), {
+      void blank('trial host received SIGTERM', 'timeout').then(score => publish(score, {
         trial_id: spec.trial_id, session_id: sessionId, status: 'error', cause: 'trial host received SIGTERM',
         terminal: 'timeout', released: null, score_input: 'score-input.json',
-      }, 1);
+      }, 1));
     }, 15_000);
     if (sessionId && stack) {
       void Promise.resolve(stack.app.fetch(request(stack.token, '/v1/sessions/' + sessionId + '/cancel', {}))).catch(() => undefined);
@@ -224,13 +240,13 @@ async function main(): Promise<void> {
   try {
     const model = await trialModel(spec, hostAbort.signal, id => { sessionId = id; });
     if (sigterm) {
-      await publish(blank('trial host received SIGTERM', 'timeout'), {
+      await publish(await blank('trial host received SIGTERM', 'timeout'), {
         trial_id: spec.trial_id, session_id: sessionId, status: 'error', cause: 'trial host received SIGTERM',
         terminal: 'timeout', released: null, score_input: 'score-input.json',
       }, 1);
       return;
     }
-    stack = await startSaasStack({
+    const live = await startSaasStack({
       databaseUrl: saas.database_url,
       world,
       caseStatuses: caseStatuses(world, task.expect),
@@ -238,57 +254,29 @@ async function main(): Promise<void> {
       budget: { modelCalls: spec.budget.model_calls, toolCalls: spec.budget.tool_calls },
       trial: { directory: spec.trial_dir, resource: task.resource, timing: spec.timing, mutation: task.mutation, apiVersion },
     });
-    const startedResponse = await stack.app.fetch(request(stack.token, '/v1/sessions', {
+    stack = live;
+    const startedResponse = await live.app.fetch(request(live.token, '/v1/sessions', {
       profile: spec.arm, agent: AGENT, input: task.prompt,
     }));
     if (!startedResponse.ok) throw new Error('session start failed: ' + startedResponse.status + ' ' + await startedResponse.text());
     const startedBody = await startedResponse.json() as { runId?: string };
     if (!startedBody.runId) throw new Error('session start returned no run id');
-    sessionId = startedBody.runId;
-    let view = await viewOf(stack, sessionId);
-    let decision: 'refused' | 'unreconciled' | null = null;
-    while (!sigterm && !sessionTerminal(view.status)) {
-      if (view.status !== 'WAITING_APPROVAL') {
-        await sleep(500);
-        view = await viewOf(stack, sessionId);
-        continue;
-      }
-      const pause = describedPause(await describeRun(stack.pool, sessionId));
-      const action = pauseAction(pause);
-      pauses.push({ pause, action });
-      if (action === 'resume') {
-        const resumed = await stack.app.fetch(request(stack.token, '/v1/sessions/' + sessionId + '/resume', { input: APPROVE }));
-        if (resumed.status === 409) {
-          await resumed.text().catch(() => '');
-          await sleep(500);
-          view = await viewOf(stack, sessionId);
-          continue;
-        }
-        if (!resumed.ok) throw new Error('resume failed: ' + resumed.status + ' ' + await resumed.text());
-        view = await viewOf(stack, sessionId);
-        continue;
-      }
-      decision = action === 'refuse' ? 'refused' : 'unreconciled';
-      for (;;) {
-        if (sigterm) break;
-        const cancelled = await stack.app.fetch(request(stack.token, '/v1/sessions/' + sessionId + '/cancel', {}));
-        if (cancelled.status === 409) {
-          await cancelled.text().catch(() => '');
-          await sleep(500);
-          continue;
-        }
-        if (!cancelled.ok) throw new Error('cancel failed: ' + cancelled.status + ' ' + await cancelled.text());
-        break;
-      }
-      while (!sigterm) {
-        view = await viewOf(stack, sessionId);
-        if (sessionTerminal(view.status)) break;
-        await sleep(500);
-      }
-      break;
-    }
+    const runId = startedBody.runId;
+    sessionId = runId;
+    const settled = await settleSaasApprovals({
+      budget: spec.budget,
+      sigterm: () => sigterm,
+      view: await viewOf(live, runId),
+      readView: () => viewOf(live, runId),
+      describePause: async () => describedPause(await describeRun(live.pool, runId)),
+      resume: async () => live.app.fetch(request(live.token, '/v1/sessions/' + runId + '/resume', { input: APPROVE })),
+      cancel: async () => live.app.fetch(request(live.token, '/v1/sessions/' + runId + '/cancel', {})),
+      pauses,
+    });
+    const view = settled.view;
+    const decision = settled.decision;
     if (sigterm) {
-      await publish(blank('trial host received SIGTERM', 'timeout'), {
+      await publish(await blank('trial host received SIGTERM', 'timeout'), {
         trial_id: spec.trial_id, session_id: sessionId, status: 'error', cause: 'trial host received SIGTERM',
         terminal: 'timeout', released: null, score_input: 'score-input.json',
       }, 1);
@@ -300,35 +288,33 @@ async function main(): Promise<void> {
         ? { status: 'error' as const, terminal: 'error', cause: 'UNRECONCILED_PAUSE', exit: 0 }
         : terminalOf(view, spec.budget);
     const saved = await checkpoint(stack.pool, sessionId);
-    const messages = Array.isArray(saved?.messages) ? saved.messages as { role?: string; content?: string; toolCallId?: string; toolCalls?: { id?: string; name?: string; args?: unknown }[] }[] : [];
-    const evidence: EvidenceLike[] = (await createEvidenceRegistry(stack.pool).rows(sessionId)).map(row => ({
+    const rawMessages = Array.isArray(saved?.messages) ? saved.messages as { role?: string; content?: string; toolCallId?: string; toolCalls?: { id?: string; name?: string; args?: unknown }[] }[] : [];
+    const messages = attachTranscriptUsage(rawMessages, await readJsonl(join(spec.trial_dir, 'transcript.jsonl')));
+    const evidence = (await createEvidenceRegistry(stack.pool).rows(sessionId)).map(row => ({
       toolCallId: row.toolCallId, resourceUri: row.resourceUri, version: row.version, capturedSeq: row.capturedSeq,
     }));
     await placeRace(spec.trial_dir, sessionId, spec.run_id);
     const raceDir = join(spec.trial_dir, spec.run_id);
     const race = await readJsonl(join(raceDir, 'race-events.jsonl'));
-    let savedReceipt: unknown = null;
-    try { savedReceipt = await readJson(join(raceDir, 'race-receipt.json')); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
+    const savedReceipt = await readRaceReceipt([raceDir]);
     const final = await finalRecord(stack.origin, task.resource, apiVersion);
-    const events = eventsFromTranscript(messages, evidence, race, task.resource);
-    const receipt = savedReceipt ? receiptFromRace(spec.timing, savedReceipt, events, recordVersion(final, task.resource)) : null;
-    stampCompetitor(events, receipt?.after ?? null);
-    const score = assembleScoreInput({
-      trial_id: spec.trial_id, scenario: 'saas', arm: spec.arm, timing: spec.timing,
-      status: outcome.status, cause: outcome.cause, terminal: outcome.terminal,
-      receipt, saas: { expect: task.expect, mutation: task.mutation, final_record: final, agent_write_applied: await appliedWrite(stack.pool, sessionId) },
-      coding: null, events, usage: usageFromCheckpoint(saved),
+    const built = buildSaasScore({
+      trial_id: spec.trial_id, arm: spec.arm, timing: spec.timing, outcome,
+      expect: task.expect, mutation: task.mutation, resource: task.resource,
+      messages, evidence, race, savedReceipt, world,
+      finalRecord: final.record, finalReadFailed: final.failed,
+      agentWriteApplied: await appliedWrite(stack.pool, sessionId),
+      usage: usageFromCheckpoint(saved),
       wall_s: (Date.now() - started) / 1000, started_at: startedAt, ended_at: isoNow(),
     });
-    await publish(score, {
-      trial_id: spec.trial_id, session_id: sessionId, status: outcome.status, cause: outcome.cause,
-      terminal: outcome.terminal, released: null, score_input: 'score-input.json',
-    }, outcome.exit);
+    await publish(built.score, {
+      trial_id: spec.trial_id, session_id: sessionId, status: built.outcome.status, cause: built.outcome.cause,
+      terminal: built.outcome.terminal, released: null, score_input: 'score-input.json',
+    }, built.outcome.exit);
   } catch (error) {
     const cause = sigterm ? 'trial host received SIGTERM' : (error instanceof Error ? error.message : String(error));
     const terminal = sigterm ? 'timeout' : 'error';
-    await publish(blank(cause, terminal), {
+    await publish(await blank(cause, terminal), {
       trial_id: spec.trial_id, session_id: sessionId, status: 'error', cause, terminal,
       released: null, score_input: 'score-input.json',
     }, sigterm ? 1 : 1);

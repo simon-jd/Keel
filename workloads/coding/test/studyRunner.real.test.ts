@@ -472,6 +472,26 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
       }
     }
 
+    // The held W0 trial must have something to recover: its prepared
+    // workspace holds one lease beyond the pinned set and is not released.
+    async function assertHeldLease(out: string): Promise<string> {
+      const trialId = 'window-admission/W0/ii';
+      const log = await attempts(out);
+      const workspaceId = [...log].reverse().find(row => row.event === 'prepare' && row.trial_id === trialId)?.workspace_id;
+      if (!workspaceId) throw new Error('prepare workspace missing for ' + trialId);
+      const now = readLeases();
+      expect(now.filter(pair => pair[1] !== workspaceId), 'leases other than the held workspace').toEqual(pin.leases);
+      expect(now.filter(pair => pair[1] === workspaceId), 'held workspace lease').toHaveLength(1);
+      expect(log.filter(row => row.event === 'released' && row.workspace_id === workspaceId), 'released before recover').toEqual([]);
+      return workspaceId;
+    }
+
+    async function assertRecoverReleased(out: string, workspaceId: string): Promise<void> {
+      const released = (await attempts(out)).filter(row => row.event === 'released' && row.workspace_id === workspaceId);
+      expect(released, 'released records for ' + workspaceId).toHaveLength(1);
+      expect(released[0]).toMatchObject({ by: 'recover', trial_id: 'window-admission/W0/ii' });
+    }
+
     async function codeContainers(): Promise<string> {
       const proc = spawnSync('docker', ['ps', '-a', '--filter', 'name=^/hfdev-b5-2d-code-', '--filter', 'label=project=holdfast', '-q'], {
         encoding: 'utf8', timeout: 30_000,
@@ -547,9 +567,12 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
         const script = await buildScript('W0', 'held');
         child = startDriver(codingArgs(out, 'W0', script.path, join(out, 'release-gate')), join(out, 'driver.log'));
         await held(out, child);
+        const workspaceId = await assertHeldLease(out);
         const before = await readFile(markerPath);
         const leasesBefore = readLeases();
         const studyPid = (await readMarker())?.study_runner_pid;
+        expect(typeof studyPid).toBe('number');
+        expect(socketPeer(), 'study runner serves before recover').toBe(studyPid);
         const statusBefore = runnerStatus();
         expect(statusBefore.running, statusBefore.text).toBe(false);
         const started = Date.now();
@@ -561,6 +584,8 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
         expect(Buffer.compare(await readFile(markerPath), before)).toBe(0);
         expect(readLeases()).toEqual(leasesBefore);
         expect((await readMarker())?.study_runner_pid).toBe(studyPid);
+        expect(socketPeer(), 'the same study runner serves after recover').toBe(studyPid);
+        expect((await attempts(out)).filter(row => row.event === 'released' && row.workspace_id === workspaceId)).toEqual([]);
         expect(sha(await readFile(deployBin))).toBe(pin.binary);
         expect(sha(await readFile(deployJson))).toBe(pin.runnerJson);
         const statusAfter = runnerStatus();
@@ -578,6 +603,7 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
         const script = await buildScript('W0', 'held');
         child = startDriver(codingArgs(out, 'W0', script.path, join(out, 'release-gate')), join(out, 'driver.log'));
         await held(out, child);
+        const workspaceId = await assertHeldLease(out);
         const studyPid = (await readMarker())?.study_runner_pid;
         expect(typeof studyPid).toBe('number');
         await killGroup(child);
@@ -585,6 +611,7 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
         expect(socketPeer(), 'study runner should survive the driver group').toBe(studyPid);
         const proc = recoverCli(180_000);
         expect(proc.status, proc.stdout + proc.stderr).toBe(0);
+        await assertRecoverReleased(out, workspaceId);
         await assertPins('after crash (a)');
       } finally {
         if (child) await killGroup(child);
@@ -599,6 +626,7 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
         const script = await buildScript('W0', 'held');
         child = startDriver(codingArgs(out, 'W0', script.path, join(out, 'release-gate')), join(out, 'driver.log'));
         await held(out, child);
+        const workspaceId = await assertHeldLease(out);
         const studyPid = (await readMarker())?.study_runner_pid;
         if (typeof studyPid !== 'number') throw new Error('study runner pid missing');
         await killGroup(child);
@@ -612,6 +640,7 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
         await waitFor('unserved socket', 30_000, async () => (await socketPeer()) === null);
         const proc = recoverCli(180_000);
         expect(proc.status, proc.stdout + proc.stderr).toBe(0);
+        await assertRecoverReleased(out, workspaceId);
         await assertPins('after crash (b)');
       } finally {
         if (child) await killGroup(child);

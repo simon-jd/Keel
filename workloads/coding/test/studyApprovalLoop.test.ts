@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
-import { mapOutcome, settleApprovals, type ApprovalState } from '../study/approvalLoop.js';
+import { approvalRoundBound, mapOutcome, settleApprovals, type ApprovalState } from '../study/approvalLoop.js';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 
@@ -241,8 +241,49 @@ test('mapOutcome keeps an unsettled approval only for APPROVAL_REQUIRED or a mis
 
 test('the coding host bounds approval rounds by the trial budget', () => {
   const source = readFileSync(join(root, 'workloads/coding/study/codingTrial.ts'), 'utf8');
+  const loop = readFileSync(join(root, 'workloads/coding/study/approvalLoop.ts'), 'utf8');
   expect(source).toContain('settleApprovals(');
-  expect(source).toContain('spec.budget.tool_calls + spec.budget.model_calls');
+  expect(source).toContain('approvalRoundBound(spec.budget)');
+  expect(loop).toContain('return budget.tool_calls + budget.model_calls');
   expect(source).toContain('guard.approvals.push(ask)');
   expect(source).not.toMatch(/count\s*<\s*24/);
+});
+
+test('tool_calls 2 and model_calls 1 allow exactly three resume rounds', async () => {
+  let resumes = 0;
+  const result = await settleApprovals({
+    state: needsApproval(),
+    bound: approvalRoundBound({ tool_calls: 2, model_calls: 1 }),
+    sigterm: () => false,
+    sleep: async () => { throw new Error('unexpected sleep'); },
+    resume: async () => {
+      resumes += 1;
+      if (resumes > 3) throw new Error('resumed past the budget');
+      return reply(200, '');
+    },
+    readState: async () => needsApproval(),
+  });
+  expect(resumes).toBe(3);
+  expect(result).toEqual(needsApproval());
+});
+
+test('the default 409 bound is 120 seconds when maxBusyMs is omitted', async () => {
+  let t = 0;
+  let resumes = 0;
+  const run = settleApprovals({
+    state: needsApproval(),
+    bound: 10_000,
+    now: () => t,
+    sigterm: () => false,
+    sleep: async ms => { t += ms; },
+    resume: async () => {
+      resumes += 1;
+      if (resumes > 2_000) throw new Error('did not stop at the default busy bound');
+      return reply(409, '{"error":"RUN_BUSY"}');
+    },
+    readState: async () => needsApproval(),
+  });
+  await expect(run).rejects.toThrow(/^resume failed: 409 RUN_BUSY for 120 s$/);
+  expect(t).toBe(120_000);
+  expect(resumes).toBe(240);
 });

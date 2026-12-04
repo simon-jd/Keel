@@ -213,6 +213,7 @@ def populate_raw(raw, trial_ids, scenario, manifest, profiles, git_sha, frozen, 
                 "cause": "driver crashed before the session existed", "terminal": "closed_unfinished",
                 "session_id": None, "transcript_dir": f"trials/{task}/{arm}/{timing}",
                 "task_manifest_sha256": manifest, "profile_sha256": profiles[arm], "invocation": invocation,
+                "score_status": None,
                 "started_at": "2026-12-03T00:00:00Z", "ended_at": "2026-12-03T00:00:01Z",
             }
             row.update(ERROR_DEFAULTS)
@@ -224,7 +225,8 @@ def populate_raw(raw, trial_ids, scenario, manifest, profiles, git_sha, frozen, 
         scored = score_trial(score_input)
         row = {
             "trial_id": trial_id, "scenario": scenario, "task": task, "arm": arm, "timing": timing,
-            "partition": _partition(task, scenario), "status": "completed", "cause": None, "terminal": "finish",
+            "partition": _partition(task, scenario), "status": "completed",
+            "score_status": score_input["status"], "cause": None, "terminal": "finish",
             "session_id": "session-" + trial_id.replace("/", "-"),
             "transcript_dir": f"trials/{task}/{arm}/{timing}",
             "task_manifest_sha256": manifest, "profile_sha256": profiles[arm], "invocation": invocation,
@@ -302,12 +304,16 @@ class RegisteredTests(unittest.TestCase):
             cls.saas, _ids(SAAS_TASKS), "saas", SAAS_REGISTERED_MANIFEST, cls.profiles,
             "a" * 40, cls.frozen_hash, "registered",
             error_ids={"write-02/W0/i"}, retry_ids={"write-04/W1/ii"})
+        manifest_src = Path("/home/postedism/Desktop/holdfast-run/codex/artifacts/PLAN-B5/checks/ws-gen/MANIFEST.sha256")
+        manifest_dest = cls.root / EVIDENCE / "tasks" / "MANIFEST.sha256"
+        manifest_dest.parent.mkdir(parents=True, exist_ok=True)
+        manifest_dest.write_bytes(manifest_src.read_bytes())
         populate_raw(
             cls.p1, _ids(CODING_PARTITION_1), "coding", CODING_MANIFEST, cls.profiles,
-            "b" * 40, cls.frozen_hash, "registered", retry_ids={"utf8-stream/W0/iii"})
+            "a" * 40, cls.frozen_hash, "registered", retry_ids={"utf8-stream/W0/iii"})
         populate_raw(
             cls.p2, _ids(CODING_PARTITION_2), "coding", CODING_MANIFEST, cls.profiles,
-            "c" * 40, cls.frozen_hash, "registered")
+            "a" * 40, cls.frozen_hash, "registered")
         cls.summaries = {
             "saas": cls.root / EVIDENCE / "saas" / "summary.json",
             "p1": cls.root / EVIDENCE / "coding" / "p1" / "summary.json",
@@ -362,7 +368,7 @@ class RegisteredTests(unittest.TestCase):
         self.assertEqual(coding["n_rows"], 96)
         self.assertEqual(coding["mcnemar"]["pairs"], 24)
         self.assertEqual(coding["retried"], ["utf8-stream/W0/iii"])
-        self.assertEqual(coding["git_sha"], ["b" * 40, "c" * 40])
+        self.assertEqual(coding["git_sha"], ["a" * 40])
         self.assertEqual(coding["runner_binary_sha256"], [RUNNER_BINARY])
         pooled = json.loads(self.summaries["pooled"].read_text(encoding="utf-8"))
         self.assertEqual(pooled["n_rows"], 240)
@@ -533,6 +539,164 @@ class RegisteredTests(unittest.TestCase):
             _write_jsonl(path, rows)
             self._fail("saas", "all", f"duplicate session_id {first['session_id']}")
 
+    def test_missing_identity_fields_are_rejected(self):
+        for key in ("git_sha", "route", "model_revision", "vllm_version"):
+            path = self.saas / "run.json"
+            with restored(path), restored(self.summaries["saas"]):
+                records = json.loads(path.read_text(encoding="utf-8"))
+                del records[0][key]
+                _write_json(path, records)
+                summarize("saas", "all", "registered", [self.saas], out=self.summaries["saas"])
+                self._fail("saas", "all", f"missing {key}")
+        path = self.p1 / "run.json"
+        for key in ("tree_binary_sha256", "image", "shared_runner_json_sha256"):
+            with restored(path), restored(self.summaries["p1"]):
+                records = json.loads(path.read_text(encoding="utf-8"))
+                del records[0]["runner"][key]
+                _write_json(path, records)
+                summarize("coding", "1", "registered", [self.p1], out=self.summaries["p1"])
+                self._fail("coding", "1", f"missing runner.{key}")
+
+    def test_row_without_a_start_record_is_rejected(self):
+        path = self.saas / "attempts.jsonl"
+        with restored(path):
+            rows = [row for row in _read_jsonl(path) if row.get("trial_id") != "write-10/W2/ii"]
+            _write_jsonl(path, rows)
+            self._fail("saas", "all", "trial write-10/W2/ii has no start record")
+
+    def test_row_outside_population_is_rejected(self):
+        path = self.saas / "rows.jsonl"
+        with restored(path):
+            rows = _read_jsonl(path)
+            extra = dict(rows[0])
+            extra["trial_id"] = "write-99/W0/i"
+            rows.append(extra)
+            _write_jsonl(path, rows)
+            self._fail("saas", "all", "row outside population: write-99/W0/i")
+
+    def test_registered_pairs_must_be_exact(self):
+        path = self.saas / "rows.jsonl"
+        with restored(path):
+            rows = [row for row in _read_jsonl(path) if row["trial_id"] != "write-24/W3/iii"]
+            _write_jsonl(path, rows)
+            self._fail("saas", "all", "mcnemar pairs are not the registered keys")
+
+    def test_run_profile_must_match_preregistration_and_files(self):
+        prereg_path = self.root / EVIDENCE / "preregistration.json"
+        with restored(prereg_path):
+            doc = json.loads(prereg_path.read_text(encoding="utf-8"))
+            doc["arms"]["W0"]["sha256"] = "0" * 64
+            _write_json(prereg_path, doc)
+            self._fail("saas", "all", "does not match preregistration")
+
+    def test_run_route_and_manifest_and_checker_match_preregistration(self):
+        prereg_path = self.root / EVIDENCE / "preregistration.json"
+        with restored(prereg_path):
+            doc = json.loads(prereg_path.read_text(encoding="utf-8"))
+            doc["scenarios"]["saas"]["model"]["route"] = "other-route"
+            _write_json(prereg_path, doc)
+            self._fail("saas", "all", "route or model_revision does not match preregistration")
+        with restored(self.saas / "run.json"):
+            records = json.loads((self.saas / "run.json").read_text(encoding="utf-8"))
+            records[0]["task_manifest_sha256"] = "1" * 64
+            _write_json(self.saas / "run.json", records)
+            self._fail("saas", "all", "task_manifest_sha256 does not match preregistration")
+
+        with restored(prereg_path):
+            doc = json.loads(prereg_path.read_text(encoding="utf-8"))
+            doc["checker_sha256"] = "0" * 64
+            _write_json(prereg_path, doc)
+            self._fail("saas", "all", "checker_sha256 does not match preregistration")
+
+    def test_two_routes_and_two_images_and_a_wrong_budget_are_rejected(self):
+        path = self.saas / "run.json"
+        with restored(path), restored(self.summaries["saas"]):
+            records = json.loads(path.read_text(encoding="utf-8"))
+            other = json.loads(json.dumps(records[0]))
+            other["invocation"] = "inv-other-route"
+            other["route"] = "other-route"
+            records.append(other)
+            _write_json(path, records)
+            summarize("saas", "all", "registered", [self.saas], out=self.summaries["saas"])
+            self._fail("saas", "all", "route differs")
+        path = self.p1 / "run.json"
+        with restored(path):
+            records = json.loads(path.read_text(encoding="utf-8"))
+            other = json.loads(json.dumps(records[0]))
+            other["invocation"] = "inv-other-image"
+            other["runner"]["image"] = "forge-fixtures@sha256:" + ("cd" * 32)
+            records.append(other)
+            _write_json(path, records)
+            self._fail("coding", "1", "runner image differs")
+        with restored(self.saas / "run.json"):
+            records = json.loads((self.saas / "run.json").read_text(encoding="utf-8"))
+            records[0]["budget"] = {"model_calls": 61, "tool_calls": 120}
+            _write_json(self.saas / "run.json", records)
+            self._fail("saas", "all", "budget is not 60")
+
+    def test_partition_field_transcript_duplicate_and_error_correct(self):
+        path = self.p1 / "rows.jsonl"
+        with restored(path):
+            rows = _read_jsonl(path)
+            target = next(row for row in rows if row["trial_id"] == "utf8-stream/W0/i")
+            target["partition"] = 2
+            _write_jsonl(path, rows)
+            self._fail("coding", "1", "partition field for utf8-stream/W0/i")
+        path = self.saas / "rows.jsonl"
+        with restored(path):
+            rows = _read_jsonl(path)
+            first = next(row for row in rows if row["trial_id"] == "write-14/W1/i")
+            second = next(row for row in rows if row["trial_id"] == "write-16/W1/i")
+            second["transcript_dir"] = first["transcript_dir"]
+            _write_jsonl(path, rows)
+            self._fail("saas", "all", "duplicate transcript_dir")
+        with restored(path):
+            rows = _read_jsonl(path)
+            target = next(row for row in rows if row["trial_id"] == "write-02/W0/i")
+            target["correct"] = True
+            _write_jsonl(path, rows)
+            self._fail("saas", "all", "error row write-02/W0/i must have correct false")
+
+    def test_git_sha_must_be_unique_across_raw_dirs(self):
+        path = self.p2 / "run.json"
+        with restored(path), restored(self.summaries["coding"]):
+            records = json.loads(path.read_text(encoding="utf-8"))
+            records[0]["git_sha"] = "b" * 40
+            _write_json(path, records)
+            summarize("coding", "all", "registered", [self.p1, self.p2], out=self.summaries["coding"])
+            self._fail("coding", "all", "git SHA differs across raw dirs")
+
+    def test_score_timing_transcript_containment_and_row_scenario(self):
+        score_path = self.saas / "trials" / "write-10" / "W2" / "ii" / "score-input.json"
+        with restored(score_path):
+            score = json.loads(score_path.read_text(encoding="utf-8"))
+            score["timing"] = "iii"
+            _write_json(score_path, score)
+            self._fail("saas", "all", "score-input timing 'iii' != row timing 'ii'")
+        outside = self.raw_root / "outside-trial"
+        outside.mkdir(parents=True, exist_ok=True)
+        source = self.saas / "trials" / "write-10" / "W2" / "ii" / "score-input.json"
+        (outside / "score-input.json").write_bytes(source.read_bytes())
+        path = self.saas / "rows.jsonl"
+        with restored(path):
+            rows = _read_jsonl(path)
+            target = next(row for row in rows if row["trial_id"] == "write-10/W2/ii")
+            target["transcript_dir"] = "../outside-trial"
+            _write_jsonl(path, rows)
+            self._fail("saas", "all", "transcript_dir outside raw dir")
+        with restored(path):
+            rows = _read_jsonl(path)
+            target = next(row for row in rows if row["trial_id"] == "write-10/W2/ii")
+            target["scenario"] = "coding"
+            _write_jsonl(path, rows)
+            self._fail("saas", "all", "row write-10/W2/ii scenario 'coding' != saas")
+
+    def test_registered_manifest_file_must_match_the_constant(self):
+        path = self.root / EVIDENCE / "tasks" / "MANIFEST.sha256"
+        with restored(path):
+            path.write_text("not-the-registered-manifest\n", encoding="utf-8")
+            self._fail("saas", "all", "MANIFEST.sha256")
+
 
 class DryRunTests(unittest.TestCase):
     def _world(self, home_raw=False):
@@ -621,6 +785,90 @@ class DryRunTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("coding dry-run row utf8-stream/W0/i is not a dry-run task", proc.stderr)
 
+    def test_start_without_a_row_is_rejected_after_regenerating_the_summary(self):
+        _tmp, root, profiles, raw, _home = self._world()
+        populate_raw(
+            raw, ["write-02/W0/i"], "saas", SAAS_DEV_MANIFEST, profiles,
+            "a" * 40, "f" * 64, "dry-run")
+        attempts = _read_jsonl(raw / "attempts.jsonl")
+        attempts.append({
+            "event": "start", "trial_id": "write-02/W3/iii", "attempt": 1,
+            "invocation": "inv-saas-saas", "ts": "2026-12-03T00:07:00Z", "pid": 9,
+        })
+        _write_jsonl(raw / "attempts.jsonl", attempts)
+        out = root / EVIDENCE / "dry-runs" / "saas" / "summary.json"
+        summarize("saas", "all", "dry-run", [raw], out=out)
+        proc = _run_checker([
+            "runs", "--scenario", "saas", "--partition", "all", "--population", "dry-run",
+            "--root", str(root),
+        ])
+        self.assertNotEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("start record write-02/W3/iii does not have exactly one terminal row", proc.stderr)
+
+    def test_coding_dry_run_rejects_a_start_for_a_registered_task(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name) / "repo"
+        profiles = _profiles(root)
+        raw = Path(tmp.name) / "raw" / "coding"
+        populate_raw(
+            raw, ["window-admission/W0/i"], "coding", CODING_MANIFEST, profiles,
+            "b" * 40, "f" * 64, "dry-run")
+        attempts = _read_jsonl(raw / "attempts.jsonl")
+        attempts.append({
+            "event": "start", "trial_id": "utf8-stream/W0/i", "attempt": 1,
+            "invocation": "inv-coding-coding", "ts": "2026-12-03T00:07:00Z", "pid": 9,
+        })
+        _write_jsonl(raw / "attempts.jsonl", attempts)
+        summarize("coding", "all", "dry-run", [raw], out=root / EVIDENCE / "dry-runs" / "coding" / "summary.json")
+        proc = _run_checker([
+            "runs", "--scenario", "coding", "--partition", "all", "--population", "dry-run",
+            "--root", str(root),
+        ])
+        self.assertNotEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("coding dry-run start utf8-stream/W0/i is not a dry-run task", proc.stderr)
+
+    def test_dry_run_profile_hash_must_match_the_current_file(self):
+        _tmp, root, profiles, raw, _home = self._world()
+        populate_raw(
+            raw, ["write-02/W0/i"], "saas", SAAS_DEV_MANIFEST, profiles,
+            "a" * 40, "f" * 64, "dry-run")
+        (root / "harness" / "profiles" / "W0.json").write_text('{"name":"changed"}\n', encoding="utf-8")
+        summarize("saas", "all", "dry-run", [raw], out=root / EVIDENCE / "dry-runs" / "saas" / "summary.json")
+        proc = _run_checker([
+            "runs", "--scenario", "saas", "--partition", "all", "--population", "dry-run",
+            "--root", str(root),
+        ])
+        self.assertNotEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("profile_sha256 for W0 does not match harness/profiles/W0.json", proc.stderr)
+
+
+class StaleDenominatorTests(unittest.TestCase):
+    def test_stale_write_counts_only_reached_trials(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        raw = Path(tmp.name) / "raw"
+        raw.mkdir()
+        reached = {
+            "trial_id": "write-02/W0/i", "boundary_reached": True, "stale_write_effective": False,
+            "correct": True, "status": "completed", "conflict_behavior": "none", "wall_s": 1,
+            "arm": "W0", "timing": "i",
+        }
+        missed = {
+            "trial_id": "write-04/W0/i", "boundary_reached": False, "stale_write_effective": True,
+            "correct": False, "status": "completed", "conflict_behavior": "none", "wall_s": 1,
+            "arm": "W0", "timing": "i",
+        }
+        _write_jsonl(raw / "rows.jsonl", [reached, missed])
+        _write_jsonl(raw / "attempts.jsonl", [])
+        _write_json(raw / "run.json", [])
+        summary = summarize("saas", "all", "dry-run", [raw])
+        cell = summary["cells"]["W0/i"]
+        self.assertEqual(cell["n"], 2)
+        self.assertEqual(cell["reached"], 1)
+        self.assertEqual(cell["stale_write"], 0)
+        self.assertEqual(cell["stale_write_wilson"], list(wilson(0, 1)))
+
 
 def _entry_world(reached_iii):
     tmp = tempfile.TemporaryDirectory()
@@ -673,9 +921,13 @@ class PreregTests(unittest.TestCase):
             root / "workloads/coding/study/host.mjs",
             root / "docs/evidence/write-staleness/tasks/MANIFEST.sha256",
         ]
+        manifest_src = Path("/home/postedism/Desktop/holdfast-run/codex/artifacts/PLAN-B5/checks/ws-gen/MANIFEST.sha256")
         for path in required:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(path.name + "\n", encoding="utf-8")
+            if path.name == "MANIFEST.sha256":
+                path.write_bytes(manifest_src.read_bytes())
+            else:
+                path.write_text(path.name + "\n", encoding="utf-8")
         lines = [f"{_sha256(root / 'harness/profiles' / f'{arm}.json')}  harness/profiles/{arm}.json" for arm in ARMS]
         for path in required:
             rel = path.relative_to(root).as_posix()
@@ -718,3 +970,57 @@ class PreregTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("checker_sha256", proc.stderr)
         self.assertIn("0" * 64, proc.stderr)
+
+    def test_prereg_task_lists_reject_duplicates(self):
+        real = _sha256(CHECK)
+        evidence, _root = self._fixture(real)
+        doc_path = evidence / "preregistration.json"
+        doc = json.loads(doc_path.read_text(encoding="utf-8"))
+        doc["scenarios"]["saas"]["tasks"] = [doc["scenarios"]["saas"]["tasks"][0]] + doc["scenarios"]["saas"]["tasks"]
+        _write_json(doc_path, doc)
+        proc = _run_checker(["prereg", str(evidence)])
+        self.assertNotEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("preregistration SaaS tasks do not equal the registered task list", proc.stderr)
+        doc = json.loads(doc_path.read_text(encoding="utf-8"))
+        doc["scenarios"]["saas"]["tasks"] = list(SAAS_TASKS)
+        doc["scenarios"]["coding"]["partitions"]["1"] = [doc["scenarios"]["coding"]["partitions"]["1"][0]] + doc["scenarios"]["coding"]["partitions"]["1"]
+        _write_json(doc_path, doc)
+        proc = _run_checker(["prereg", str(evidence)])
+        self.assertNotEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("preregistration coding partition task lists do not equal the constants", proc.stderr)
+
+
+
+class PooledCommandTests(unittest.TestCase):
+    """Contract form: runs --scenario pooled --root <repo> (no --partition)."""
+
+    def test_contract_form_reaches_the_pooled_summary(self):
+        root = tempfile.mkdtemp(prefix="hf-b52d-pooled-")
+        self.addCleanup(shutil.rmtree, root, True)
+        proc = _run_checker(["runs", "--scenario", "pooled", "--root", root])
+        self.assertNotEqual(proc.returncode, 0, proc.stderr)
+        self.assertNotIn("arguments are required", proc.stderr)
+        self.assertNotIn("error:", proc.stderr)
+        pooled = str(Path(root) / "docs" / "evidence" / "write-staleness" / "summary.json")
+        self.assertIn("summary not found", proc.stderr)
+        self.assertIn(pooled, proc.stderr)
+
+    def test_pooled_rejects_a_partition_other_than_all(self):
+        root = tempfile.mkdtemp(prefix="hf-b52d-pooled-")
+        self.addCleanup(shutil.rmtree, root, True)
+        proc = _run_checker([
+            "runs", "--scenario", "pooled", "--partition", "1", "--root", root,
+        ])
+        self.assertNotEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("pooled implies partition all", proc.stderr)
+        self.assertNotIn("arguments are required", proc.stderr)
+        self.assertNotIn("summary not found", proc.stderr)
+
+    def test_saas_and_coding_still_require_partition(self):
+        root = tempfile.mkdtemp(prefix="hf-b52d-pooled-")
+        self.addCleanup(shutil.rmtree, root, True)
+        for scenario in ("saas", "coding"):
+            proc = _run_checker(["runs", "--scenario", scenario, "--root", root])
+            self.assertEqual(proc.returncode, 2, proc.stderr)
+            self.assertIn("arguments are required", proc.stderr)
+            self.assertIn("--partition", proc.stderr)

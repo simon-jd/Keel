@@ -20,7 +20,7 @@ export interface SettleApprovalsOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Live SIGTERM flag. Checked between waits, the same way the host loop checks it. */
   sigterm: () => boolean;
-  /** Approval rounds. The host passes budget.tool_calls + budget.model_calls. */
+  /** Approval rounds. The host passes approvalRoundBound(budget). */
   bound: number;
   /** Consecutive 409 wait ceiling. Defaults to 120 seconds. */
   maxBusyMs?: number;
@@ -31,6 +31,16 @@ export interface SettleApprovalsOptions {
 
 const BUSY_WAIT_MS = 500;
 const DEFAULT_BUSY_MS = 120_000;
+
+export interface ApprovalBudget {
+  tool_calls: number;
+  model_calls: number;
+}
+
+/** One approval round per budgeted tool call and one per budgeted model call. */
+export function approvalRoundBound(budget: ApprovalBudget): number {
+  return budget.tool_calls + budget.model_calls;
+}
 
 function awaitingApproval(state: ApprovalState): boolean {
   return state.status === 'NEEDS_APPROVAL' && state.errorCode === 'APPROVAL_REQUIRED';
@@ -43,10 +53,45 @@ function observed(state: ApprovalState): ApprovalState {
   return { status, errorCode: state.errorCode };
 }
 
-function busyError(maxBusyMs: number): Error {
+function busyError(maxBusyMs: number, what = 'resume'): Error {
   const seconds = maxBusyMs / 1000;
   const rendered = Number.isInteger(seconds) ? seconds.toFixed(0) : String(seconds);
-  return new Error(`resume failed: 409 RUN_BUSY for ${rendered} s`);
+  return new Error(`${what} failed: 409 RUN_BUSY for ${rendered} s`);
+}
+
+export interface RetryBusyOptions {
+  send: () => Promise<ResumeReply>;
+  /** Verb in the busy error, for example "cancel". */
+  what: string;
+  sleep?: (ms: number) => Promise<void>;
+  sigterm?: () => boolean;
+  maxBusyMs?: number;
+  now?: () => number;
+}
+
+/**
+ * Send until the status is not 409. A 409 drains and waits. Consecutive waits
+ * stop at maxBusyMs (default 120 seconds). The caller handles every other status.
+ */
+export async function retryBusy(options: RetryBusyOptions): Promise<ResumeReply> {
+  const sleep = options.sleep ?? delay;
+  const now = options.now ?? Date.now;
+  const maxBusyMs = options.maxBusyMs ?? DEFAULT_BUSY_MS;
+  const sigterm = options.sigterm ?? (() => false);
+  let busySince: number | null = null;
+  for (;;) {
+    if (sigterm()) throw new Error(`${options.what} interrupted`);
+    const response = await options.send();
+    if (response.status !== 409) return response;
+    await response.text().catch(() => '');
+    if (sigterm()) throw new Error(`${options.what} interrupted`);
+    const mark = busySince;
+    const startedBusy: number = mark === null ? now() : mark;
+    busySince = startedBusy;
+    if (now() - startedBusy >= maxBusyMs) throw busyError(maxBusyMs, options.what);
+    await sleep(BUSY_WAIT_MS);
+    if (now() - startedBusy >= maxBusyMs) throw busyError(maxBusyMs, options.what);
+  }
 }
 
 /**

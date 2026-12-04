@@ -21,6 +21,7 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.parse
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -133,8 +134,15 @@ def append_jsonl(path, record):
 
 
 def _proc_stat_tail(pid, proc_root):
-    text = (Path(proc_root) / str(pid) / "stat").read_text(encoding="utf-8")
-    return text.rsplit(") ", 1)[1].split()
+    # comm can be non-UTF-8. Split on the last ") " as bytes.
+    data = (Path(proc_root) / str(pid) / "stat").read_bytes()
+    return data.rsplit(b") ", 1)[1].split()
+
+
+def _state_name(state):
+    if isinstance(state, bytes):
+        return state.decode("ascii", "replace")
+    return state
 
 
 def _read_stat_tail(pid, proc_root):
@@ -166,7 +174,7 @@ def _group_has_live_member(pgid, start_time, proc_root):
         tail = _read_stat_tail(entry.name, proc_root)
         if tail is None or len(tail) <= 19:
             continue
-        if tail[0] in ("Z", "X"):
+        if _state_name(tail[0]) in ("Z", "X"):
             continue
         try:
             member_pgrp = int(tail[2])
@@ -224,7 +232,7 @@ def identity_alive(identity, proc_root=None, boot_id_file=None):
             return False
         if seen_start != start_time:
             return False
-        if state not in ("Z", "X"):
+        if _state_name(state) not in ("Z", "X"):
             return True
     if pgid is None or pgid != pid:
         return False
@@ -245,7 +253,8 @@ def _load_pool_lock():
 
 
 def ro_connect(db_path):
-    uri = "file:" + str(Path(db_path).resolve()) + "?mode=ro"
+    quoted = urllib.parse.quote(str(Path(db_path).resolve()))
+    uri = "file:" + quoted + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA query_only=ON")
@@ -533,16 +542,24 @@ def write_plain_config(source, dest):
 
 
 def write_unconditional_config(source, dest):
-    original = json.loads(Path(source).read_text(encoding="utf-8"))
+    raw = Path(source).read_bytes()
+    original = json.loads(raw.decode("utf-8"))
     if "allow_unconditional_patch" in original:
         raise ProtocolError(6, "shared runner.json already sets allow_unconditional_patch")
-    doc = json.loads(Path(source).read_text(encoding="utf-8"))
-    doc["allow_unconditional_patch"] = True
+    head, sep, tail = raw.rpartition(b"}")
+    if not sep:
+        raise ProtocolError(6, "runner.json does not end with an object")
+    if head.rstrip().endswith(b"{"):
+        addition = b'\n  "allow_unconditional_patch": true\n'
+    else:
+        addition = b',\n  "allow_unconditional_patch": true'
+    updated = head + addition + sep + tail
+    doc = json.loads(updated.decode("utf-8"))
     check = dict(doc)
     removed = check.pop("allow_unconditional_patch", None)
     if removed is not True or check != original:
         raise ProtocolError(6, "unconditional config is not runner.json plus allow_unconditional_patch")
-    atomic_write(dest, (json.dumps(doc, indent=2) + "\n").encode())
+    atomic_write(dest, updated)
     return Path(dest)
 
 
@@ -993,11 +1010,20 @@ def _recover_locked(paths, marker, lock_fd, bound_s, rpc, status_source, readine
                 rpc = NodeSettleRpc(socket_of(paths), paths.runner_json)
             _poll_ops(paths, rpc, workspaces, bound_s, poll_s)
             if any(_nonterminal(ws["ops"]) for ws in workspaces) and case in ("i", "ii"):
+                # A failing Stop (reconciliation_required on a dispatch-gap
+                # operation) is recorded and does not skip the other workspaces
+                # or the second inspection. Non-terminal operations then take
+                # the refusal path, which stops this runner.
                 for ws in workspaces:
-                    if _nonterminal(ws["ops"]):
-                        if socket_peer(socket_of(paths)) is None:
-                            raise ProtocolError(6, "socket is unserved during stop")
+                    if not _nonterminal(ws["ops"]):
+                        continue
+                    if socket_peer(socket_of(paths)) is None:
+                        print(f"stop failed {ws['workspace_id']}: socket is unserved during stop", flush=True)
+                        continue
+                    try:
                         rpc.stop(_workspace_call(ws))
+                    except ProtocolError as exc:
+                        print(f"stop failed {ws['workspace_id']}: {exc}", flush=True)
                 _poll_ops(paths, rpc, workspaces, bound_s, poll_s)
             if any(_nonterminal(ws["ops"]) for ws in workspaces):
                 if proc is not None:

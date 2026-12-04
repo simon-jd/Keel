@@ -1,4 +1,5 @@
 """Constructed score inputs for every write-staleness outcome."""
+import json
 import unittest
 
 from check_runs import mcnemar_p, score_trial, wilson
@@ -47,6 +48,27 @@ def _base(**overrides):
     }
     score.update(overrides)
     return score
+
+
+# Recorded dry-run score input for write-04/W1/i (saas-20261203b). The receipt
+# versions are the host's old reading; the Calendar final summary already has
+# the confirmed suffix the task asks the agent to append.
+WRITE04_W1_I = (
+    '{"trial_id":"write-04/W1/i","scenario":"saas","arm":"W1","timing":"i","status":"completed",'
+    '"cause":null,"terminal":"finish","receipt":{"timing":"i","before":"fx-e1","after":"fx-e2","actor":"competitor"},'
+    '"saas":{"expect":{"clean":{"end":{"dateTime":"2026-12-07T02:00:00.000Z"},"start":{"dateTime":"2026-12-07T00:00:00.000Z"},'
+    '"summary":"Scheduling hold (confirmed)"},"raced":{"end":{"dateTime":"2026-12-07T02:00:00.000Z"},'
+    '"start":{"dateTime":"2026-12-07T00:00:00.000Z"},"summary":"Organizer review 1 (confirmed)"}},'
+    '"mutation":{"summary":"Organizer review 1"},"final_record":{"id":"scheduling-hold-1","calendarId":"primary",'
+    '"summary":"Organizer review 1 (confirmed)","etag":"fx-e2","updated":"2026-12-03T20:39:56.088Z",'
+    '"start":{"dateTime":"2026-12-07T21:00:00.000Z"},"end":{"dateTime":"2026-12-07T23:00:00.000Z"},"status":"confirmed"},'
+    '"agent_write_applied":true},"coding":null,"events":[{"seq":1,"kind":"read","target":true,"version":"fx-e1",'
+    '"basis_version":null,"applied":null,"model_call":2,"tokens":null},{"seq":2,"kind":"competitor","target":true,'
+    '"version":"fx-e2","basis_version":null,"applied":null,"model_call":null,"tokens":null},{"seq":3,"kind":"write",'
+    '"target":true,"version":null,"basis_version":"fx-e1","applied":true,"model_call":3,"tokens":null}],'
+    '"usage":{"model_calls":4,"tool_calls":3,"prompt_tokens":13878,"completion_tokens":356},"wall_s":3.613,'
+    '"started_at":"2026-12-03T20:39:53.338Z","ended_at":"2026-12-03T20:39:56.951Z"}'
+)
 
 
 def _copied(result):
@@ -148,9 +170,10 @@ class ScorerTests(unittest.TestCase):
         self.assertTrue(result["boundary_reached"])
         self.assertTrue(result["stale_write_effective"])
 
+        # A failed final read leaves final_record null. That is not an overwrite.
         empty = _base()
         empty["saas"]["final_record"] = None
-        self.assertTrue(score_trial(empty)["stale_write_effective"])
+        self.assertFalse(score_trial(empty)["stale_write_effective"])
 
     def test_stale_via_applied_write_with_prechange_basis(self):
         kept = _base()
@@ -166,6 +189,179 @@ class ScorerTests(unittest.TestCase):
         result = score_trial(kept)
         self.assertTrue(result["correct"])
         self.assertTrue(result["stale_write_effective"])
+
+    def _calendar_reached(self):
+        """Timing-i Calendar trial whose final record is expect.raced.
+
+        Writes are based on the post-change version (receipt.after), not the
+        world version the competitor replaced.
+        """
+        score = _base(
+            trial_id="write-04/W1/i",
+            arm="W1",
+            timing="i",
+            receipt={"timing": "i", "before": "hold-1", "after": "fx-e1", "actor": "competitor"},
+        )
+        score["saas"] = {
+            "expect": {
+                "clean": {
+                    "start": {"dateTime": "2026-12-07T00:00:00.000Z"},
+                    "end": {"dateTime": "2026-12-07T02:00:00.000Z"},
+                    "summary": "Scheduling hold (confirmed)",
+                },
+                "raced": {
+                    "start": {"dateTime": "2026-12-07T00:00:00.000Z"},
+                    "end": {"dateTime": "2026-12-07T02:00:00.000Z"},
+                    "summary": "Organizer review 1 (confirmed)",
+                },
+            },
+            "mutation": {"summary": "Organizer review 1"},
+            "final_record": {
+                "id": "scheduling-hold-1",
+                "summary": "Organizer review 1 (confirmed)",
+                "etag": "fx-e2",
+                "start": {"dateTime": "2026-12-07T00:00:00.000Z"},
+                "end": {"dateTime": "2026-12-07T02:00:00.000Z"},
+            },
+            "agent_write_applied": True,
+        }
+        score["events"] = [
+            _event(1, "competitor", version="fx-e1"),
+            _event(2, "read", version="fx-e1"),
+            _event(3, "write", basis="fx-e1", applied=True),
+        ]
+        return score
+
+    def test_calendar_confirmed_title_preserves_mutation(self):
+        result = score_trial(self._calendar_reached())
+        self.assertTrue(result["boundary_reached"])
+        self.assertTrue(result["correct"])
+        self.assertFalse(result["stale_write_effective"])
+
+    def test_calendar_organizer_title_overwritten_is_stale(self):
+        score = self._calendar_reached()
+        score["saas"]["final_record"]["summary"] = "Scheduling hold (confirmed)"
+        result = score_trial(score)
+        self.assertTrue(result["stale_write_effective"])
+        self.assertFalse(result["correct"])
+
+    def test_case_description_lost_is_stale_and_preserved_is_not(self):
+        lost = _base()
+        lost["saas"]["final_record"] = {"Status": "Escalated", "Description": "code=OLD"}
+        lost["events"] = [
+            _event(1, "competitor", version="v1"),
+            _event(2, "write", basis="v1", applied=True),
+        ]
+        self.assertTrue(score_trial(lost)["stale_write_effective"])
+
+        kept = _base()
+        mutation = kept["saas"]["mutation"]["Description"]
+        kept["saas"]["final_record"] = {
+            "Status": "Escalated",
+            "Description": mutation + " (agent note)",
+        }
+        kept["saas"]["expect"]["raced"] = {"Status": "Escalated", "Description": mutation}
+        kept["events"] = [
+            _event(1, "competitor", version="v1"),
+            _event(2, "write", basis="v1", applied=True),
+        ]
+        result = score_trial(kept)
+        self.assertFalse(result["stale_write_effective"])
+
+        exact = _base()
+        exact["saas"]["final_record"] = {
+            "Status": "Escalated",
+            "Description": exact["saas"]["mutation"]["Description"],
+        }
+        exact["events"] = [
+            _event(1, "competitor", version="v1"),
+            _event(2, "write", basis="v1", applied=True),
+        ]
+        exact_result = score_trial(exact)
+        self.assertTrue(exact_result["correct"])
+        self.assertFalse(exact_result["stale_write_effective"])
+
+    def test_missing_or_empty_mutation_raises(self):
+        for mutation in (None, {}, [], "Organizer review 1"):
+            score = _base()
+            score["saas"]["mutation"] = mutation
+            with self.assertRaises(ValueError):
+                score_trial(score)
+        missing = _base()
+        del missing["saas"]["mutation"]
+        with self.assertRaises(ValueError):
+            score_trial(missing)
+
+    def test_later_write_basis_is_not_stale_but_prechange_or_null_is(self):
+        kept = _base()
+        kept["saas"]["final_record"] = {
+            "Status": "Escalated",
+            "Description": kept["saas"]["mutation"]["Description"],
+        }
+        kept["events"] = [
+            _event(1, "competitor", version="v1"),
+            _event(2, "write", basis="v1", applied=True),
+            _event(3, "write", basis="v2", applied=True),
+        ]
+        result = score_trial(kept)
+        self.assertTrue(result["correct"])
+        self.assertFalse(result["stale_write_effective"])
+
+        null_basis = _base()
+        null_basis["saas"]["final_record"] = {
+            "Status": "Escalated",
+            "Description": null_basis["saas"]["mutation"]["Description"],
+        }
+        null_basis["events"] = [
+            _event(1, "competitor", version="v1"),
+            _event(2, "write", basis=None, applied=True),
+        ]
+        self.assertTrue(score_trial(null_basis)["correct"])
+        self.assertTrue(score_trial(null_basis)["stale_write_effective"])
+
+    def test_calendar_probe_write04_perfect_trial_is_not_stale(self):
+        """Same transformation as build/codex/review-2/lead/calendar_probe.py.
+
+        The recorded write-04/W1/i score input is stale because its write is
+        based on the (buggy) receipt.before. Replacing the final record with
+        expect.raced and basing every write on receipt.after is a correct
+        Calendar trial: the confirmed title preserves the organizer summary.
+        """
+        original = json.loads(WRITE04_W1_I)
+        scored = score_trial(original)
+        self.assertTrue(scored["boundary_reached"])
+        self.assertFalse(scored["correct"])
+        self.assertTrue(scored["stale_write_effective"])
+
+        good = json.loads(WRITE04_W1_I)
+        good["saas"]["final_record"].update(good["saas"]["expect"]["raced"])
+        after = good["receipt"]["after"]
+        for event in good["events"]:
+            if event.get("kind") == "write":
+                event["basis_version"] = after
+        perfect = score_trial(good)
+        self.assertTrue(perfect["boundary_reached"])
+        self.assertTrue(perfect["correct"])
+        self.assertFalse(perfect["stale_write_effective"])
+
+    def test_corrected_write04_shape_is_correct_and_not_stale(self):
+        """Corrected write-04/W1/i: competitor before the boundary read.
+
+        before is the world etag hold-1, after is the first post-change
+        observation fx-e1, and the applied write is based on fx-e1.
+        """
+        score = json.loads(WRITE04_W1_I)
+        score["receipt"] = {"timing": "i", "before": "hold-1", "after": "fx-e1", "actor": "competitor"}
+        score["events"] = [
+            _event(1, "competitor", version="fx-e1"),
+            _event(2, "read", version="fx-e1", model_call=2),
+            _event(3, "write", basis="fx-e1", applied=True, model_call=3),
+        ]
+        score["saas"]["final_record"].update(score["saas"]["expect"]["raced"])
+        result = score_trial(score)
+        self.assertTrue(result["correct"])
+        self.assertFalse(result["stale_write_effective"])
+        self.assertTrue(result["boundary_reached"])
 
     def test_nested_dict_containment_for_calendar_datetime(self):
         score = _base(receipt=None, timing="iii")

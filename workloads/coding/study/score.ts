@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
+import { finalOutcome } from './finalRead.js';
+import { readJson } from './io.js';
 
 export type EventKind = 'read' | 'forced_read' | 'write' | 'conflict' | 'competitor';
 
@@ -15,8 +18,8 @@ export interface ScoreEvent {
 
 export interface ScoreReceipt {
   timing: 'i' | 'ii' | 'iii';
-  before: string;
-  after: string;
+  before: string | null;
+  after: string | null;
   actor: string;
 }
 
@@ -165,15 +168,18 @@ interface TranscriptMessage {
   content?: string;
   toolCallId?: string;
   toolCalls?: { id?: string; name?: string; args?: unknown }[];
+  usage?: { input?: number; output?: number } | null;
 }
 
 interface RaceRecord {
   event?: string;
   target?: string;
+  timing?: unknown;
   expected?: unknown;
   observed?: unknown;
   callId?: string;
-  result?: { before?: unknown; after?: unknown; timing?: unknown; actor?: unknown };
+  readBoundary?: unknown;
+  result?: unknown;
 }
 
 const READ_TOOLS = new Set(['salesforce.query', 'google.get_event', 'read_file']);
@@ -229,6 +235,99 @@ function expectedBasis(expected: unknown, latest: string | null): string | null 
   return expected;
 }
 
+function usageNumbers(message: TranscriptMessage | undefined): { input: number; output: number } | null {
+  const usage = message?.usage;
+  if (!usage || typeof usage.input !== 'number' || typeof usage.output !== 'number') return null;
+  if (!Number.isFinite(usage.input) || !Number.isFinite(usage.output)) return null;
+  return { input: usage.input, output: usage.output };
+}
+
+/** Prompt growth of the model step that first receives this tool result, split across that step's tool results. */
+function observationTokens(messages: readonly TranscriptMessage[], toolCallId: string | undefined): number | null {
+  if (!toolCallId) return null;
+  let issued = -1;
+  for (let index = 0; index < messages.length; index += 1) {
+    const message = messages[index]!;
+    if (message.role === 'assistant' && message.toolCalls?.some(call => call.id === toolCallId)) {
+      issued = index;
+      break;
+    }
+  }
+  if (issued < 0) return null;
+  let next = -1;
+  let delivered = 0;
+  for (let index = issued + 1; index < messages.length; index += 1) {
+    const message = messages[index]!;
+    if (message.role === 'tool') delivered += 1;
+    if (message.role === 'assistant') {
+      next = index;
+      break;
+    }
+  }
+  const before = usageNumbers(messages[issued]);
+  const after = usageNumbers(messages[next]);
+  if (next < 0 || delivered <= 0 || !before || !after) return null;
+  return Math.floor(Math.max(0, after.input - before.input - before.output) / delivered);
+}
+
+function responseUsage(row: Record<string, unknown> | null): TranscriptMessage['usage'] {
+  const usage = asRecord(row?.usage);
+  if (!usage || typeof usage.input !== 'number' || typeof usage.output !== 'number') return null;
+  if (!Number.isFinite(usage.input) || !Number.isFinite(usage.output)) return null;
+  return { input: usage.input, output: usage.output };
+}
+
+/** Copy transcript.jsonl response usage onto assistant messages. A compaction response is not a model step. */
+export function attachTranscriptUsage<T extends TranscriptMessage>(messages: readonly T[], transcript: readonly unknown[]): T[] {
+  const responses = transcript
+    .map(item => asRecord(item))
+    .filter((row): row is Record<string, unknown> => row !== null && row.kind === 'response' && row.compact !== true);
+  const assigned = new Map<number, TranscriptMessage['usage']>();
+  const used = new Set<number>();
+  const assistants = messages.map((message, index) => ({ message, index })).filter(item => item.message.role === 'assistant');
+  for (const { message, index } of assistants) {
+    const ids = new Set((message.toolCalls ?? []).map(call => call.id).filter((id): id is string => typeof id === 'string' && id.length > 0));
+    if (ids.size === 0) continue;
+    const found = responses.findIndex((row, responseIndex) => {
+      if (used.has(responseIndex)) return false;
+      const calls = Array.isArray(row.toolCalls) ? row.toolCalls : [];
+      return calls.some(call => {
+        const id = asRecord(call)?.id;
+        return typeof id === 'string' && ids.has(id);
+      });
+    });
+    if (found < 0) continue;
+    used.add(found);
+    assigned.set(index, responseUsage(responses[found] ?? null));
+  }
+  const leftover = responses.map((_, index) => index).filter(index => !used.has(index));
+  let cursor = 0;
+  for (const { index } of assistants) {
+    if (assigned.has(index)) continue;
+    const found = leftover[cursor];
+    cursor += 1;
+    if (found === undefined) continue;
+    assigned.set(index, responseUsage(responses[found] ?? null));
+  }
+  return messages.map((message, index) => assigned.has(index) ? { ...message, usage: assigned.get(index) ?? null } : message);
+}
+
+function boundaryCallId(record: RaceRecord): string | null {
+  const top = asRecord(record.readBoundary);
+  const nested = asRecord(asRecord(record.result)?.readBoundary);
+  const callId = top?.callId ?? nested?.callId;
+  return typeof callId === 'string' && callId.length > 0 ? callId : null;
+}
+
+function timingOf(value: unknown): 'i' | 'ii' | 'iii' | null {
+  return value === 'i' || value === 'ii' || value === 'iii' ? value : null;
+}
+
+/** Timing i fires inside the boundary read's PreTool hook, so that read already sees the new version. */
+function isTimingIBoundary(records: readonly RaceRecord[], callId: string): boolean {
+  return records.some(record => boundaryCallId(record) === callId && (timingOf(record.timing) === 'i' || timingOf(asRecord(record.result)?.timing) === 'i'));
+}
+
 /** Interleave the tool transcript with race-events.jsonl. Seq follows emit order. */
 export function eventsFromTranscript(messages: readonly TranscriptMessage[], rows: readonly EvidenceLike[], race: readonly unknown[], resource: string, filePath?: string): ScoreEvent[] {
   const records = race.map(item => asRecord(item)).filter((item): item is Record<string, unknown> => item !== null) as RaceRecord[];
@@ -236,23 +335,40 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
   let cursor = 0;
   let modelCall = 0;
   let latest: string | null = null;
+  const consumed = new Set<number>();
+  let competitorPlaced = false;
   const emit = (event: ScoreEvent) => {
     events.push(event);
     if ((event.kind === 'read' || event.kind === 'forced_read') && event.version) latest = event.version;
   };
-  const flushUntilWrite = (model: number) => {
+  const placeTimingICompetitor = (callId: string | undefined) => {
+    if (competitorPlaced || !callId || !isTimingIBoundary(records, callId)) return;
+    competitorPlaced = true;
+    records.forEach((record, index) => {
+      if (record.event === 'competitor_dispatch' || record.event === 'competitor_receipt') consumed.add(index);
+    });
+    emit(blank(events.length + 1, 'competitor', null));
+  };
+  const flushUntilWrite = (model: number, writeCallId: string | undefined) => {
     let basis: string | null = latest;
     while (cursor < records.length) {
+      const index = cursor;
       const record = records[cursor]!;
       cursor += 1;
+      if (consumed.has(index)) {
+        if (record.event === 'write_ready' || record.event === 'write_withheld') break;
+        continue;
+      }
       const sameTarget = record.target === undefined || record.target === resource || record.target === filePath || String(record.target).startsWith(`${resource}#`);
       if (record.event === 'reread' && sameTarget) {
         const version = typeof record.observed === 'string' ? record.observed : null;
         const forced = blank(events.length + 1, 'forced_read', model);
         forced.version = version;
+        forced.tokens = observationTokens(messages, writeCallId);
         emit(forced);
         basis = expectedBasis(record.expected, latest);
       } else if (record.event === 'competitor_receipt') {
+        competitorPlaced = true;
         emit(blank(events.length + 1, 'competitor', null));
       }
       if (record.event === 'write_ready' || record.event === 'write_withheld') break;
@@ -278,12 +394,14 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
         ? (typeof body?.sha256 === 'string' ? body.sha256 : null)
         : evidenceVersion(rows, message.toolCallId, resource);
       if (!version) continue;
+      placeTimingICompetitor(message.toolCallId);
       const read = blank(events.length + 1, 'read', modelCall);
       read.version = version;
+      read.tokens = observationTokens(messages, message.toolCallId);
       emit(read);
       continue;
     }
-    const basis = flushUntilWrite(modelCall);
+    const basis = flushUntilWrite(modelCall, message.toolCallId);
     const conflict = isConflict(message.content);
     const write = blank(events.length + 1, conflict ? 'conflict' : 'write', modelCall);
     write.basis_version = basis;
@@ -300,30 +418,123 @@ export function recordVersion(record: Record<string, unknown> | null, resource: 
   return null;
 }
 
+/** Version of the target record in the trial's initial world file. */
+export function worldTargetVersion(world: unknown, resource: string): string | null {
+  const body = asRecord(world);
+  if (!body) return null;
+  const caseId = /^sfdc:\/\/Case\/([^/]+)$/.exec(resource);
+  if (caseId) {
+    const objects = asRecord(asRecord(body.salesforce)?.objects);
+    const rows = Array.isArray(objects?.Case) ? objects.Case : [];
+    const row = rows.map(item => asRecord(item)).find(item => item?.Id === caseId[1]) ?? null;
+    return recordVersion(row, resource);
+  }
+  const event = /^calendar:\/\/([^/]+)\/events\/([^/]+)$/.exec(resource);
+  if (event) {
+    const events = asRecord(body.google)?.events;
+    const rows = Array.isArray(events) ? events : [];
+    const row = rows.map(item => asRecord(item)).find(item => item?.calendarId === event[1] && item?.id === event[2]) ?? null;
+    return recordVersion(row, resource);
+  }
+  return null;
+}
+
 /**
- * Fixture receipts have no before/after. The version before the race is the first target
- * observation. The version after is the first later observation that differs, which for W3 is
- * the re-read and not the stamp of the successful write that follows it.
+ * A receipt the injector already stamped with before/after is used as is.
+ * Fixture receipts carry no versions: before is the world's target version and after is the
+ * first target observation after the competitor event. Unknown versions stay null; the receipt
+ * is still published.
  */
-export function receiptFromRace(timing: 'i' | 'ii' | 'iii', saved: unknown, events: readonly ScoreEvent[], finalVersion: string | null): ScoreReceipt | null {
+export function receiptFromRace(timing: 'i' | 'ii' | 'iii', saved: unknown, events: readonly ScoreEvent[], _finalVersion: string | null = null, worldVersion: string | null = null): ScoreReceipt | null {
   const body = asRecord(saved);
   const result = asRecord(body?.result) ?? body;
   if (!result || (result.actor !== 'competitor' && result.state === undefined && result.before === undefined)) return null;
-  const reported = result.timing;
-  const receiptTiming = reported === 'i' || reported === 'ii' || reported === 'iii' ? reported : timing;
+  const reported = timingOf(result.timing) ?? timingOf(body?.timing);
+  const receiptTiming = reported ?? timing;
   if (typeof result.before === 'string' && typeof result.after === 'string') {
     return { timing: receiptTiming, before: result.before, after: result.after, actor: 'competitor' };
   }
-  const observations = events.filter(event => event.target && (event.kind === 'read' || event.kind === 'forced_read') && event.version);
-  const before = observations[0]?.version;
-  if (!before) return null;
+  const before = typeof worldVersion === 'string' && worldVersion.length > 0 ? worldVersion : null;
   const competitor = events.find(event => event.kind === 'competitor');
   const later = competitor
-    ? events.find(event => (event.kind === 'read' || event.kind === 'forced_read') && event.target && event.seq > competitor.seq && event.version && event.version !== before)
+    ? events.find(event => (event.kind === 'read' || event.kind === 'forced_read') && event.target && event.seq > competitor.seq && event.version)
     : undefined;
-  const after = later?.version ?? (finalVersion && finalVersion !== before ? finalVersion : null);
-  if (!after) return null;
-  return { timing: receiptTiming, before, after, actor: 'competitor' };
+  return { timing: receiptTiming, before, after: later?.version ?? null, actor: 'competitor' };
+}
+
+export async function readRaceReceipt(directories: readonly string[]): Promise<unknown | null> {
+  for (const dir of directories) {
+    if (!dir) continue;
+    try {
+      return await readJson(join(dir, 'race-receipt.json'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+  }
+  return null;
+}
+
+/** Error and timeout paths publish the injector receipt even when the transcript was not scored. */
+export async function errorPathReceipt(directories: readonly string[], timing: 'i' | 'ii' | 'iii', worldVersion: string | null): Promise<ScoreReceipt | null> {
+  const saved = await readRaceReceipt(directories);
+  if (!saved) return null;
+  return receiptFromRace(timing, saved, [], null, worldVersion);
+}
+
+export interface SaasScoreBuild {
+  trial_id: string;
+  arm: string;
+  timing: 'i' | 'ii' | 'iii';
+  outcome: { status: 'completed' | 'error'; cause: string | null; terminal: string; exit: number };
+  expect: Record<string, unknown>;
+  mutation: Record<string, unknown>;
+  resource: string;
+  messages: readonly TranscriptMessage[];
+  evidence: readonly EvidenceLike[];
+  race: readonly unknown[];
+  savedReceipt: unknown | null;
+  world: unknown;
+  finalRecord: Record<string, unknown> | null;
+  finalReadFailed: boolean;
+  agentWriteApplied: boolean;
+  usage: ScoreInput['usage'];
+  wall_s: number;
+  started_at: string;
+  ended_at: string;
+}
+
+/** Score one SaaS trial. A failed final read rewrites a completed outcome and keeps the receipt. */
+export function buildSaasScore(input: SaasScoreBuild): { score: ScoreInput; outcome: SaasScoreBuild['outcome'] } {
+  const outcome = finalOutcome(input.outcome, input.finalReadFailed ? new Error('final read failed') : null);
+  const events = eventsFromTranscript(input.messages, input.evidence, input.race, input.resource);
+  const receipt = input.savedReceipt
+    ? receiptFromRace(input.timing, input.savedReceipt, events, null, worldTargetVersion(input.world, input.resource))
+    : null;
+  stampCompetitor(events, receipt?.after ?? null);
+  const score = assembleScoreInput({
+    trial_id: input.trial_id,
+    scenario: 'saas',
+    arm: input.arm,
+    timing: input.timing,
+    status: outcome.status,
+    cause: outcome.cause,
+    terminal: outcome.terminal,
+    receipt,
+    saas: {
+      expect: input.expect,
+      mutation: input.mutation,
+      final_record: input.finalReadFailed ? null : input.finalRecord,
+      agent_write_applied: input.agentWriteApplied,
+    },
+    coding: null,
+    events,
+    usage: input.usage,
+    wall_s: input.wall_s,
+    started_at: input.started_at,
+    ended_at: input.ended_at,
+  });
+  return { score, outcome };
 }
 
 export function stampCompetitor(events: ScoreEvent[], after: string | null): void {

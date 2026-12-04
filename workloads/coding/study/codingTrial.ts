@@ -28,7 +28,7 @@ import { guardHooks } from '../../../packages/hooks/src/builtin/guard.js';
 import { createRace } from '../../common/race.js';
 import { createCodingLoop } from '../loop.js';
 import { forgeExpectation, readVerification } from '../verification.js';
-import { mapOutcome, settleApprovals } from './approvalLoop.js';
+import { approvalRoundBound, mapOutcome, settleApprovals } from './approvalLoop.js';
 import { fileContent, finalOutcome } from './finalRead.js';
 import { selectFinishVerification } from './finishVerify.js';
 import { isoNow, readJson, readJsonl } from './io.js';
@@ -36,7 +36,7 @@ import { trialModel, trialSampling } from './model.js';
 import { killDescendants } from './proc.js';
 import { publishHostFiles, type HostResultBody, type ReleasedWorkspace } from './publish.js';
 import {
-  assembleScoreInput, emptyUsage, eventsFromTranscript, receiptFromRace, stampCompetitor,
+  assembleScoreInput, attachTranscriptUsage, emptyUsage, errorPathReceipt, eventsFromTranscript, receiptFromRace, stampCompetitor,
   usageFromCheckpoint, type CodingScoreParts, type EvidenceLike, type ScoreInput,
 } from './score.js';
 import { parseTrialSpec, specPathFromArgv } from './spec.js';
@@ -203,15 +203,24 @@ async function main(): Promise<void> {
   let pool: Pool | undefined;
   let client: Client | undefined;
   let assigned = false;
-  const database = ownedDatabase(repo, spec.trial_dir, coding.database_name);
+  let database: ReturnType<typeof ownedDatabase> | undefined;
   const binding: WorkspaceBinding = { tenantId: coding.tenant, runId: coding.run_id, workspaceId: coding.workspace_id, epoch: 1 };
 
-  const blank = (cause: string, terminal: string): ScoreInput => assembleScoreInput({
-    trial_id: spec.trial_id, scenario: 'coding', arm: spec.arm, timing: spec.timing,
-    status: 'error', cause, terminal, receipt: null, saas: null,
-    coding: { verification: 'unverified', suffix: coding.suffix, original_sha256: coding.original_sha256, agent_patch_applied: false },
-    events: [], usage: emptyUsage(), wall_s: (Date.now() - started) / 1000, started_at: startedAt, ended_at: isoNow(),
-  });
+  const blank = async (cause: string, terminal: string): Promise<ScoreInput> => {
+    let receipt = null;
+    try {
+      receipt = await errorPathReceipt([join(spec.trial_dir, coding.run_id)], spec.timing, null);
+    } catch (error) {
+      process.stderr.write(`race receipt unreadable: ${error instanceof Error ? error.message : String(error)}\n`);
+      receipt = null;
+    }
+    return assembleScoreInput({
+      trial_id: spec.trial_id, scenario: 'coding', arm: spec.arm, timing: spec.timing,
+      status: 'error', cause, terminal, receipt, saas: null,
+      coding: { verification: 'unverified', suffix: coding.suffix, original_sha256: coding.original_sha256, agent_patch_applied: false },
+      events: [], usage: emptyUsage(), wall_s: (Date.now() - started) / 1000, started_at: startedAt, ended_at: isoNow(),
+    });
+  };
 
   const publish = async (score: ScoreInput, result: HostResultBody, code: number): Promise<void> => {
     if (published) return;
@@ -223,7 +232,7 @@ async function main(): Promise<void> {
         runner?.close();
         await client?.end().catch(() => undefined);
         await pool?.end().catch(() => undefined);
-        await database.stop();
+        await database?.stop();
       })(),
       new Promise(resolveStop => setTimeout(resolveStop, 8000)),
     ]);
@@ -238,7 +247,7 @@ async function main(): Promise<void> {
     hostAbort.abort();
     void releaseForTerm?.();
     setTimeout(() => {
-      void (releaseFlight ?? Promise.resolve(null)).then(released => publish(blank('trial host received SIGTERM', 'timeout'), {
+      void (releaseFlight ?? Promise.resolve(null)).then(async released => publish(await blank('trial host received SIGTERM', 'timeout'), {
         trial_id: spec.trial_id, session_id: coding.run_id, status: 'error', cause: 'trial host received SIGTERM',
         terminal: 'timeout', released, score_input: 'score-input.json',
       }, 1));
@@ -247,6 +256,10 @@ async function main(): Promise<void> {
   });
 
   try {
+    const profile = await loadProfile(spec.arm);
+    const profileSha = createHash('sha256').update(await readFile(spec.profile_path)).digest('hex');
+    if (profileSha !== spec.profile_sha256 || profileSha !== profile.sha256) throw new Error('profile sha256 mismatch');
+    database = ownedDatabase(repo, spec.trial_dir, coding.database_name);
     const url = await database.url;
     pool = new Pool({ connectionString: url, connectionTimeoutMillis: 5000, max: 8 });
     pool.on('error', () => undefined);
@@ -310,9 +323,6 @@ async function main(): Promise<void> {
         sourceId, profileId, path: coding.path, suffix: coding.suffix,
       };
     });
-    const profile = await loadProfile(spec.arm);
-    const profileSha = createHash('sha256').update(await readFile(spec.profile_path)).digest('hex');
-    if (profileSha !== spec.profile_sha256 || profileSha !== profile.sha256) throw new Error('profile sha256 mismatch');
     const model = await trialModel(spec, hostAbort.signal, () => undefined);
     const registry = createEvidenceRegistry(pool);
     const task = {
@@ -374,7 +384,7 @@ async function main(): Promise<void> {
         ...(status === undefined ? {} : { status }),
         ...(errorCode === undefined ? {} : { errorCode }),
       },
-      bound: spec.budget.tool_calls + spec.budget.model_calls,
+      bound: approvalRoundBound(spec.budget),
       maxBusyMs: 120_000,
       sigterm: () => sigterm,
       beforeResume() {
@@ -397,7 +407,8 @@ async function main(): Promise<void> {
     let content: string | null = null;
     let readError: unknown = null;
     let verification: CodingScoreParts['verification'] = 'unverified';
-    const messages = Array.isArray(checkpoint?.messages) ? checkpoint.messages as { role?: string; content?: string; toolCallId?: string; toolCalls?: { id?: string; name?: string; args?: unknown }[] }[] : [];
+    const rawMessages = Array.isArray(checkpoint?.messages) ? checkpoint.messages as { role?: string; content?: string; toolCallId?: string; toolCalls?: { id?: string; name?: string; args?: unknown }[] }[] : [];
+    const messages = attachTranscriptUsage(rawMessages, await readJsonl(join(spec.trial_dir, 'transcript.jsonl')));
     if (!sigterm) {
       try { content = await fileContent(executor, binding, sourceId, profileId, coding.path); }
       catch (error) {
@@ -451,7 +462,7 @@ async function main(): Promise<void> {
   } catch (error) {
     const cause = sigterm ? 'trial host received SIGTERM' : (error instanceof Error ? error.message : String(error));
     const released = await (releaseForTerm?.() ?? Promise.resolve(null));
-    await publish(blank(cause, sigterm ? 'timeout' : 'error'), {
+    await publish(await blank(cause, sigterm ? 'timeout' : 'error'), {
       trial_id: spec.trial_id, session_id: coding.run_id, status: 'error', cause,
       terminal: sigterm ? 'timeout' : 'error', released, score_input: 'score-input.json',
     }, 1);

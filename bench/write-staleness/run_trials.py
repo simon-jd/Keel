@@ -136,9 +136,15 @@ def _read_jsonl(path):
     if not path.is_file():
         return []
     rows = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
+    # A truncated last line is a hand repair, not a row to skip. Name the file
+    # and the line so resume refuses before it writes an admission record.
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+        if not line.strip():
+            continue
+        try:
             rows.append(json.loads(line))
+        except json.JSONDecodeError as exc:
+            raise Refusal(f"{path.name} line {number} is not valid JSON: {exc.msg}") from exc
     return rows
 
 
@@ -256,7 +262,12 @@ def _gate(path):
 def _uptime(options):
     if options.uptime is not None:
         return str(options.uptime())
-    return Path("/proc/uptime").read_text(encoding="utf-8").split()[0]
+    # uptime(1)'s load line: the three averages, then the raw /proc/loadavg line.
+    text = Path("/proc/loadavg").read_text(encoding="utf-8").strip()
+    parts = text.split()
+    if len(parts) < 3:
+        raise Refusal(f"/proc/loadavg has no load averages: {text}")
+    return f"{parts[0]} {parts[1]} {parts[2]} {text}"
 
 
 def _containers(options):
@@ -300,15 +311,59 @@ def _load_saas_tasks(tasks_dir):
     return found
 
 
+def _parsed_only(args):
+    """Trial ids from --only, or None when the flag is absent.
+
+    A repeated id is refused before admission. The message names the id.
+    """
+    if not args.only:
+        return None
+    found = [part.strip() for part in args.only.split(",") if part.strip()]
+    if not found:
+        raise Refusal("empty --only")
+    seen = []
+    for trial_id in found:
+        if trial_id in seen:
+            raise Refusal(f"duplicate trial id in --only: {trial_id}")
+        seen.append(trial_id)
+    return found
+
+
+def trials_to_start(trial_ids, rows, attempts, invocation=None):
+    """Ids that do not already have a terminal row, listed once.
+
+    A start recorded by ``invocation`` also blocks a second start, so a
+    duplicate that is already in attempts.jsonl is not started again before
+    its row exists. Starts from another invocation do not, by themselves.
+    """
+    done = set()
+    for row in rows:
+        if isinstance(row, dict) and row.get("trial_id"):
+            done.add(row["trial_id"])
+    if invocation is not None:
+        for row in attempts:
+            if (
+                isinstance(row, dict)
+                and row.get("event") == "start"
+                and row.get("invocation") == invocation
+                and row.get("trial_id")
+            ):
+                done.add(row["trial_id"])
+    pending = []
+    seen = set()
+    for trial_id in trial_ids:
+        if trial_id in done or trial_id in seen:
+            continue
+        seen.add(trial_id)
+        pending.append(trial_id)
+    return pending
+
+
 def _select_trials(args):
     checks, _study = _modules()
     arms = _split_names(args.arms, checks.ARMS, "arm")
     timings = _split_names(args.timings, checks.TIMINGS, "timing")
-    only = None
-    if args.only:
-        only = [part.strip() for part in args.only.split(",") if part.strip()]
-        if not only:
-            raise Refusal("empty --only")
+    only = _parsed_only(args)
     tasks_path = Path(args.tasks)
     if args.scenario == "saas":
         if args.partition != "all":
@@ -492,6 +547,9 @@ def _admit(args, options, out, checks, invocation):
     lock_fd = None
     driver_fd = None
     try:
+        # Before frozen-code, recover, or any lock: a duplicate --only must
+        # not start those side effects.
+        _parsed_only(args)
         _scripted_gate(args)
         scripted = bool(args.scripted_model)
         if scripted and args.population == "registered":
@@ -521,7 +579,7 @@ def _admit(args, options, out, checks, invocation):
                 raise Refusal("frozen-code output differs from --frozen-code")
         else:
             checks["frozen_code_match"] = None
-        if code != 0 and not scripted:
+        if code != 0:
             raise Refusal(f"frozen-code-b.sh exited {code}")
         trials, manifest = _select_trials(args)
         paths = options.paths if options.paths is not None else study.StudyPaths()
@@ -771,9 +829,12 @@ def _score_fields(trial_dir, result, started_at, ended_at):
         scored["tokens"] = {"prompt": 0, "completion": 0}
         scored["started_at"] = started_at
         scored["ended_at"] = ended_at
+        scored["score_status"] = None
         return scored
     scored = dict(checks.score_trial(score_input))
     scored["tokens"] = dict(scored["tokens"])
+    score_status = score_input.get("status")
+    scored["score_status"] = score_status if score_status in ("completed", "error") else None
     return scored
 
 
@@ -819,6 +880,12 @@ def _append_row(out, attempts, rows, row):
 
 
 def _terminal_row(trial, args, profiles, manifest, invocation, status, cause, terminal, session_id, scored):
+    fields = dict(scored)
+    score_status = fields.pop("score_status", None)
+    # The driver closing a trial as an error (host exit, timeout, closed_unfinished)
+    # keeps the host's scored fields except correct, which is false.
+    if status == "error":
+        fields["correct"] = False
     return {
         "trial_id": trial.trial_id,
         "scenario": args.scenario,
@@ -827,6 +894,7 @@ def _terminal_row(trial, args, profiles, manifest, invocation, status, cause, te
         "timing": trial.timing,
         "partition": _partition_of(args, trial),
         "status": status,
+        "score_status": score_status,
         "cause": cause,
         "terminal": terminal,
         "session_id": session_id,
@@ -834,7 +902,7 @@ def _terminal_row(trial, args, profiles, manifest, invocation, status, cause, te
         "task_manifest_sha256": manifest,
         "profile_sha256": profiles[trial.arm],
         "invocation": invocation,
-        **scored,
+        **fields,
     }
 
 
@@ -1062,6 +1130,12 @@ def _run_pending(pending, args, options, state, paths, profiles, manifest, invoc
         if time.monotonic() - started >= batch_s:
             _note_batch_limit(state.out, invocation)
             return True
+        # Re-read both logs. A row, or a start this invocation already wrote,
+        # means this id is not started again.
+        rows_now = _read_jsonl(state.out / "rows.jsonl")
+        attempts_now = _read_jsonl(state.out / "attempts.jsonl")
+        if trial.trial_id not in trials_to_start([trial.trial_id], rows_now, attempts_now, invocation):
+            continue
         if on_mode is not None:
             on_mode(trial)
         _run_trial(
@@ -1087,6 +1161,14 @@ def _execute(args, stored_argv, options, state, started):
     state.scenario = args.scenario
     state.partition = args.partition
     state.population = args.population
+    # A truncated log must not become an admission. Repair is by hand.
+    try:
+        _read_jsonl(out / "attempts.jsonl")
+        _read_jsonl(out / "rows.jsonl")
+    except Refusal as exc:
+        print(exc.reason, file=sys.stderr)
+        state.exit_code = 2
+        return
     invocation = uuid.uuid4().hex
     checks = {}
     try:
@@ -1170,8 +1252,9 @@ def _execute(args, stored_argv, options, state, started):
     rows = _read_jsonl(out / "rows.jsonl")
     by_id = {trial.trial_id: trial for trial in trials}
     _close_unfinished(args, out, profiles, manifest, invocation, attempts, rows, by_id)
-    done = {row.get("trial_id") for row in rows}
-    pending = [trial for trial in trials if trial.trial_id not in done]
+    pending = [by_id[trial_id] for trial_id in trials_to_start(
+        [trial.trial_id for trial in trials], rows, attempts, invocation,
+    )]
     if not pending:
         state.exit_code = 0
         return
@@ -1268,6 +1351,25 @@ def _cleanup(state):
         )
 
 
+def _study_workspaces_unreleased(state):
+    """True when this invocation has a prepare record and no released record.
+
+    An unreadable or unparsable attempts log fails closed: a study workspace
+    may still be open, so the shared runner must not be restored.
+    """
+    if state.out is None:
+        return False
+    path = Path(state.out) / "attempts.jsonl"
+    if not path.is_file():
+        return False
+    try:
+        rows = _read_jsonl(path)
+    except (OSError, ValueError, Refusal) as exc:
+        print(f"attempts.jsonl unreadable ({path}): {exc}", file=sys.stderr)
+        return True
+    return bool(_unreleased(rows))
+
+
 def _drive(args, stored_argv, options, started):
     state = _State()
     try:
@@ -1280,6 +1382,16 @@ def _drive(args, stored_argv, options, started):
         except Exception:
             traceback.print_exc()
             state.exit_code = 1
+            # A truncated host-result, or any other error, while a study
+            # workspace is still prepared is the same outcome as a failed
+            # release: stop the study runner, keep the marker, do not restore.
+            if _study_workspaces_unreleased(state):
+                state.unreleased = True
+        except KeyboardInterrupt:
+            state.exit_code = 1
+            if _study_workspaces_unreleased(state):
+                state.unreleased = True
+            raise
     finally:
         _cleanup(state)
     return state.exit_code

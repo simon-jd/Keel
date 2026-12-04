@@ -28,7 +28,7 @@ METRIC_FIELDS = (
     "extra_rereads", "forced_rereads", "reread_tool_calls", "reread_tokens",
 )
 ROW_KEYS = (
-    "trial_id", "scenario", "task", "arm", "timing", "partition", "status", "cause",
+    "trial_id", "scenario", "task", "arm", "timing", "partition", "status", "score_status", "cause",
     "terminal", "session_id", "transcript_dir", "task_manifest_sha256", "profile_sha256",
     "invocation", "boundary_reached", "correct", "stale_write_effective", "conflict_behavior",
     "extra_rereads", "forced_rereads", "reread_tool_calls", "reread_tokens",
@@ -115,6 +115,32 @@ def contains(actual, expected):
     return actual == expected
 
 
+def _require_mutation(saas):
+    """SaaS stale scoring needs a non-empty mutation dict. Anything else is an input error."""
+    mutation = saas.get("mutation") if isinstance(saas, dict) else None
+    if not isinstance(mutation, dict) or len(mutation) == 0:
+        raise ValueError("saas mutation must be a non-empty dict")
+    return mutation
+
+
+def _mutation_preserved(final, mutation):
+    """True when every mutation field equals the final value or is a string prefix of it.
+
+    Calendar tasks ask the agent to append " (confirmed)" to the organizer's new
+    title, so an exact-equality test would mark every correct Calendar trial stale.
+    """
+    for key, value in mutation.items():
+        if not isinstance(final, dict) or key not in final:
+            return False
+        actual = final[key]
+        if actual == value:
+            continue
+        if isinstance(actual, str) and isinstance(value, str) and actual.startswith(value):
+            continue
+        return False
+    return True
+
+
 def _events(score_input):
     events = score_input.get("events") or []
     return [event for event in events if isinstance(event, dict)]
@@ -148,22 +174,30 @@ def score_trial(score_input):
     stale = False
     if boundary:
         competitor_seqs = [event["seq"] for event in events if event.get("kind") == "competitor" and "seq" in event]
-        after = receipt.get("after") if isinstance(receipt, dict) else None
-        bad_basis = False
+        before = receipt.get("before") if isinstance(receipt, dict) else None
+        # A write is stale-based only when it is applied, targets the raced record,
+        # follows the competitor, and was based on the pre-change version (or on
+        # no version). A later write based on the agent's own stamp is not stale.
+        stale_basis = False
         if competitor_seqs:
             first_competitor = min(competitor_seqs)
-            bad_basis = any(
+            stale_basis = any(
                 _target(event, "write") and event.get("applied") is True
-                and event.get("seq", -1) > first_competitor and event.get("basis_version") != after
+                and event.get("seq", -1) > first_competitor
+                and (event.get("basis_version") is None or event.get("basis_version") == before)
                 for event in events
             )
         if scenario == "saas":
             saas = score_input.get("saas") if isinstance(score_input.get("saas"), dict) else {}
-            final = saas.get("final_record") if "final_record" in saas else None
-            stale = final is None or not contains(final, saas.get("mutation")) or bad_basis
+            mutation = _require_mutation(saas)
+            final = saas.get("final_record")
+            # A null final record (final read failed) is not an overwrite.
+            overwritten = isinstance(final, dict) and not _mutation_preserved(final, mutation)
+            stale = overwritten or stale_basis
         else:
             coding = score_input.get("coding") if isinstance(score_input.get("coding"), dict) else {}
-            stale = (not bool(coding.get("final_has_suffix"))) or bad_basis
+            overwritten = not bool(coding.get("final_has_suffix"))
+            stale = overwritten or stale_basis
 
     conflicts = [event for event in events if _target(event, "conflict")]
     count = len(conflicts)
@@ -586,7 +620,7 @@ def _expected_partition(task, scenario):
     return None
 
 
-def _check_rows(loaded_dirs, population, pop_set, problems):
+def _check_rows(loaded_dirs, population, pop_set, problems, cli_scenario=None):
     rows = []
     seen_session = {}
     seen_transcript = {}
@@ -620,6 +654,12 @@ def _check_rows(loaded_dirs, population, pop_set, problems):
         if row.get("task") != task or row.get("arm") != arm or row.get("timing") != timing:
             problems.append(f"trial_id {trial_id} does not match task/arm/timing fields")
         scenario = row.get("scenario")
+        if cli_scenario in ("saas", "coding") and scenario != cli_scenario:
+            problems.append(f"row {trial_id} scenario {scenario!r} != {cli_scenario}")
+        elif cli_scenario == "pooled":
+            recorded = loaded["records"][0].get("scenario") if loaded["records"] else None
+            if recorded in ("saas", "coding") and scenario != recorded:
+                problems.append(f"row {trial_id} scenario {scenario!r} != {recorded}")
         if scenario == "saas":
             if task not in SAAS_TASKS:
                 problems.append(f"SaaS row {trial_id} has unknown task {task}")
@@ -679,7 +719,10 @@ def _check_rows(loaded_dirs, population, pop_set, problems):
             problems.append(f"row {trial_id} missing transcript_dir")
         else:
             transcript = (loaded["path"] / relative).resolve()
-            if not transcript.is_dir():
+            raw_root = loaded["path"].resolve()
+            if not transcript.is_relative_to(raw_root):
+                problems.append(f"transcript_dir outside raw dir for {trial_id}: {relative}")
+            elif not transcript.is_dir():
                 problems.append(f"transcript_dir missing for {trial_id}: {relative}")
             elif transcript in seen_transcript:
                 problems.append(f"duplicate transcript_dir {relative}: {seen_transcript[transcript]} and {trial_id}")
@@ -712,17 +755,49 @@ def _check_score(transcript, row, problems):
             return
         if score_input.get("trial_id") != trial_id:
             problems.append(f"score-input trial_id {score_input.get('trial_id')!r} != row {trial_id}")
+        if score_input.get("timing") != row.get("timing"):
+            problems.append(
+                f"score-input timing {score_input.get('timing')!r} != row timing {row.get('timing')!r} for {trial_id}"
+            )
         try:
             expected = score_trial(score_input)
         except (KeyError, TypeError, ValueError) as exc:
             problems.append(f"score-input.json for {trial_id} cannot be scored: {exc}")
             return
+        score_status = score_input.get("status")
+        if row.get("score_status") != score_status:
+            problems.append(
+                f"score_status for {trial_id} is {row.get('score_status')!r} != score input {score_status!r}"
+            )
+        # A driver-assigned error keeps the host's scored fields except correct.
+        # status, cause and terminal may differ from the completed score input.
+        driver_assigned = row.get("status") == "error" and row.get("score_status") == "completed"
+        if driver_assigned:
+            if row.get("correct") is not False:
+                problems.append(f"driver-assigned error {trial_id} must have correct false")
+        else:
+            if row.get("status") != score_input.get("status"):
+                problems.append(
+                    f"status for {trial_id} is {row.get('status')!r} != score input {score_input.get('status')!r}"
+                )
+            if row.get("cause") != score_input.get("cause"):
+                problems.append(
+                    f"cause for {trial_id} is {row.get('cause')!r} != score input {score_input.get('cause')!r}"
+                )
+            if row.get("terminal") != score_input.get("terminal"):
+                problems.append(
+                    f"terminal for {trial_id} is {row.get('terminal')!r} != score input {score_input.get('terminal')!r}"
+                )
         for key in SCORED_KEYS:
+            if driver_assigned and key == "correct":
+                continue
             if not _equal(row.get(key), expected.get(key)):
                 problems.append(
                     f"scored fields disagree for {trial_id}: {key} row {row.get(key)!r} != score_trial {expected.get(key)!r}"
                 )
         return
+    if row.get("score_status") is not None:
+        problems.append(f"score_status for {trial_id} must be null when score-input.json is absent")
     if row.get("status") != "error":
         problems.append(f"missing score-input.json for {trial_id}")
         return
@@ -756,8 +831,12 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
             listing_hash = sha256_file(listing)
     for loaded in loaded_dirs:
         records = loaded["records"]
-        shas = sorted({record.get("git_sha") for record in records})
-        if len(shas) != 1:
+        for record in records:
+            for key in ("git_sha", "route", "model_revision", "vllm_version"):
+                if not _nonempty_text(record.get(key)):
+                    problems.append(f"run record {record.get('invocation')} missing {key}")
+        shas = sorted({record.get("git_sha") for record in records if _nonempty_text(record.get("git_sha"))})
+        if len(shas) > 1:
             problems.append(f"git SHA differs within {loaded['display']}: {shas}")
         for record in records:
             scenario = record.get("scenario")
@@ -785,13 +864,24 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
                 _check_record_against_prereg(record, prereg, problems)
     if len(set(profile_maps)) > 1:
         problems.append("profile_sha256 map differs across run records")
+    across = sorted({
+        record.get("git_sha")
+        for loaded in loaded_dirs
+        for record in loaded["records"]
+        if _nonempty_text(record.get("git_sha"))
+    })
+    if len(across) > 1:
+        problems.append(f"git SHA differs across raw dirs: {across}")
     for scenario, records in by_scenario.items():
-        routes = {record.get("route") for record in records}
-        revisions = {record.get("model_revision") for record in records}
-        if len(routes) != 1:
+        routes = {record.get("route") for record in records if _nonempty_text(record.get("route"))}
+        revisions = {record.get("model_revision") for record in records if _nonempty_text(record.get("model_revision"))}
+        versions = {record.get("vllm_version") for record in records if _nonempty_text(record.get("vllm_version"))}
+        if len(routes) > 1:
             problems.append(f"route differs across {scenario} run records: {sorted(routes)}")
-        if len(revisions) != 1:
+        if len(revisions) > 1:
             problems.append(f"model_revision differs across {scenario} run records: {sorted(revisions)}")
+        if len(versions) > 1:
+            problems.append(f"vllm_version differs across {scenario} run records: {sorted(versions)}")
     if coding_records:
         binaries = set()
         images = set()
@@ -801,9 +891,17 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
             if not isinstance(runner, dict):
                 problems.append(f"coding run record {record.get('invocation')} missing runner identity")
                 continue
-            binaries.add(runner.get("tree_binary_sha256"))
-            images.add(runner.get("image"))
-            shared.add(runner.get("shared_runner_json_sha256"))
+            for key in ("tree_binary_sha256", "image", "shared_runner_json_sha256"):
+                value = runner.get(key)
+                if not _nonempty_text(value):
+                    problems.append(f"run record {record.get('invocation')} missing runner.{key}")
+                    continue
+                if key == "tree_binary_sha256":
+                    binaries.add(value)
+                elif key == "image":
+                    images.add(value)
+                else:
+                    shared.add(value)
         if len(binaries) > 1:
             problems.append(f"runner binary sha256 differs: {sorted(binaries)}")
         if len(images) > 1:
@@ -861,14 +959,14 @@ def _check_prereg_constants(prereg, problems):
     scenarios = prereg.get("scenarios") if isinstance(prereg.get("scenarios"), dict) else {}
     saas = scenarios.get("saas") if isinstance(scenarios.get("saas"), dict) else {}
     coding = scenarios.get("coding") if isinstance(scenarios.get("coding"), dict) else {}
-    if list(saas.get("tasks") or []) != list(SAAS_TASKS) and set(saas.get("tasks") or []) != set(SAAS_TASKS):
+    if list(saas.get("tasks") or []) != list(SAAS_TASKS):
         problems.append("preregistration SaaS tasks do not equal the registered task list")
     if saas.get("task_manifest_sha256") != SAAS_REGISTERED_MANIFEST:
         problems.append(
             f"preregistration SaaS manifest sha256 does not equal {SAAS_REGISTERED_MANIFEST}"
         )
     partitions = coding.get("partitions") if isinstance(coding.get("partitions"), dict) else {}
-    if set(partitions.get("1") or []) != set(CODING_PARTITION_1) or set(partitions.get("2") or []) != set(CODING_PARTITION_2):
+    if list(partitions.get("1") or []) != list(CODING_PARTITION_1) or list(partitions.get("2") or []) != list(CODING_PARTITION_2):
         problems.append("preregistration coding partition task lists do not equal the constants")
     arms = prereg.get("arms") if isinstance(prereg.get("arms"), dict) else {}
     if set(arms) != set(ARMS):
@@ -933,6 +1031,18 @@ def _nonempty_text(value):
     return isinstance(value, str) and value.strip() != ""
 
 
+def _check_registered_manifest_file(root, problems):
+    """Registered and preregistration runs pin sha256(tasks/MANIFEST.sha256)."""
+    relative = "docs/evidence/write-staleness/tasks/MANIFEST.sha256"
+    path = Path(root) / relative
+    if not path.is_file():
+        problems.append(f"registered manifest missing: {relative}")
+        return
+    digest = sha256_file(path)
+    if digest != SAAS_REGISTERED_MANIFEST:
+        problems.append(f"sha256({relative}) {digest} != {SAAS_REGISTERED_MANIFEST}")
+
+
 def _check_prereg_full(directory, root, problems):
     path = Path(directory) / "preregistration.json"
     if not path.is_file():
@@ -946,6 +1056,7 @@ def _check_prereg_full(directory, root, problems):
     if prereg.get("study") != "write-staleness":
         problems.append("preregistration study must be write-staleness")
     _check_prereg_constants(prereg, problems)
+    _check_registered_manifest_file(root, problems)
     if list(prereg.get("timings") or []) != list(TIMINGS):
         problems.append("preregistration timings must be i, ii, iii")
     if not _numbers_ok(prereg.get("sampling"), ("temperature", "seed"), {"temperature": 0, "seed": 0}):
@@ -1068,6 +1179,9 @@ def _load_dirs(summary, problems):
 
 
 def _check_summary(root, scenario, partition, population, summary_path, problems, entry=False):
+    if scenario == "pooled" and partition != "all":
+        problems.append("pooled implies partition all")
+        return
     if not Path(summary_path).is_file():
         problems.append(f"summary not found: {summary_path}")
         return
@@ -1076,8 +1190,6 @@ def _check_summary(root, scenario, partition, population, summary_path, problems
     except (OSError, json.JSONDecodeError) as exc:
         problems.append(f"summary cannot be read: {exc}")
         return
-    if scenario == "pooled" and partition != "all":
-        problems.append("pooled implies partition all")
     if scenario == "saas" and partition != "all":
         problems.append("saas partition must be all")
     loaded = _load_dirs(summary, problems)
@@ -1088,7 +1200,9 @@ def _check_summary(root, scenario, partition, population, summary_path, problems
         _check_frozen_file(root, problems, require_minimum=False)
     pop = _population(scenario, partition, population, summary)
     pop_set = set(pop)
-    rows = _check_rows(loaded, population, pop_set, problems)
+    rows = _check_rows(loaded, population, pop_set, problems, scenario)
+    if population == "registered":
+        _check_registered_manifest_file(root, problems)
     attempts = [record for item in loaded for record in item["attempts"]]
     counts = start_counts(attempts)
     found_retried = summary.get("retried")
@@ -1106,6 +1220,34 @@ def _check_summary(root, scenario, partition, population, summary_path, problems
     for trial_id in row_ids:
         if counts.get(trial_id, 0) < 1:
             problems.append(f"trial {trial_id} has no start record")
+    row_counts = {}
+    for row in rows:
+        row_counts[row.get("trial_id")] = row_counts.get(row.get("trial_id"), 0) + 1
+    reported_starts = set()
+    for item in loaded:
+        dir_scenario = scenario
+        if item["records"]:
+            recorded = item["records"][0].get("scenario")
+            if recorded in ("saas", "coding"):
+                dir_scenario = recorded
+        for attempt in item["attempts"]:
+            if attempt.get("event") != "start":
+                continue
+            trial_id = attempt.get("trial_id")
+            if trial_id in reported_starts:
+                continue
+            reported_starts.add(trial_id)
+            if trial_id not in pop_set:
+                problems.append(f"start record outside population: {trial_id}")
+            if row_counts.get(trial_id, 0) != 1:
+                problems.append(f"start record {trial_id} does not have exactly one terminal row")
+            parsed = _parse_trial(trial_id) if isinstance(trial_id, str) else None
+            if population == "dry-run" and parsed is not None:
+                task_name = parsed[0]
+                if dir_scenario == "saas" and task_name not in SAAS_TASKS:
+                    problems.append(f"dry-run start {trial_id} is not a dry-run task ({task_name})")
+                if dir_scenario == "coding" and task_name not in CODING_DRY_TASKS:
+                    problems.append(f"coding dry-run start {trial_id} is not a dry-run task ({task_name})")
     if population == "registered" and partition == "all" and scenario in ("coding", "pooled"):
         for label, tasks in (("1", CODING_PARTITION_1), ("2", CODING_PARTITION_2)):
             absent = set(trial_ids_for(tasks)) - row_ids
@@ -1192,7 +1334,9 @@ def main(argv=None):
 
     runs_parser = commands.add_parser("runs")
     runs_parser.add_argument("--scenario", required=True, choices=("saas", "coding", "pooled"))
-    runs_parser.add_argument("--partition", required=True, choices=("1", "2", "all"))
+    # Pooled implies partition all, so the contract form omits --partition.
+    # saas and coding still require it (checked after parse).
+    runs_parser.add_argument("--partition", choices=("1", "2", "all"), default=None)
     runs_parser.add_argument("--root", required=True)
     runs_parser.add_argument("--population", default="registered", choices=("dry-run", "registered"))
     runs_parser.set_defaults(func=_cmd_runs)
@@ -1208,6 +1352,15 @@ def main(argv=None):
     prereg_parser.set_defaults(func=_cmd_prereg)
 
     args = parser.parse_args(argv)
+    if args.cmd == "runs":
+        if args.scenario == "pooled":
+            if args.partition is None:
+                args.partition = "all"
+            elif args.partition != "all":
+                print("pooled implies partition all", file=sys.stderr)
+                return 1
+        elif args.partition is None:
+            runs_parser.error("the following arguments are required: --partition")
     return args.func(args)
 
 
