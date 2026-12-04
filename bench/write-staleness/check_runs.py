@@ -159,6 +159,8 @@ def score_trial(score_input):
     scenario = score_input.get("scenario")
     status = score_input.get("status")
 
+    if scenario == "saas":
+        mutation = _require_mutation(score_input.get("saas") or {})
     correct = False
     if status != "error":
         if scenario == "saas":
@@ -189,7 +191,6 @@ def score_trial(score_input):
             )
         if scenario == "saas":
             saas = score_input.get("saas") if isinstance(score_input.get("saas"), dict) else {}
-            mutation = _require_mutation(saas)
             final = saas.get("final_record")
             # A null final record (final read failed) is not an overwrite. A final
             # record that lacks the mutation is an overwrite only when the agent
@@ -204,7 +205,7 @@ def score_trial(score_input):
             agent_wrote = bool(coding.get("agent_patch_applied")) or any(
                 _target(event, "write") and event.get("applied") is True for event in events
             )
-            overwritten = agent_wrote and not bool(coding.get("final_has_suffix"))
+            overwritten = agent_wrote and coding.get("final_sha256") is not None and coding.get("final_has_suffix") is False
             stale = overwritten or stale_basis
 
     conflicts = [event for event in events if _target(event, "conflict")]
@@ -290,7 +291,7 @@ def mcnemar_p(b, c):
     probability = Fraction(2 * total, 1 << discordant)
     if probability > 1:
         probability = Fraction(1)
-    return float(round(probability, 10))
+    return float(probability)
 
 
 def _median(values):
@@ -479,6 +480,22 @@ def _identity_lists(records):
     }
 
 
+def invocation_identity(record):
+    # Preserve argument ordering and make home paths portable across checkouts.
+    def public_arg(arg):
+        if isinstance(arg, str) and Path(arg).is_absolute():
+            try:
+                return "~/" + Path(arg).relative_to(Path.home()).as_posix()
+            except ValueError:
+                pass
+        return arg
+
+    return {"invocation": record.get("invocation"), "scenario": record.get("scenario"),
+            "partition": record.get("partition"), "git_sha": record.get("git_sha"),
+            "argv": [public_arg(arg) for arg in (record.get("argv") or [])],
+            "runner": record.get("runner"), "vllm_version_source": record.get("vllm_version_source")}
+
+
 def summarize(scenario, partition, population, raw_dirs, out=None):
     """Build a summary dict from raw directories. Write it when out is set."""
     rows = []
@@ -499,6 +516,7 @@ def summarize(scenario, partition, population, raw_dirs, out=None):
         "partition": partition,
         "population": population,
         "raw_output": displayed,
+        "invocations": [invocation_identity(record) for record in records],
         "trial_ids": sorted({row.get("trial_id") for row in rows if row.get("trial_id")}),
         "retried": sorted(trial_id for trial_id, count in counts.items() if count >= 2),
         "n_rows": len(rows),
@@ -533,7 +551,7 @@ def _equal(found, expected):
     if isinstance(found, bool) or isinstance(expected, bool):
         return isinstance(found, bool) and isinstance(expected, bool) and found == expected
     if isinstance(found, (int, float)) and isinstance(expected, (int, float)):
-        return abs(float(found) - float(expected)) <= 1e-9
+        return math.isclose(found, expected, rel_tol=1e-9, abs_tol=0.0)
     if isinstance(found, dict) and isinstance(expected, dict):
         return set(found) == set(expected) and all(_equal(found[key], expected[key]) for key in found)
     if isinstance(found, list) and isinstance(expected, list):
@@ -736,12 +754,21 @@ def _check_rows(loaded_dirs, population, pop_set, problems, cli_scenario=None):
                 problems.append(f"duplicate transcript_dir {relative}: {seen_transcript[transcript]} and {trial_id}")
             else:
                 seen_transcript[transcript] = trial_id
-                _check_score(transcript, row, problems)
+                _check_score(transcript, row, problems, loaded["attempts"], loaded["records"])
 
         record = loaded["by_invocation"].get(row.get("invocation"))
         if record is None:
             problems.append(f"invocation {row.get('invocation')} of {trial_id} is not in run.json")
         else:
+            if scenario == "coding":
+                mode = "plain" if arm == "W3" else "unconditional"
+                modes = (record.get("runner") or {}).get("modes") or []
+                if mode not in modes:
+                    problems.append(f"runner mode {mode} missing for {trial_id}")
+            if record.get("scenario") != scenario:
+                problems.append(f"execution record scenario disagrees for {trial_id}")
+            if population == "registered" and scenario == "coding" and str(row.get("partition")) != str(record.get("partition")):
+                problems.append(f"execution record partition disagrees for {trial_id}")
             expected_profile = (record.get("profile_sha256") or {}).get(row.get("arm"))
             if row.get("profile_sha256") != expected_profile:
                 problems.append(
@@ -752,8 +779,98 @@ def _check_rows(loaded_dirs, population, pop_set, problems, cli_scenario=None):
     return [row for _loaded, row in rows]
 
 
-def _check_score(transcript, row, problems):
+def trial_evidence(directory, trial_id, timing):
+    """Identify the original session and any matching durable injector receipt."""
+    spec_path = directory / "trial-spec.json"
+    spec = _read_json(spec_path) if spec_path.is_file() else {}
+    host_path = directory / "host-result.json"
+    host = _read_json(host_path) if host_path.is_file() else {}
+    if any(doc and doc.get("trial_id") != trial_id for doc in (spec, host)):
+        raise ValueError(f"host/spec trial_id differs from {trial_id}")
+    sessions = set()
+    if host.get("session_id"):
+        sessions.add(host["session_id"])
+    transcript = directory / "transcript.jsonl"
+    if transcript.is_file():
+        with transcript.open("rb") as stream:
+            for line in stream:
+                try:
+                    entry = json.loads(line)
+                except (UnicodeError, ValueError):
+                    if line.endswith(b"\n"):
+                        raise
+                    break  # interrupted append
+                if entry.get("kind") == "request" and entry.get("run_id"):
+                    sessions.add(entry["run_id"])
+    resource = ((spec.get("saas") or {}).get("task") or {}).get("resource")
+    coding = spec.get("coding")
+    if coding:
+        resource = f"file://{coding['workspace_id']}/{coding['path']}"
+    reached = False
+    for path in directory.glob("*/race-receipt.json"):
+        saved = _read_json(path)
+        result = saved.get("result") or {}
+        run_id = saved.get("runId")
+        if (not run_id or path.parent.name not in (run_id, spec.get("run_id"))
+                or saved.get("resource") != resource or result.get("resource") != resource
+                or saved.get("timing") != timing or result.get("actor") != "competitor"):
+            raise ValueError(f"injector receipt disagrees with trial {trial_id}")
+        sessions.add(run_id)
+        reached = True
+    if len(sessions) > 1:
+        raise ValueError(f"conflicting session IDs for {trial_id}")
+    return next(iter(sessions), None), reached, host
+
+
+def driver_outcome(kind, code, host):
+    if kind == "closed_unfinished":
+        return "error", "driver stopped after the start record and before a terminal row", kind
+    if kind == "timeout" and code in ("SIGTERM", "SIGKILL"):
+        return "error", f"trial host timed out ({code})", "timeout"
+    if kind != "exit" or type(code) is not int:
+        raise ValueError("unrecognized driver observation")
+    if code != 0:
+        return "error", host.get("cause") or f"host exited {code}", host.get("terminal") or "error"
+    if not host:
+        return "error", "host exited 0 without host-result.json", "error"
+    return host["status"], host.get("cause"), host["terminal"]
+
+
+def _check_score(transcript, row, problems, attempts, records):
     trial_id = row.get("trial_id")
+    history = [e for e in attempts if e.get("trial_id") == trial_id]
+    starts = [e for e in history if e.get("event") == "start"]
+    if not starts or row.get("invocation") != starts[0].get("invocation"):
+        problems.append(f"execution invocation differs from original start for {trial_id}")
+    try:
+        session, reached, host = trial_evidence(transcript, trial_id, row.get("timing"))
+    except (OSError, KeyError, ValueError) as exc:
+        problems.append(f"trial evidence for {trial_id}: {exc}")
+        return
+    if (session or host) and row.get("session_id") != session:
+        problems.append(f"session_id for {trial_id} differs from host/transcript")
+    outcomes = [e for e in history if e.get("event") == "host_exit"
+                and e.get("invocation") == row.get("invocation")]
+    closures = [e for e in history if e.get("event") == "deviation"
+                and e.get("kind") == "closed_unfinished"
+                and e.get("invocation") != row.get("invocation")
+                and e.get("invocation") in {r.get("invocation") for r in records}]
+    assigned = False
+    if closures or outcomes or host:
+        if closures:
+            observed = driver_outcome("closed_unfinished", None, host)
+            assigned = True
+        elif outcomes:
+            observation = outcomes[-1]
+            kind, code = observation.get("kind"), observation.get("code")
+            observed = driver_outcome(kind, code, host)
+            assigned = kind == "timeout" or (kind == "exit" and code != 0)
+        else:
+            observed = (host.get("status"), host.get("cause"), host.get("terminal"))
+        if tuple(row.get(k) for k in ("status", "cause", "terminal")) != observed:
+            problems.append(f"status/cause/terminal for {trial_id} differ from observed {observed!r}")
+    if reached and row.get("boundary_reached") is not True:
+        problems.append(f"row omits durable injector receipt for {trial_id}")
     score_path = transcript / "score-input.json"
     if score_path.is_file():
         try:
@@ -763,6 +880,8 @@ def _check_score(transcript, row, problems):
             return
         if score_input.get("trial_id") != trial_id:
             problems.append(f"score-input trial_id {score_input.get('trial_id')!r} != row {trial_id}")
+        if score_input.get("scenario") != row.get("scenario"):
+            problems.append(f"score-input scenario disagrees for {trial_id}")
         if score_input.get("timing") != row.get("timing"):
             problems.append(
                 f"score-input timing {score_input.get('timing')!r} != row timing {row.get('timing')!r} for {trial_id}"
@@ -779,7 +898,11 @@ def _check_score(transcript, row, problems):
             )
         # A driver-assigned error keeps the host's scored fields except correct.
         # status, cause and terminal may differ from the completed score input.
-        driver_assigned = row.get("status") == "error" and row.get("score_status") == "completed"
+        if host:
+            for key in ("status", "terminal", "cause"):
+                if host.get(key) != score_input.get(key):
+                    problems.append(f"host {key} differs from score input {score_input.get(key)!r} for {trial_id}")
+        driver_assigned = assigned and row.get("status") == "error"
         if driver_assigned:
             if row.get("correct") is not False:
                 problems.append(f"driver-assigned error {trial_id} must have correct false")
@@ -809,7 +932,7 @@ def _check_score(transcript, row, problems):
     if row.get("status") != "error":
         problems.append(f"missing score-input.json for {trial_id}")
         return
-    for key, value in ERROR_SCORE_DEFAULTS.items():
+    for key, value in dict(ERROR_SCORE_DEFAULTS, boundary_reached=reached).items():
         if not _equal(row.get(key), value):
             problems.append(
                 f"scored fields disagree for {trial_id}: {key} row {row.get(key)!r} != error default {value!r}"
@@ -819,6 +942,7 @@ def _check_score(transcript, row, problems):
 def _check_records(loaded_dirs, root, population, prereg, problems):
     profile_maps = []
     by_scenario = {}
+    package_shas = {}
     coding_records = []
     file_profiles = None
     if population == "dry-run":
@@ -849,6 +973,11 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
         for record in records:
             scenario = record.get("scenario")
             by_scenario.setdefault(scenario, []).append(record)
+            package = (scenario, str(record.get("partition")) if scenario == "coding" else "all")
+            package_shas.setdefault(package, set()).add(record.get("git_sha"))
+            argv = record.get("argv")
+            if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
+                problems.append(f"run record {record.get('invocation')} missing argv")
             if scenario == "coding":
                 coding_records.append(record)
             profile = record.get("profile_sha256")
@@ -872,14 +1001,9 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
                 _check_record_against_prereg(record, prereg, problems)
     if len(set(profile_maps)) > 1:
         problems.append("profile_sha256 map differs across run records")
-    across = sorted({
-        record.get("git_sha")
-        for loaded in loaded_dirs
-        for record in loaded["records"]
-        if _nonempty_text(record.get("git_sha"))
-    })
-    if len(across) > 1:
-        problems.append(f"git SHA differs across raw dirs: {across}")
+    for package, shas in package_shas.items():
+        if len(shas) > 1:
+            problems.append(f"git SHA differs across raw dirs for package {package}")
     for scenario, records in by_scenario.items():
         routes = {record.get("route") for record in records if _nonempty_text(record.get("route"))}
         revisions = {record.get("model_revision") for record in records if _nonempty_text(record.get("model_revision"))}
@@ -899,7 +1023,15 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
             if not isinstance(runner, dict):
                 problems.append(f"coding run record {record.get('invocation')} missing runner identity")
                 continue
-            for key in ("tree_binary_sha256", "image", "shared_runner_json_sha256"):
+            modes = runner.get("modes")
+            configs = runner.get("config_copy_sha256")
+            if not isinstance(modes, list) or any(m not in ("plain", "unconditional") for m in modes):
+                problems.append(f"run record {record.get('invocation')} missing runner.modes")
+            elif (len(modes) != len(set(modes)) or not isinstance(configs, dict)
+                  or set(modes) != set(configs)
+                  or any(not _nonempty_text(configs[m]) for m in modes)):
+                problems.append(f"run record {record.get('invocation')} invalid runner.config_copy_sha256")
+            for key in ("tree_binary_sha256", "image", "shared_runner_json_sha256", "deployed_binary_sha256"):
                 value = runner.get(key)
                 if not _nonempty_text(value):
                     problems.append(f"run record {record.get('invocation')} missing runner.{key}")
@@ -908,7 +1040,7 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
                     binaries.add(value)
                 elif key == "image":
                     images.add(value)
-                else:
+                elif key == "shared_runner_json_sha256":
                     shared.add(value)
         if len(binaries) > 1:
             problems.append(f"runner binary sha256 differs: {sorted(binaries)}")

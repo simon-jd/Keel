@@ -9,6 +9,8 @@ import unittest
 from contextlib import contextmanager
 from pathlib import Path
 
+from generate import generate
+
 from check_runs import (
     ARMS,
     CODING_DRY_TASKS,
@@ -242,7 +244,10 @@ def populate_raw(raw, trial_ids, scenario, manifest, profiles, git_sha, frozen, 
         })
     _write_jsonl(raw / "rows.jsonl", rows)
     _write_jsonl(raw / "attempts.jsonl", attempts)
-    _write_json(raw / "run.json", [_run_record(invocation, scenario, manifest, profiles, git_sha, frozen, population)])
+    record = _run_record(invocation, scenario, manifest, profiles, git_sha, frozen, population)
+    if scenario == "coding" and population == "registered":
+        record["partition"] = str(rows[0]["partition"])
+    _write_json(raw / "run.json", [record])
     return invocation
 
 
@@ -304,10 +309,7 @@ class RegisteredTests(unittest.TestCase):
             cls.saas, _ids(SAAS_TASKS), "saas", SAAS_REGISTERED_MANIFEST, cls.profiles,
             "a" * 40, cls.frozen_hash, "registered",
             error_ids={"write-02/W0/i"}, retry_ids={"write-04/W1/ii"})
-        manifest_src = Path("/home/postedism/Desktop/holdfast-run/codex/artifacts/PLAN-B5/checks/ws-gen/MANIFEST.sha256")
-        manifest_dest = cls.root / EVIDENCE / "tasks" / "MANIFEST.sha256"
-        manifest_dest.parent.mkdir(parents=True, exist_ok=True)
-        manifest_dest.write_bytes(manifest_src.read_bytes())
+        generate(20261127, cls.root / EVIDENCE / "tasks")
         populate_raw(
             cls.p1, _ids(CODING_PARTITION_1), "coding", CODING_MANIFEST, cls.profiles,
             "a" * 40, cls.frozen_hash, "registered", retry_ids={"utf8-stream/W0/iii"})
@@ -539,8 +541,17 @@ class RegisteredTests(unittest.TestCase):
             _write_jsonl(path, rows)
             self._fail("saas", "all", f"duplicate session_id {first['session_id']}")
 
+    def test_summary_requires_per_invocation_config_and_command(self):
+        path = self.summaries["p1"]
+        for key in ("argv", "runner"):
+            with restored(path):
+                data = json.loads(path.read_text())
+                del data["invocations"][0][key]
+                _write_json(path, data)
+                self._fail("coding", "1", "summary invocations")
+
     def test_missing_identity_fields_are_rejected(self):
-        for key in ("git_sha", "route", "model_revision", "vllm_version"):
+        for key in ("git_sha", "route", "model_revision", "vllm_version", "argv"):
             path = self.saas / "run.json"
             with restored(path), restored(self.summaries["saas"]):
                 records = json.loads(path.read_text(encoding="utf-8"))
@@ -549,7 +560,7 @@ class RegisteredTests(unittest.TestCase):
                 summarize("saas", "all", "registered", [self.saas], out=self.summaries["saas"])
                 self._fail("saas", "all", f"missing {key}")
         path = self.p1 / "run.json"
-        for key in ("tree_binary_sha256", "image", "shared_runner_json_sha256"):
+        for key in ("tree_binary_sha256", "image", "shared_runner_json_sha256", "modes", "deployed_binary_sha256"):
             with restored(path), restored(self.summaries["p1"]):
                 records = json.loads(path.read_text(encoding="utf-8"))
                 del records[0]["runner"][key]
@@ -664,6 +675,10 @@ class RegisteredTests(unittest.TestCase):
             records[0]["git_sha"] = "b" * 40
             _write_json(path, records)
             summarize("coding", "all", "registered", [self.p1, self.p2], out=self.summaries["coding"])
+            proc = self._check("coding", "all")
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            records[0]["partition"] = "1"
+            _write_json(path, records)
             self._fail("coding", "all", "git SHA differs across raw dirs")
 
     def test_score_timing_transcript_containment_and_row_scenario(self):
@@ -921,12 +936,10 @@ class PreregTests(unittest.TestCase):
             root / "workloads/coding/study/host.mjs",
             root / "docs/evidence/write-staleness/tasks/MANIFEST.sha256",
         ]
-        manifest_src = Path("/home/postedism/Desktop/holdfast-run/codex/artifacts/PLAN-B5/checks/ws-gen/MANIFEST.sha256")
+        generate(20261127, root / EVIDENCE / "tasks")
         for path in required:
             path.parent.mkdir(parents=True, exist_ok=True)
-            if path.name == "MANIFEST.sha256":
-                path.write_bytes(manifest_src.read_bytes())
-            else:
+            if path.name != "MANIFEST.sha256":
                 path.write_text(path.name + "\n", encoding="utf-8")
         lines = [f"{_sha256(root / 'harness/profiles' / f'{arm}.json')}  harness/profiles/{arm}.json" for arm in ARMS]
         for path in required:

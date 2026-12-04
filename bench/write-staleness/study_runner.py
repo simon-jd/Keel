@@ -30,8 +30,8 @@ INSPECT_BOUND_S = 900
 TERMINAL = frozenset({"succeeded", "failed", "cancelled"})
 
 REPO = Path(__file__).resolve().parents[2]
-DEPLOY = Path("/home/postedism/Desktop/holdfast-data/runner-deploy")
-MARKER = Path("/home/postedism/Desktop/holdfast-data/eval/study-runner-active.json")
+DEPLOY = Path(os.environ.get("HOLDFAST_DATA_ROOT", Path.home() / "Desktop/holdfast-data")) / "runner-deploy"
+MARKER = Path(os.environ.get("HOLDFAST_DATA_ROOT", Path.home() / "Desktop/holdfast-data")) / "eval/study-runner-active.json"
 
 _POOL_LOCK = None
 
@@ -353,10 +353,15 @@ def find_prepare(raw_output, workspace_id, tenant, run_id):
     if not path.is_file():
         return None
     found = None
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_bytes().splitlines(keepends=True):
         if not line.strip():
             continue
-        record = json.loads(line)
+        try:
+            record = json.loads(line)
+        except (UnicodeError, ValueError):
+            if line.endswith(b"\n"):
+                raise
+            break  # uncommitted tail; the preceding prepare must identify this workspace
         if record.get("event") != "prepare":
             continue
         if (
@@ -563,7 +568,9 @@ def write_unconditional_config(source, dest):
     return Path(dest)
 
 
-def start_study_process(paths, binary, config, raw_out, readiness_s):
+def start_study_process(paths, marker, mode, config, readiness_s):
+    binary = marker["tree_binary"]
+    raw_out = marker["raw_output"]
     raw = Path(raw_out)
     log_path = raw / "runner" / "study-runner.txt"
     log_path.parent.mkdir(parents=True, exist_ok=True)
@@ -592,20 +599,33 @@ def start_study_process(paths, binary, config, raw_out, readiness_s):
         pass
     with open(log_path, "ab") as log:
         proc = subprocess.Popen(
-            command,
+            [sys.executable, "-IB", "-c",
+             "import os, sys\nif os.read(0, 1) == b'1': os.execv(sys.argv[1], sys.argv[1:])",
+             *command],
             env=_study_env(),
-            stdin=subprocess.DEVNULL,
+            stdin=subprocess.PIPE,
             stdout=log,
             stderr=log,
             close_fds=True,
             start_new_session=True,
         )
+    # Only this driver holds the write end. Its death before the durable
+    # launch record gives the waiting child EOF, so it cannot start serving.
+    try:
+        with proc.stdin:
+            marker.update(launcher=driver_identity(proc.pid, paths.proc_root, paths.boot_id_file),
+                          study_runner_pid=None, mode=mode, config_copy=config_arg)
+            save_marker(paths.marker, marker)
+            proc.stdin.write(b"1")
+    except BaseException:
+        stop_popen(proc, 2)
+        raise
     deadline = time.monotonic() + readiness_s
     peer = None
     while time.monotonic() < deadline and proc.poll() is None:
         live = socket_peer(sock)
         if live and config_arg in proc_argv(live, paths.proc_root):
-            if paths.use_rootlesskit or live == proc.pid:
+            if os.getsid(live) == proc.pid:
                 peer = live
                 break
         time.sleep(0.02)
@@ -782,9 +802,9 @@ class StudySession:
             write_unconditional_config(self.paths.runner_json, dest)
         proc, peer, config_arg = start_study_process(
             self.paths,
-            marker["tree_binary"],
+            marker,
+            mode,
             dest,
-            raw,
             self.readiness_s,
         )
         self._proc = proc
@@ -919,13 +939,25 @@ def _release_open(paths, rpc, workspaces):
 
 def _classify(paths, marker, readiness_s):
     """Return (case, popen_or_none, peer_pid_or_none). May start case (ii)."""
+    launcher = marker.get("launcher")
+    launch_alive = launcher and identity_alive(launcher, paths.proc_root, paths.boot_id_file)
     peer = socket_peer(socket_of(paths))
+    if launch_alive and peer is None:
+        # The gate may have opened immediately before the driver died.
+        deadline = time.monotonic() + readiness_s
+        while peer is None and identity_alive(launcher, paths.proc_root, paths.boot_id_file):
+            if time.monotonic() >= deadline:
+                stop_pid(launcher["pid"], readiness_s, paths.proc_root)
+                break
+            time.sleep(0.02)
+            peer = socket_peer(socket_of(paths))
+        peer = socket_peer(socket_of(paths))
     if peer is not None:
         config_copy = marker.get("config_copy")
         study_pid = marker.get("study_runner_pid")
         if (
-            study_pid
-            and peer == int(study_pid)
+            ((not launcher and study_pid and peer == int(study_pid)) or
+             (launch_alive and os.getsid(peer) == launcher["pid"]))
             and config_copy
             and str(config_copy) in proc_argv(peer, paths.proc_root)
         ):
@@ -935,7 +967,7 @@ def _classify(paths, marker, readiness_s):
         except OSError:
             same_binary = False
         same_config = sha256_file(paths.runner_json) == marker["runner_json_sha256"]
-        if same_binary and same_config:
+        if same_binary and same_config and str(paths.runner_json) in proc_argv(peer, paths.proc_root):
             return "iii", None, peer
         print(f"unexpected socket server pid {peer}", flush=True)
         raise ProtocolError(6, f"unexpected socket server pid {peer}")
@@ -945,7 +977,7 @@ def _classify(paths, marker, readiness_s):
     raw = Path(marker["raw_output"])
     dest = raw / "runner" / "runner.plain.json"
     write_plain_config(paths.runner_json, dest)
-    proc, peer, config_arg = start_study_process(paths, tree, dest, raw, readiness_s)
+    proc, peer, config_arg = start_study_process(paths, marker, "plain", dest, readiness_s)
     marker["study_runner_pid"] = peer
     marker["mode"] = "plain"
     marker["config_copy"] = config_arg

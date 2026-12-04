@@ -35,7 +35,7 @@ export interface CodingScore {
   suffix: string;
   original_sha256: string;
   final_sha256: string | null;
-  final_has_suffix: boolean;
+  final_has_suffix: boolean | null;
   agent_patch_applied: boolean;
 }
 
@@ -120,7 +120,7 @@ export function assembleScoreInput(parts: ScoreParts): ScoreInput {
   if (parts.coding) {
     const source = parts.coding;
     let finalSha = present(source.final_sha256);
-    let hasSuffix = source.final_has_suffix ?? false;
+    let hasSuffix = source.final_has_suffix ?? null;
     if (typeof source.final_content === 'string') {
       finalSha = sha256Text(source.final_content);
       hasSuffix = finalHasSuffix(source.final_content, source.suffix);
@@ -189,7 +189,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
 }
 
-function toolResource(name: string, args: unknown, resource: string, filePath: string | undefined): string | null {
+export function toolResource(name: string, args: unknown, resource: string, filePath: string | undefined): string | null {
   const body = asRecord(args);
   if (!body) return null;
   if (name === 'salesforce.update_case_status' && typeof body.case_id === 'string') return `sfdc://Case/${body.case_id}`;
@@ -277,39 +277,40 @@ function responseUsage(row: Record<string, unknown> | null): TranscriptMessage['
   return { input: usage.input, output: usage.output };
 }
 
-/** Copy transcript.jsonl response usage onto assistant messages. A compaction response is not a model step. */
-export function attachTranscriptUsage<T extends TranscriptMessage>(messages: readonly T[], transcript: readonly unknown[]): T[] {
-  const responses = transcript
-    .map(item => asRecord(item))
-    .filter((row): row is Record<string, unknown> => row !== null && row.kind === 'response' && row.compact !== true);
-  const assigned = new Map<number, TranscriptMessage['usage']>();
-  const used = new Set<number>();
-  const assistants = messages.map((message, index) => ({ message, index })).filter(item => item.message.role === 'assistant');
-  for (const { message, index } of assistants) {
-    const ids = new Set((message.toolCalls ?? []).map(call => call.id).filter((id): id is string => typeof id === 'string' && id.length > 0));
-    if (ids.size === 0) continue;
-    const found = responses.findIndex((row, responseIndex) => {
-      if (used.has(responseIndex)) return false;
-      const calls = Array.isArray(row.toolCalls) ? row.toolCalls : [];
-      return calls.some(call => {
-        const id = asRecord(call)?.id;
-        return typeof id === 'string' && ids.has(id);
-      });
-    });
-    if (found < 0) continue;
-    used.add(found);
-    assigned.set(index, responseUsage(responses[found] ?? null));
+/** Rebuild the issued model calls and their first delivered results before stale-view
+ * replacement or compaction. The checkpoint also contains the final (undelivered)
+ * tool result when execution stops before the next model request. */
+export function attachTranscriptUsage(messages: readonly TranscriptMessage[], transcript: readonly unknown[]): TranscriptMessage[] {
+  const results = new Map<string, TranscriptMessage>();
+  const responses: Record<string, unknown>[] = [];
+  function remember(message: TranscriptMessage) {
+    if (message.role === 'tool' && message.toolCallId && !results.has(message.toolCallId)) {
+      results.set(message.toolCallId, message);
+    }
   }
-  const leftover = responses.map((_, index) => index).filter(index => !used.has(index));
-  let cursor = 0;
-  for (const { index } of assistants) {
-    if (assigned.has(index)) continue;
-    const found = leftover[cursor];
-    cursor += 1;
-    if (found === undefined) continue;
-    assigned.set(index, responseUsage(responses[found] ?? null));
+  for (const item of transcript) {
+    const row = asRecord(item);
+    if (!row || row.compact === true) continue;
+    if (row.kind === 'response') responses.push(row);
+    if (row.kind === 'request' && Array.isArray(row.messages)) {
+      for (const message of row.messages) if (asRecord(message)) remember(message);
+    }
   }
-  return messages.map((message, index) => assigned.has(index) ? { ...message, usage: assigned.get(index) ?? null } : message);
+  for (const message of messages) remember(message);
+  if (!responses.length) return [...messages];
+  const originalCalls = new Map(messages.flatMap(m => (m.toolCalls ?? []).map(call => [call.id, call] as const)));
+  const replay: TranscriptMessage[] = [];
+  for (const response of responses) {
+    const calls = Array.isArray(response.toolCalls) ? response.toolCalls : [];
+    const toolCalls = calls.map(call => ({...originalCalls.get(call.id), ...call}));
+    replay.push({role: 'assistant', content: typeof response.text === 'string' ? response.text : '',
+      toolCalls, usage: responseUsage(response) ?? null});
+    for (const call of toolCalls) {
+      const result = results.get(call.id);
+      if (result) replay.push(result);
+    }
+  }
+  return replay;
 }
 
 function boundaryCallId(record: RaceRecord): string | null {
@@ -329,7 +330,7 @@ function isTimingIBoundary(records: readonly RaceRecord[], callId: string): bool
 }
 
 /** Interleave the tool transcript with race-events.jsonl. Seq follows emit order. */
-export function eventsFromTranscript(messages: readonly TranscriptMessage[], rows: readonly EvidenceLike[], race: readonly unknown[], resource: string, filePath?: string): ScoreEvent[] {
+export function eventsFromTranscript(messages: readonly TranscriptMessage[], rows: readonly EvidenceLike[], race: readonly unknown[], resource: string, filePath?: string, appliedCalls?: ReadonlyMap<string, string>): ScoreEvent[] {
   const records = race.map(item => asRecord(item)).filter((item): item is Record<string, unknown> => item !== null) as RaceRecord[];
   const events: ScoreEvent[] = [];
   let cursor = 0;
@@ -351,7 +352,11 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
   };
   const flushUntilWrite = (model: number, writeCallId: string | undefined) => {
     let basis: string | null = latest;
+    let charged = false;
+    let withheld = false;
     while (cursor < records.length) {
+      const next = records[cursor]!;
+      if (next.event === 'reread' && next.callId && next.callId !== writeCallId) break;
       const index = cursor;
       const record = records[cursor]!;
       cursor += 1;
@@ -364,16 +369,21 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
         const version = typeof record.observed === 'string' ? record.observed : null;
         const forced = blank(events.length + 1, 'forced_read', model);
         forced.version = version;
-        forced.tokens = observationTokens(messages, writeCallId);
+        const tokens = observationTokens(messages, writeCallId);
+        forced.tokens = charged && tokens !== null ? 0 : tokens;
+        charged = true;
         emit(forced);
         basis = expectedBasis(record.expected, latest);
       } else if (record.event === 'competitor_receipt') {
         competitorPlaced = true;
         emit(blank(events.length + 1, 'competitor', null));
       }
-      if (record.event === 'write_ready' || record.event === 'write_withheld') break;
+      if (record.event === 'write_ready' || record.event === 'write_withheld') {
+        withheld = record.event === 'write_withheld';
+        break;
+      }
     }
-    return basis;
+    return {basis, withheld};
   };
   let pending: TranscriptMessage | null = null;
   for (const message of messages) {
@@ -401,11 +411,14 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
       emit(read);
       continue;
     }
-    const basis = flushUntilWrite(modelCall, message.toolCallId);
-    const conflict = isConflict(message.content);
+    const {basis, withheld} = flushUntilWrite(modelCall, message.toolCallId);
+    const conflict = withheld || isConflict(message.content);
     const write = blank(events.length + 1, conflict ? 'conflict' : 'write', modelCall);
     write.basis_version = basis;
-    write.applied = conflict ? false : true;
+    const result = parsedContent(message.content);
+    write.applied = !conflict && (appliedCalls
+      ? appliedCalls.get(message.toolCallId) === resource
+      : result !== null && !result.error);
     emit(write);
   }
   return events;
@@ -497,7 +510,8 @@ export interface SaasScoreBuild {
   world: unknown;
   finalRecord: Record<string, unknown> | null;
   finalReadFailed: boolean;
-  agentWriteApplied: boolean;
+  agentWriteApplied?: boolean;
+  appliedCalls?: ReadonlyMap<string, string>;
   usage: ScoreInput['usage'];
   wall_s: number;
   started_at: string;
@@ -507,7 +521,7 @@ export interface SaasScoreBuild {
 /** Score one SaaS trial. A failed final read rewrites a completed outcome and keeps the receipt. */
 export function buildSaasScore(input: SaasScoreBuild): { score: ScoreInput; outcome: SaasScoreBuild['outcome'] } {
   const outcome = finalOutcome(input.outcome, input.finalReadFailed ? new Error('final read failed') : null);
-  const events = eventsFromTranscript(input.messages, input.evidence, input.race, input.resource);
+  const events = eventsFromTranscript(input.messages, input.evidence, input.race, input.resource, undefined, input.appliedCalls);
   const receipt = input.savedReceipt
     ? receiptFromRace(input.timing, input.savedReceipt, events, null, worldTargetVersion(input.world, input.resource))
     : null;
@@ -525,7 +539,7 @@ export function buildSaasScore(input: SaasScoreBuild): { score: ScoreInput; outc
       expect: input.expect,
       mutation: input.mutation,
       final_record: input.finalReadFailed ? null : input.finalRecord,
-      agent_write_applied: input.agentWriteApplied,
+      agent_write_applied: input.appliedCalls ? events.some(e => e.kind === 'write' && e.applied) : input.agentWriteApplied === true,
     },
     coding: null,
     events,

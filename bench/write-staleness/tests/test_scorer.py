@@ -282,6 +282,20 @@ class ScorerTests(unittest.TestCase):
         ]
         return score
 
+    def test_unknown_final_requires_a_stale_write_basis(self):
+        score = _coding_boundary(True, [_event(1, "competitor"), _event(2, "write", basis="h1", applied=True)])
+        score["coding"].update(final_has_suffix=None, final_sha256=None)
+        self.assertFalse(score_trial(score)["stale_write_effective"])
+        score["events"][-1]["basis_version"] = "h0"
+        self.assertTrue(score_trial(score)["stale_write_effective"])
+
+    def test_missed_boundary_requires_a_mutation(self):
+        score = self._calendar_reached()
+        score["receipt"] = None
+        del score["saas"]["mutation"]
+        with self.assertRaises(ValueError):
+            score_trial(score)
+
     def test_calendar_confirmed_title_preserves_mutation(self):
         result = score_trial(self._calendar_reached())
         self.assertTrue(result["boundary_reached"])
@@ -718,6 +732,7 @@ class ScorerTests(unittest.TestCase):
 
         self.assertEqual(mcnemar_p(0, 0), 1.0)
         self.assertEqual(mcnemar_p(1, 1), 1.0)
+        self.assertEqual(mcnemar_p(0, 60), 2 ** -59)
         self.assertEqual(mcnemar_p(0, 5), 0.0625)
         self.assertEqual(mcnemar_p(5, 0), 0.0625)
         self.assertEqual(mcnemar_p(0, 3), 0.25)

@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { Pool } from 'pg';
+import { actionKey } from 'runtime/actions';
 import { createEvidenceRegistry } from 'context/evidence';
 import { loadProfile } from 'runtime/profiles';
 import { describeRun } from '../../../bench/saas-long/host/src/host.js';
@@ -14,7 +15,7 @@ import { publishHostFiles, type HostResultBody } from './publish.js';
 import { type PauseAction } from './saasPolicy.js';
 import { settleSaasApprovals } from './saasApprovals.js';
 import {
-  attachTranscriptUsage, buildSaasScore, emptyUsage, readRaceReceipt, usageFromCheckpoint, type ScoreInput,
+  attachTranscriptUsage, buildSaasScore, emptyUsage, readRaceReceipt, usageFromCheckpoint, toolResource, type ScoreInput,
 } from './score.js';
 import { startSaasStack, type SaasStack } from './saasStack.js';
 import { parseTrialSpec, specPathFromArgv, type TrialSpec } from './spec.js';
@@ -114,9 +115,27 @@ async function checkpoint(pool: Pool, runId: string): Promise<Record<string, unk
   return rows.rows[0]?.budget_json ?? null;
 }
 
-async function appliedWrite(pool: Pool, runId: string): Promise<boolean> {
-  const rows = await pool.query('SELECT 1 FROM mcp_actions WHERE run_id = $1 AND status = $2 AND tool = ANY($3::text[]) LIMIT 1', [runId, 'SUCCEEDED', WRITE_TOOLS]);
-  return rows.rowCount === 1;
+async function appliedWrites(pool: Pool, runId: string, resource: string, directory: string): Promise<Map<string, string>> {
+  const receipts = await pool.query<{ action_key: string }>(
+    "SELECT action_key FROM mcp_actions WHERE run_id = $1 AND status = 'SUCCEEDED' AND tool = ANY($2::text[])",
+    [runId, WRITE_TOOLS],
+  );
+  const keys = new Set(receipts.rows.map(row => row.action_key));
+  const steps = await pool.query<{seq: number; payload_json: {id: string; name: string; args: unknown}}>(
+    "SELECT seq, payload_json FROM steps WHERE run_id = $1 AND kind = 'tool' AND payload_json->>'name' = ANY($2::text[])",
+    [runId, WRITE_TOOLS],
+  );
+  const calls = new Map<string, string>();
+  const audit = [];
+  for (const {seq, payload_json: call} of steps.rows) {
+    const target = toolResource(call.name, call.args, resource, undefined);
+    const key = actionKey(runId, seq, call.name, call.args);
+    const succeeded = keys.has(key);
+    audit.push({call_id: call.id, action_key: key, tool: call.name, target, journal_succeeded: succeeded});
+    if (target && succeeded) calls.set(call.id, target);
+  }
+  await writeJsonAtomic(join(directory, 'write-actions.json'), audit);
+  return calls;
 }
 
 async function finalRecord(origin: string, resource: string, apiVersion: string): Promise<{ record: Record<string, unknown> | null; failed: boolean }> {
@@ -303,7 +322,7 @@ async function main(): Promise<void> {
       expect: task.expect, mutation: task.mutation, resource: task.resource,
       messages, evidence, race, savedReceipt, world,
       finalRecord: final.record, finalReadFailed: final.failed,
-      agentWriteApplied: await appliedWrite(stack.pool, sessionId),
+      appliedCalls: await appliedWrites(stack.pool, sessionId, task.resource, spec.trial_dir),
       usage: usageFromCheckpoint(saved),
       wall_s: (Date.now() - started) / 1000, started_at: startedAt, ended_at: isoNow(),
     });

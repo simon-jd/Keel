@@ -247,3 +247,47 @@ test('transcript responses supply the usage a counted re-read is charged', () =>
   ], resource);
   expect(events.find(event => event.kind === 'forced_read')?.tokens).toBe(Math.floor((100 - 80 - 5) / 1));
 });
+
+test('withheld result survives a replaced checkpoint and its two rereads share one charge', () => {
+  const messages = [
+    {role: 'assistant', toolCalls: [{id: 'first', name: 'google.update_event', args: writeArgs}]},
+    {role: 'tool', toolCallId: 'first', content: '[stale observation]'},
+    {role: 'assistant', toolCalls: [{id: 'retry', name: 'google.update_event', args: writeArgs}]},
+    {role: 'tool', toolCallId: 'retry', content: '{"ok":true}'},
+  ];
+  const raw = [
+    {kind:'response', toolCalls: messages[0]!.toolCalls, usage:{input:100, output:10}},
+    {kind:'request', messages:[{role:'tool', toolCallId:'first', content:'{"error":"REREAD_CHANGED"}'}]},
+    {kind:'response', toolCalls: messages[2]!.toolCalls, usage:{input:140, output:4}},
+  ];
+  const race = [
+    {event:'reread', callId:'first', actionKey:'a', target:resource},
+    {event:'reread', callId:'first', actionKey:'a', target:resource},
+    {event:'write_withheld', actionKey:'a'},
+    {event:'write_ready', actionKey:'b'},
+  ];
+  const events = eventsFromTranscript(attachTranscriptUsage(messages, raw), [], race, resource);
+  expect(events.filter(e => e.kind === 'forced_read').map(e => e.tokens)).toEqual([30, 0]);
+  expect(events.filter(e => e.kind === 'write' || e.kind === 'conflict').map(e => [e.kind,e.applied]))
+    .toEqual([['conflict',false],['write',true]]);
+});
+
+test('a successful receipt for another calendar event cannot establish a target write', () => {
+  const completed = new Map([['w1', 'calendar://other/events/unrelated']]);
+  const events = eventsFromTranscript(calendarMessages(), evidence, timingIRace(), resource, undefined, completed);
+  expect(events.find(event => event.kind === 'write')?.applied).toBe(false);
+  completed.set('w1', resource);
+  const matched = eventsFromTranscript(calendarMessages(), evidence, timingIRace(), resource, undefined, completed);
+  expect(matched.find(event => event.kind === 'write')?.applied).toBe(true);
+});
+
+test('unavailable coding content keeps suffix presence unknown', () => {
+  const score = assembleScoreInput({
+    trial_id: 'retry-header/W3/ii', scenario: 'coding', arm: 'W3', timing: 'ii',
+    status: 'error', cause: 'FINAL_READ_FAILED', terminal: 'error', receipt: null, saas: null,
+    coding: {verification: 'unverified', suffix: 'comment', original_sha256: 'old', agent_patch_applied: true},
+    usage: emptyUsage(), events: [], wall_s: 1, started_at: 'start', ended_at: 'end',
+  });
+  expect(score.coding?.final_has_suffix).toBeNull();
+  expect(score.coding?.final_sha256).toBeNull();
+});

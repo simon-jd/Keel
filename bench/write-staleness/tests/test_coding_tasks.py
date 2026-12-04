@@ -4,8 +4,8 @@ import json
 import unittest
 from pathlib import Path
 
-MANIFEST = Path("/home/postedism/Desktop/mini claude code/forge/evals/manifest.json")
-SOURCES = Path("/home/postedism/Desktop/holdfast-data/runner-deploy/sources/forge")
+MANIFEST = (Path.home() / "Desktop/mini claude code/forge/evals/manifest.json")
+SOURCES = (Path.home() / "Desktop/holdfast-data/runner-deploy/sources/forge")
 CATALOG = Path(__file__).resolve().parents[1] / "coding-tasks.json"
 
 SUFFIX = (

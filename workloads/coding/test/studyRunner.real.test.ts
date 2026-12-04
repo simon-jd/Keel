@@ -438,10 +438,13 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
       }
     }
 
-    async function waitFor(label: string, timeoutMs: number, ready: () => Promise<boolean>): Promise<void> {
+    async function waitFor(label: string, timeoutMs: number, ready: () => Promise<boolean>, driver?: ChildProcess): Promise<void> {
       const started = Date.now();
       let detail = '';
       while (Date.now() - started < timeoutMs) {
+        if (driver && (driver.exitCode !== null || driver.signalCode !== null)) {
+          throw new Error(`driver exited before ${label}: ${driver.exitCode ?? driver.signalCode}`);
+        }
         try {
           if (await ready()) return;
         } catch (err) {
@@ -464,7 +467,7 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
           } catch {
             return false;
           }
-        });
+        }, child);
       } catch (err) {
         const log = await readFile(logPath, 'utf8').catch(() => '');
         const marker = await readFile(markerPath, 'utf8').catch(() => '');

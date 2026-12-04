@@ -59,6 +59,6 @@ class DispatchGapHarnessTests(unittest.TestCase):
         self.assertLess(report["events"].index("inspect"), report["events"].index("stop"))
         self.assertEqual(report["bound_s"], 0.35)
         self.assertFalse((work / "marker.json").exists())
-        real_marker = Path("/home/postedism/Desktop/holdfast-data/eval/study-runner-active.json")
-        self.assertFalse(str(work).startswith("/home/postedism/Desktop/holdfast-data/runner-deploy"))
+        real_marker = (Path.home() / "Desktop/holdfast-data/eval/study-runner-active.json")
+        self.assertFalse(str(work).startswith(str(Path.home() / "Desktop/holdfast-data/runner-deploy")))
         self.assertNotEqual(work / "marker.json", real_marker)

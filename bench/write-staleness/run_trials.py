@@ -27,10 +27,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
-EVAL_ROOT = Path("/home/postedism/Desktop/holdfast-data/eval/write-staleness")
-HOST_MEASURING = Path("/home/postedism/Desktop/fleetrelay-java-run/codex/HOST-MEASURING")
-A5_EXCLUSIVE = Path("/home/postedism/Desktop/holdfast-run/codex/A5-EXCLUSIVE")
-PRIVATE_TESTS = Path("/home/postedism/Desktop/holdfast-data/forge-private/tests")
+DESKTOP = Path.home() / "Desktop"
+DATA_ROOT = Path(os.environ.get("HOLDFAST_DATA_ROOT", DESKTOP / "holdfast-data"))
+RUN_ROOT = Path(os.environ.get("HOLDFAST_RUN_ROOT", DESKTOP / "holdfast-run"))
+EVAL_ROOT = DATA_ROOT / "eval/write-staleness"
+HOST_MEASURING = Path(os.environ.get("FLEETRELAY_RUN_ROOT", DESKTOP / "fleetrelay-java-run")) / "codex/HOST-MEASURING"
+A5_EXCLUSIVE = RUN_ROOT / "codex/A5-EXCLUSIVE"
+PRIVATE_TESTS = DATA_ROOT / "forge-private/tests"
 BUDGET = {"model_calls": 60, "tool_calls": 120}
 SAMPLING = {"temperature": 0, "seed": 0}
 SERVED_BASE = "http://127.0.0.1:18000/v1"
@@ -131,20 +134,32 @@ def _out_allowed(path, extra):
     return False
 
 
-def _read_jsonl(path):
+def _read_jsonl(path, *, recover_tail=False, locked=False):
     path = Path(path)
     if not path.is_file():
         return []
+    data = path.read_bytes()
     rows = []
-    # A truncated last line is a hand repair, not a row to skip. Name the file
-    # and the line so resume refuses before it writes an admission record.
-    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        if not line.strip():
-            continue
-        try:
-            rows.append(json.loads(line))
-        except json.JSONDecodeError as exc:
-            raise Refusal(f"{path.name} line {number} is not valid JSON: {exc.msg}") from exc
+    offset = 0
+    for number, line in enumerate(data.splitlines(keepends=True), start=1):
+        if line.strip():
+            try:
+                rows.append(json.loads(line))
+            except (UnicodeError, ValueError) as exc:
+                # A start is fsynced before the host is launched. Only an
+                # incomplete *last append* of an initialized journal is safe
+                # to discard. Complete corrupt records still require inspection.
+                if (not recover_tail or offset + len(line) != len(data) or line.endswith(b"\n")
+                        or not (path.parent / "run.json").is_file()):
+                    raise Refusal(f"{path.name} line {number} is not valid JSON: {exc}") from exc
+                if locked:
+                    archive = path.with_name(f"{path.name}.torn-{_sha256_bytes(line)}")
+                    _STUDY.atomic_write(archive, line)
+                    _STUDY.atomic_write(path, data[:offset])
+                return rows
+        offset += len(line)
+    if locked and data and not data.endswith(b"\n"):
+        _STUDY.atomic_write(path, data + b"\n")
     return rows
 
 
@@ -262,12 +277,7 @@ def _gate(path):
 def _uptime(options):
     if options.uptime is not None:
         return str(options.uptime())
-    # uptime(1)'s load line: the three averages, then the raw /proc/loadavg line.
-    text = Path("/proc/loadavg").read_text(encoding="utf-8").strip()
-    parts = text.split()
-    if len(parts) < 3:
-        raise Refusal(f"/proc/loadavg has no load averages: {text}")
-    return f"{parts[0]} {parts[1]} {parts[2]} {text}"
+    return subprocess.check_output(["uptime"], text=True).strip()
 
 
 def _containers(options):
@@ -381,6 +391,11 @@ def _select_trials(args):
             raise Refusal(
                 f"registered SaaS manifest {digest} != {checks.SAAS_REGISTERED_MANIFEST}"
             )
+        for entry in manifest_file.read_text(encoding="utf-8").splitlines():
+            expected, relative = entry.split("  ", 1)
+            path = tasks_path / relative
+            if not path.is_file() or _study.sha256_file(path) != expected:
+                raise Refusal(f"manifest content mismatch: {relative}")
         metas = _load_saas_tasks(tasks_path)
         task_ids = [task for task in checks.SAAS_TASKS if task in metas]
         suffix = None
@@ -454,10 +469,12 @@ def _lock_driver(out):
     fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o644)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for name in ("attempts.jsonl", "rows.jsonl"):
+            _read_jsonl(out / name, recover_tail=True, locked=True)
     except BlockingIOError as exc:
         os.close(fd)
         raise Refusal("another driver holds <out>/driver.lock") from exc
-    except OSError:
+    except BaseException:
         os.close(fd)
         raise
     return fd
@@ -541,6 +558,19 @@ def _scripted_gate(args):
     return {"file": str(Path(gate_file).resolve()), "before": str(gate_before)}
 
 
+def _active_marker(options, checks):
+    measuring = options.host_measuring if options.host_measuring is not None else HOST_MEASURING
+    exclusive = options.a5_exclusive if options.a5_exclusive is not None else A5_EXCLUSIVE
+    for key, path in (("host_measuring", measuring), ("a5_exclusive", exclusive),
+                      ("a5_pending", Path(exclusive).with_name("A5-PENDING"))):
+        label, active = _gate(path)
+        checks[key] = label
+        if active:
+            return {"host_measuring": "HOST-MEASURING", "a5_exclusive": "A5-EXCLUSIVE",
+                    "a5_pending": "A5-PENDING"}[key]
+    return None
+
+
 def _admit(args, options, out, checks, invocation):
     """Admission. Locks taken here are closed again if this raises."""
     _checks, study = _modules()
@@ -554,16 +584,9 @@ def _admit(args, options, out, checks, invocation):
         scripted = bool(args.scripted_model)
         if scripted and args.population == "registered":
             raise Refusal("scripted model refused with --population registered")
-        measuring = options.host_measuring if options.host_measuring is not None else HOST_MEASURING
-        exclusive = options.a5_exclusive if options.a5_exclusive is not None else A5_EXCLUSIVE
-        label, active = _gate(measuring)
-        checks["host_measuring"] = label
-        if active:
-            raise Refusal("HOST-MEASURING is active")
-        label, active = _gate(exclusive)
-        checks["a5_exclusive"] = label
-        if active:
-            raise Refusal("A5-EXCLUSIVE is active")
+        marker = _active_marker(options, checks)
+        if marker:
+            raise Refusal(f"{marker} is active")
         checks["uptime"] = _uptime(options)
         checks["containers"] = _containers(options)
         script = options.frozen_script or (REPO / "bench" / "frozen-code-b.sh")
@@ -610,15 +633,15 @@ def _admit(args, options, out, checks, invocation):
                 raise Refusal("no free pool slot besides slot-001")
             _reconcile_unreleased(out, paths.runner_db, invocation)
             baseline = out / "lease-baseline.json"
-            if baseline.is_file():
-                saved = json.loads(baseline.read_text(encoding="utf-8"))
-                if saved != leases:
+            shared_baseline = paths.marker.parent / "write-staleness" / args.population / "lease-baseline.json"
+            for path in (baseline, shared_baseline):
+                if path.is_file() and json.loads(path.read_text()) != leases:
                     checks["leases"] = "differ"
                     raise Refusal("lease set differs from lease-baseline.json")
-                checks["leases"] = "match"
-            else:
-                study.atomic_write(baseline, (json.dumps(leases) + "\n").encode())
-                checks["leases"] = "recorded"
+            checks["leases"] = "match" if shared_baseline.exists() else "recorded"
+            for path in (shared_baseline, baseline):
+                if not path.exists():
+                    study.atomic_write(path, (json.dumps(leases) + "\n").encode())
             # After recover and the locks, before the first trial. A refused admission
             # returns above this line and leaves other containers alone.
             _stop_leftover_code_databases(options)
@@ -976,7 +999,7 @@ def study_run_id(scenario: str) -> str:
     return uuid.uuid4().hex
 
 
-def _run_trial(trial, args, options, out, paths, profiles, manifest, invocation, attempts, rows, route, database_url):
+def _run_trial(trial, args, options, out, paths, profiles, manifest, invocation, attempts, rows, route, database_url, timeout, grace):
     study = _STUDY
     trial_dir = out / "trials" / trial.task / trial.arm / trial.timing
     trial_dir.mkdir(parents=True, exist_ok=True)
@@ -1015,10 +1038,14 @@ def _run_trial(trial, args, options, out, paths, profiles, manifest, invocation,
         _host_command(options, args.scenario),
         trial_dir / "trial-spec.json",
         trial_dir / "host.log",
-        options.trial_timeout_s,
+        timeout,
         _host_env(options),
-        options.host_term_grace_s,
+        grace,
     )
+    observation = {"event": "host_exit", "kind": kind, "code": code,
+                   "invocation": invocation, "trial_id": trial.trial_id, "ts": study.utc_now()}
+    study.append_jsonl(out / "attempts.jsonl", observation)
+    attempts.append(observation)
     if coding_ids is not None:
         # Before release: a release failure must not leave the per-trial database running.
         # A stop failure is logged and does not change the row.
@@ -1039,32 +1066,10 @@ def _run_trial(trial, args, options, out, paths, profiles, manifest, invocation,
         attempts.append(released)
     now = study.utc_now()
     scored = _score_fields(trial_dir, result, now, now)
-    if kind == "timeout":
-        signal_name = code if isinstance(code, str) else "SIGKILL"
-        status, cause, terminal = "error", f"trial host timed out ({signal_name})", "timeout"
-        session_id = result.get("session_id") if isinstance(result, dict) else None
-    elif kind != "exit" or code != 0:
-        status = "error"
-        terminal = "error"
-        cause = f"host exited {code}"
-        session_id = None
-        if isinstance(result, dict):
-            if isinstance(result.get("cause"), str) and result["cause"].strip():
-                cause = result["cause"]
-            if isinstance(result.get("terminal"), str) and result["terminal"].strip():
-                terminal = result["terminal"]
-            session_id = result.get("session_id")
-    elif not isinstance(result, dict):
-        status, cause, terminal, session_id = "error", "host exited 0 without host-result.json", "error", None
-    else:
-        status = result.get("status") if result.get("status") in ("completed", "error") else "error"
-        cause = result.get("cause")
-        terminal = result.get("terminal") or ("finish" if status == "completed" else "error")
-        session_id = result.get("session_id")
-        if status == "error" and (not isinstance(cause, str) or not cause.strip()):
-            cause = "host reported an error"
-    if status != "error":
-        cause = None if cause in ("", None) else cause
+    session_id, reached, host = _CHECKS.trial_evidence(trial_dir, trial.trial_id, trial.timing)
+    status, cause, terminal = _CHECKS.driver_outcome(kind, code, host)
+    if scored["score_status"] is None:
+        scored["boundary_reached"] = reached
     row = _terminal_row(
         trial, args, profiles, manifest, invocation, status, cause, terminal, session_id, scored,
     )
@@ -1079,8 +1084,9 @@ def _close_unfinished(args, out, profiles, manifest, invocation, attempts, rows,
     for row in attempts:
         if row.get("event") == "start" and row.get("trial_id") not in known:
             known.add(row["trial_id"])
-            seen.append(row["trial_id"])
-    for trial_id in seen:
+            seen.append(row)
+    for start in seen:
+        trial_id = start["trial_id"]
         if trial_id in done:
             continue
         task, arm, timing = trial_id.split("/")
@@ -1100,9 +1106,12 @@ def _close_unfinished(args, out, profiles, manifest, invocation, attempts, rows,
             "invocation": invocation,
             "ts": now,
         })
-        scored = _score_fields(trial_dir, None, now, now)
+        session_id, reached, host = _CHECKS.trial_evidence(trial_dir, trial_id, timing)
+        scored = _score_fields(trial_dir, host, start.get("ts", now), now)
+        if scored["score_status"] is None:
+            scored["boundary_reached"] = reached
         row = _terminal_row(
-            trial, args, profiles, manifest, invocation, "error", cause, "closed_unfinished", None, scored,
+            trial, args, profiles, manifest, start["invocation"], "error", cause, "closed_unfinished", session_id, scored,
         )
         _append_row(out, attempts, rows, row)
 
@@ -1126,6 +1135,17 @@ def _note_batch_limit(out, invocation):
 
 
 def _run_pending(pending, args, options, state, paths, profiles, manifest, invocation, attempts, rows, route, database_url, batch_s, started, on_mode):
+    deadline = started + batch_s
+    def should_yield():
+        marker = _active_marker(options, {})
+        if marker:
+            _STUDY.append_jsonl(state.out / "attempts.jsonl", {
+                "event": "deviation", "kind": "batch_yield", "detail": marker,
+                "invocation": invocation, "ts": _STUDY.utc_now(),
+            })
+            return True
+        return False
+
     for trial in pending:
         if time.monotonic() - started >= batch_s:
             _note_batch_limit(state.out, invocation)
@@ -1136,11 +1156,24 @@ def _run_pending(pending, args, options, state, paths, profiles, manifest, invoc
         attempts_now = _read_jsonl(state.out / "attempts.jsonl")
         if trial.trial_id not in trials_to_start([trial.trial_id], rows_now, attempts_now, invocation):
             continue
+        if should_yield():
+            return True
         if on_mode is not None:
             on_mode(trial)
+        if on_mode is not None and should_yield():
+            return True
+        remaining = deadline - time.monotonic()
+        # Reserve time for SIGTERM and restoration. Small synthetic batches
+        # use the same proportions without requiring a full cleanup interval.
+        cleanup = min(45.0, batch_s * 0.15)
+        grace = min(options.host_term_grace_s, batch_s * 0.1)
+        timeout = min(options.trial_timeout_s, remaining - grace - cleanup)
+        if timeout <= 0:
+            _note_batch_limit(state.out, invocation)
+            return True
         _run_trial(
             trial, args, options, state.out, paths, profiles, manifest, invocation,
-            attempts, rows, route, database_url,
+            attempts, rows, route, database_url, timeout, grace,
         )
     return False
 
@@ -1161,10 +1194,10 @@ def _execute(args, stored_argv, options, state, started):
     state.scenario = args.scenario
     state.partition = args.partition
     state.population = args.population
-    # A truncated log must not become an admission. Repair is by hand.
+    # Validate the prefix; tail recovery is serialized by driver.lock.
     try:
-        _read_jsonl(out / "attempts.jsonl")
-        _read_jsonl(out / "rows.jsonl")
+        _read_jsonl(out / "attempts.jsonl", recover_tail=True)
+        _read_jsonl(out / "rows.jsonl", recover_tail=True)
     except Refusal as exc:
         print(exc.reason, file=sys.stderr)
         state.exit_code = 2
@@ -1219,6 +1252,7 @@ def _execute(args, stored_argv, options, state, started):
         "route": route,
         "model_revision": revision,
         "vllm_version": vllm_version,
+        "vllm_version_source": "supplied" if (options.model_info or {}).get("vllm_version") else "local vLLM distribution METADATA",
         "sampling": dict(SAMPLING),
         "budget": dict(BUDGET),
         "task_manifest_sha256": manifest,
@@ -1229,9 +1263,13 @@ def _execute(args, stored_argv, options, state, started):
         "runner": None,
     }
     if args.scenario == "coding":
+        if options.build_runner is not None:
+            binary, digest = options.build_runner(REPO, out / "runner")
+        else:
+            binary, digest = study.build_tree_runner(REPO, out / "runner")
         record["runner"] = {
-            "tree_binary_sha256": None,
-            "modes": ["unconditional", "plain"],
+            "tree_binary_sha256": digest,
+            "modes": [],
             "config_copy_sha256": {},
             "shared_runner_json_sha256": study.sha256_file(paths.runner_json),
             "deployed_binary_sha256": study.sha256_file(paths.deployed_binary),
@@ -1271,12 +1309,6 @@ def _execute(args, stored_argv, options, state, started):
             state.db = stack.Database(name="hfdev-b5-2d-ws-pg")
         database_url = state.db.start()
     if args.scenario == "coding":
-        if options.build_runner is not None:
-            binary, digest = options.build_runner(REPO, out / "runner")
-        else:
-            binary, digest = study.build_tree_runner(REPO, out / "runner")
-        record["runner"]["tree_binary_sha256"] = digest
-        _save(out, records)
         session = study.StudySession(paths, readiness_s=options.readiness_s, stop_term_s=options.stop_term_s)
         state.session = session
         try:
@@ -1300,6 +1332,7 @@ def _execute(args, stored_argv, options, state, started):
                 session.stop_runner()
             session.start(mode)
             config_path = out / "runner" / f"runner.{mode}.json"
+            record["runner"]["modes"].append(mode)
             record["runner"]["config_copy_sha256"][mode] = study.sha256_file(config_path)
             _save(out, records)
             current["mode"] = mode
@@ -1331,10 +1364,6 @@ def _cleanup(state):
             traceback.print_exc()
             state.exit_code = 1
         state.begun = False
-    _close_quiet(state.lock_fd)
-    state.lock_fd = None
-    _close_quiet(state.driver_fd)
-    state.driver_fd = None
     if state.db is not None:
         try:
             state.db.stop()
@@ -1342,13 +1371,18 @@ def _cleanup(state):
             traceback.print_exc()
             state.exit_code = 1
         state.db = None
-    if state.record is not None:
-        state.record["ended_at"] = _modules()[1].utc_now()
-        _write_runs(state.out / "run.json", state.records)
-    if state.exit_code == 0 and state.summary and state.out is not None:
-        _modules()[0].summarize(
-            state.scenario, state.partition, state.population, [str(state.out)], out=state.summary,
-        )
+    try:
+        if state.record is not None:
+            state.record["ended_at"] = _modules()[1].utc_now()
+            _write_runs(state.out / "run.json", state.records)
+        if state.exit_code == 0 and state.summary and state.out is not None:
+            _modules()[0].summarize(
+                state.scenario, state.partition, state.population, [str(state.out)], out=state.summary,
+            )
+    finally:
+        _close_quiet(state.driver_fd)
+        _close_quiet(state.lock_fd)
+        state.driver_fd = state.lock_fd = None
 
 
 def _study_workspaces_unreleased(state):
@@ -1443,6 +1477,8 @@ def main(argv=None, options=None):
     options = options or Options()
     parser = _parser()
     args = parser.parse_args(argv)
+    if not 0 < args.batch_seconds <= 3500:
+        parser.error("--batch-seconds must be positive and at most 3500")
     stored = sys.argv if argv is None else argv
     return _drive(args, stored, options, started)
 

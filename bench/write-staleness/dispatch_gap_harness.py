@@ -41,8 +41,8 @@ import traceback
 from pathlib import Path
 
 BOUND_S = 0.35
-REAL_DEPLOY = Path("/home/postedism/Desktop/holdfast-data/runner-deploy")
-REAL_MARKER = Path("/home/postedism/Desktop/holdfast-data/eval/study-runner-active.json")
+REAL_DEPLOY = Path(os.environ.get("HOLDFAST_DATA_ROOT", Path.home() / "Desktop/holdfast-data")) / "runner-deploy"
+REAL_MARKER = Path(os.environ.get("HOLDFAST_DATA_ROOT", Path.home() / "Desktop/holdfast-data")) / "eval/study-runner-active.json"
 
 SCHEMA = """
 CREATE TABLE workspaces (

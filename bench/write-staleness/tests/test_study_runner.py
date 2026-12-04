@@ -271,7 +271,7 @@ class World:
             str(self.db_path),
         )
         for path in forbidden:
-            if path.startswith("/home/postedism/Desktop/holdfast-data/runner-deploy"):
+            if path.startswith(str(Path.home() / "Desktop/holdfast-data/runner-deploy")):
                 raise AssertionError(path)
             if path.endswith("study-runner-active.json") and "holdfast-data/eval" in path:
                 raise AssertionError(path)
@@ -1410,6 +1410,37 @@ class ReviewRecoveryTests(_Case):
 
 
 class SessionTests(_Case):
+    def test_driver_death_before_ready_marker_recovers_twice(self):
+        import study_runner as sr
+
+        world = self.world
+        pid = os.fork()
+        if pid == 0:
+            try:
+                os.setsid()
+                fd = _load_pool_lock().acquire(world.lock_path, None)
+                session = StudySession(world.paths, readiness_s=3)
+                session.begin(world.raw, world.listener, fd)
+                save = sr.save_marker
+
+                def interrupt_ready(path, marker):
+                    if marker.get("study_runner_pid") and _peer(world.socket_path):
+                        os.kill(os.getpid(), signal.SIGKILL)
+                    save(path, marker)
+
+                sr.save_marker = interrupt_ready
+                session.start("unconditional")
+            finally:
+                os._exit(88)
+        _, status = os.waitpid(pid, 0)
+        self.assertEqual(os.waitstatus_to_exitcode(status), -signal.SIGKILL)
+        self.assertIsNotNone(_peer(world.socket_path))
+        for _ in range(2):
+            self.assertEqual(recover(world.paths, readiness_s=3, stop_term_s=2), 0)
+            self.assertFalse(world.marker_path.exists())
+        self.assertEqual(world.commands().count("start"), 1)
+
+
     def test_begin_start_finish_round_trip(self):
         if os.environ.get("STUDY_IN_OWN_GROUP") != "1":
             _run_as_group_leader(self, self.test_begin_start_finish_round_trip)

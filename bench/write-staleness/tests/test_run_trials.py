@@ -25,8 +25,8 @@ import check_runs
 from test_study_runner import World, close_inherited_flocks
 
 REPO = Path(__file__).resolve().parents[3]
-DEV_TASKS = Path("/home/postedism/Desktop/holdfast-run/codex/artifacts/PLAN-B5/checks/ws-gen-dev")
-REG_TASKS = Path("/home/postedism/Desktop/holdfast-run/codex/artifacts/PLAN-B5/checks/ws-gen")
+DEV_TASKS = 20261128
+REG_TASKS = 20261127
 PY = sys.executable
 
 
@@ -225,10 +225,9 @@ def _write_frozen(directory, text, code):
     return script
 
 
-def _copy_saas(src, dest):
-    dest.mkdir(parents=True, exist_ok=True)
-    shutil.copy(src / "MANIFEST.sha256", dest / "MANIFEST.sha256")
-    shutil.copy(src / "tasks.jsonl", dest / "tasks.jsonl")
+def _copy_saas(seed, dest):
+    from generate import generate
+    generate(seed, dest)
     return dest
 
 
@@ -399,6 +398,61 @@ class DriverAssignedErrorTests(_DriverCase):
                 "--root", str(root), "--population", "dry-run",
             ])
         return code, buf.getvalue()
+
+    def test_resume_recovers_durable_receipt_and_original_session(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        argv = self._argv(tasks, out)
+        self.assertEqual(self.run_main(argv), 0)
+        row = _jsonl(out / "rows.jsonl")[0]
+        directory = out / row["transcript_dir"]
+        spec = json.loads((directory / "trial-spec.json").read_text())
+        sid = row["session_id"]
+        (directory / "transcript.jsonl").write_text(json.dumps({"kind": "request", "run_id": sid}) + "\n")
+        (directory / sid).mkdir()
+        resource = spec["saas"]["task"]["resource"]
+        receipt = {"runId": sid, "resource": resource, "timing": "i",
+                   "result": {"resource": resource, "actor": "competitor", "state": "applied"}}
+        (directory / sid / "race-receipt.json").write_text(json.dumps(receipt))
+        (directory / "score-input.json").unlink()
+        (directory / "host-result.json").unlink()
+        (out / "rows.jsonl").unlink()
+        self.assertEqual(self.run_main(argv), 0)
+        recovered, = _jsonl(out / "rows.jsonl")
+        self.assertEqual(recovered["invocation"], row["invocation"])
+        self.assertEqual(recovered["session_id"], sid)
+        self.assertTrue(recovered["boundary_reached"])
+        self.assertEqual(recovered["terminal"], "closed_unfinished")
+        self.assertEqual(len(_starts(out / "attempts.jsonl")), 1)
+        self.assertEqual(self._check(out, self.tmp / "root"), (0, ""))
+        recovered["session_id"] = None
+        (out / "rows.jsonl").write_text(json.dumps(recovered) + "\n")
+        self.assertIn("session_id", self._check(out, self.tmp / "root")[1])
+
+    def test_checker_rejects_row_only_driver_override(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        self.assertEqual(self.run_main(self._argv(tasks, out)), 0)
+        row, = _jsonl(out / "rows.jsonl")
+        row.update(status="error", terminal="timeout", cause="trial host timed out (SIGTERM)", correct=False)
+        (out / "rows.jsonl").write_text(json.dumps(row) + "\n")
+        self.assertNotEqual(self._check(out, self.tmp / "root")[0], 0)
+
+    def test_timeout_after_host_publishes_error_keeps_both_causes(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        script = HOST_SCRIPT.replace('tmp = trial_dir / "host-result.json.tmp"', """
+score.update(status="error", cause="trial host received SIGTERM", terminal="timeout")
+result.update(status="error", cause="trial host received SIGTERM", terminal="timeout")
+(trial_dir / "score-input.json").write_text(json.dumps(score))
+tmp = trial_dir / "host-result.json.tmp" """)
+        self.host.write_text(script + "\ntime.sleep(30)\n")
+        self.assertEqual(self.run_main(self._argv(tasks, out), trial_timeout_s=0.4), 0)
+        row, = _jsonl(out / "rows.jsonl")
+        self.assertEqual(row["score_status"], "error")
+        self.assertEqual(row["terminal"], "timeout")
+        self.assertIn("timed out", row["cause"])
+        self.assertEqual(self._check(out, self.tmp / "root"), (0, ""))
 
     def test_host_exit_after_completed_score_is_incorrect(self):
         self.host.write_text(PUBLISHING_HOST, encoding="utf-8")
@@ -618,8 +672,9 @@ class ResumeTests(_DriverCase):
         self.assertEqual(records[0]["sampling"], {"temperature": 0, "seed": 0})
         self.assertEqual(records[1]["budget"], {"model_calls": 60, "tool_calls": 120})
         self.assertEqual(records[0]["task_manifest_sha256"], check_runs.SAAS_DEV_MANIFEST)
-        self.assertEqual(killed["invocation"], records[1]["invocation"])
-        self.assertNotEqual(rows["write-02/W0/i"]["invocation"], killed["invocation"])
+        self.assertEqual(killed["invocation"], records[0]["invocation"])
+        self.assertEqual(closed[0]["invocation"], records[1]["invocation"])
+        self.assertNotEqual(closed[0]["invocation"], killed["invocation"])
 
         root = self.tmp / "root"
         _profiles(root)
@@ -765,21 +820,54 @@ class AdmissionTests(_DriverCase):
         self.assertIn("rows.jsonl", buf.getvalue())
         self.assertIn("line 1", buf.getvalue())
 
-    def test_host_load_records_proc_loadavg(self):
+    def test_each_manifest_member_is_verified_before_start(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        for path in (tasks / "tasks.jsonl", next((tasks / "worlds").iterdir())):
+            original = path.read_bytes()
+            path.write_bytes(original + b" ")
+            out = self.tmp / path.name
+            self.assertEqual(self.run_main(self._saas_argv(tasks, out)), 2)
+            self.assertIn("manifest content mismatch", _jsonl(out / "admissions.jsonl")[-1]["reason"])
+            self.assertFalse((out / "attempts.jsonl").exists())
+            path.write_bytes(original)
+
+    def test_completed_run_with_torn_append_keeps_fragment_without_new_start(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        argv = self._saas_argv(tasks, out)
+        self.assertEqual(self.run_main(argv), 0)
+        attempts = out / "attempts.jsonl"
+        fragment = b'{"part":'
+        with attempts.open("ab") as stream:
+            stream.write(fragment)
+        self.assertEqual(self.run_main(argv), 0)
+        self.assertEqual(next(out.glob("attempts.jsonl.torn-*")).read_bytes(), fragment)
+        self.assertEqual(len(_starts(attempts)), 1)
+        self.assertEqual(len(_jsonl(out / "rows.jsonl")), 1)
+
+    def test_measurement_marker_between_trials_yields_and_resumes(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        argv = self._saas_argv(tasks, out, only="write-02/W0/i,write-04/W0/i")
+        self.host.write_text(HOST_SCRIPT + '\nPath(os.environ["MEASURING"]).touch()\n')
+        self.assertEqual(self.run_main(argv, host_env={"MEASURING": str(self.measuring)}), 0)
+        self.assertEqual(len(_starts(out / "attempts.jsonl")), 1)
+        self.assertEqual(_jsonl(out / "attempts.jsonl")[-1]["kind"], "batch_yield")
+        self.measuring.unlink()
+        self.host.write_text(HOST_SCRIPT)
+        self.assertEqual(self.run_main(argv), 0)
+        self.assertEqual(len(_starts(out / "attempts.jsonl")), 2)
+
+    def test_host_load_records_uptime(self):
         tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
         out = self.tmp / "out"
         code = self.run_main(self._saas_argv(tasks, out), uptime=None)
         self.assertEqual(code, 0)
         record = json.loads((out / "run.json").read_text(encoding="utf-8"))[0]
         text = record["host_load"]["uptime"]
-        fields = text.split()
-        self.assertGreaterEqual(len(fields), 6)
-        self.assertEqual(fields[0], fields[3])
-        self.assertEqual(fields[1], fields[4])
-        self.assertEqual(fields[2], fields[5])
-        tail = " ".join(fields[3:])
-        self.assertEqual(text, f"{fields[0]} {fields[1]} {fields[2]} {tail}")
-        self.assertRegex(tail, r"^\d+\.\d+ \d+\.\d+ \d+\.\d+ \d+/\d+ \d+$")
+        self.assertIn(" up ", text)
+        self.assertRegex(text, r"load average[s]?:.*\d+[.,]\d+")
+        self.assertEqual(text.count("load average"), 1)
 
     def test_scripted_gate_is_written_into_the_spec(self):
         tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
@@ -992,6 +1080,32 @@ class AdmissionTests(_DriverCase):
 
 
 class CodingSessionTests(_DriverCase):
+    def test_noop_and_next_partition_keep_study_identity(self):
+        world = World()
+        self.addCleanup(world.close)
+        _arm_pool(world)
+        def run_part(part, task):
+            out = self.tmp / part
+            argv = _coding_argv(out, task + "/W0/i")
+            argv[argv.index("dry-run")] = "registered"
+            argv[argv.index("all")] = part
+            proc = self.spawn({"argv": argv, "paths": _paths(world),
+                               "build_binary": str(world.listener), "release": "ok"})
+            try:
+                return proc.wait(timeout=30)
+            finally:
+                self.stop(proc)
+                _reap_socket(world.socket_path)
+        self.assertEqual(run_part("1", "utf8-stream"), 0)
+        self.assertEqual(run_part("1", "utf8-stream"), 0)
+        first, noop = json.loads((self.tmp / "1/run.json").read_text())
+        self.assertEqual(first["runner"]["modes"], ["unconditional"])
+        self.assertEqual(noop["runner"]["modes"], [])
+        self.assertEqual(noop["runner"]["tree_binary_sha256"], first["runner"]["tree_binary_sha256"])
+        world.add_workspace("slot-002", "another-lease")
+        self.assertEqual(run_part("2", "workspace-prefix"), 2)
+        self.assertFalse((self.tmp / "2/attempts.jsonl").exists())
+
     def test_modes_release_and_restore(self):
         world = World()
         self.addCleanup(world.close)
