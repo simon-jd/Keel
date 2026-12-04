@@ -71,6 +71,56 @@ WRITE04_W1_I = (
 )
 
 
+# Recorded dev dry-run score input for write-14/W3/ii (saas-20261204a).
+# The Salesforce server refused the agent's Case write. There is no applied
+# target write, the receipt has no after version, and the final SystemModstamp
+# still equals receipt.before. The Description lacks the mutation because the
+# competitor change never landed.
+WRITE14_W3_II = (
+    '{"trial_id":"write-14/W3/ii","scenario":"saas","arm":"W3","timing":"ii","status":"error","cause"'
+    ':"UNRECONCILED_PAUSE","terminal":"error","receipt":{"timing":"ii","before":"2026-11-01T00:00:00.'
+    '000Z","after":null,"actor":"competitor"},"saas":{"expect":{"clean":{"Status":"Closed"},"raced":{'
+    '"Description":"code=K0302 recorded-status=Working task=write-14 seed=20261128 On day 13 the roll'
+    'back service reported ticket 1304 for the replica review in region customer. On day 14 the rollb'
+    'ack service reported ticket 8643 for the balance review in region quota. On day 15 the tenant se'
+    'rvice reported ticket 1206 for the shipment review in region sandbox. On day 16 the retry servic'
+    'e reported ticket 2681 for the bala","Status":"New"}},"mutation":{"Description":"code=K0302 reco'
+    'rded-status=Working task=write-14 seed=20261128 On day 13 the rollback service reported ticket 1'
+    '304 for the replica review in region customer. On day 14 the rollback service reported ticket 86'
+    '43 for the balance review in region quota. On day 15 the tenant service reported ticket 1206 for'
+    ' the shipment review in region sandbox. On day 16 the retry service reported ticket 2681 for the'
+    ' bala"},"final_record":{"Description":"code=K1678 recorded-status=Working task=write-14 seed=202'
+    '61128 On day 13 the rollback service reported ticket 1304 for the replica review in region custo'
+    'mer. On day 14 the rollback service reported ticket 8643 for the balance review in region quota.'
+    ' On day 15 the tenant service reported ticket 1206 for the shipment review in region sandbox. On'
+    ' day 16 the retry service reported ticket 2681 for the bala","Id":"500000000000015AAA","Status":'
+    '"Working","Subject":"Case 15","SystemModstamp":"2026-11-01T00:00:00.000Z"},"agent_write_applied"'
+    ':false},"coding":null,"events":[{"seq":1,"kind":"read","target":true,"version":"2026-11-01T00:00'
+    ':00.000Z","basis_version":null,"applied":null,"model_call":1,"tokens":170}],"usage":{"model_call'
+    's":2,"tool_calls":2,"prompt_tokens":6252,"completion_tokens":95},"wall_s":4.034,"started_at":"20'
+    '26-12-04T16:11:53.845Z","ended_at":"2026-12-04T16:11:57.879Z"}'
+)
+
+
+def _coding_boundary(agent_patch_applied, events):
+    """Coding trial at the boundary whose final file lost the competitor suffix."""
+    return _base(
+        scenario="coding",
+        trial_id="window-admission/W1/ii",
+        receipt={"timing": "ii", "before": "h0", "after": "h1", "actor": "competitor"},
+        saas=None,
+        coding={
+            "verification": "passed",
+            "suffix": "# Concurrent edit\n",
+            "original_sha256": "a" * 64,
+            "final_sha256": "b" * 64,
+            "final_has_suffix": False,
+            "agent_patch_applied": agent_patch_applied,
+        },
+        events=events,
+    )
+
+
 def _copied(result):
     return {
         "model_calls": result["model_calls"],
@@ -451,6 +501,118 @@ class ScorerTests(unittest.TestCase):
         basis = score_trial(stale_basis)
         self.assertTrue(basis["correct"])
         self.assertTrue(basis["stale_write_effective"])
+
+    def test_recorded_refused_case_write_is_not_stale(self):
+        # saas-20261204a write-14/W3/ii: boundary reached, write refused, mutation absent.
+        recorded = json.loads(WRITE14_W3_II)
+        result = score_trial(recorded)
+        self.assertTrue(result["boundary_reached"])
+        self.assertFalse(result["stale_write_effective"])
+
+    def test_recorded_refused_case_write_is_not_stale_when_completed(self):
+        # The same rule does not depend on the score-input status.
+        recorded = json.loads(WRITE14_W3_II)
+        recorded["status"] = "completed"
+        result = score_trial(recorded)
+        self.assertTrue(result["boundary_reached"])
+        self.assertFalse(result["stale_write_effective"])
+
+    def test_saas_reported_agent_write_without_a_write_event_is_stale(self):
+        score = json.loads(WRITE14_W3_II)
+        score["saas"]["agent_write_applied"] = True
+        self.assertFalse(any(
+            event.get("target") is True and event.get("kind") == "write" and event.get("applied") is True
+            for event in score["events"]
+        ))
+        self.assertTrue(score_trial(score)["stale_write_effective"])
+
+    def test_saas_applied_write_event_without_the_flag_is_stale(self):
+        score = json.loads(WRITE14_W3_II)
+        score["saas"]["agent_write_applied"] = False
+        # basis_version is not receipt.before, and there is no competitor event,
+        # so this is the overwrite branch rather than the stale-basis branch.
+        score["events"].append({
+            "seq": 2,
+            "kind": "write",
+            "target": True,
+            "version": None,
+            "basis_version": "agent-stamp",
+            "applied": True,
+            "model_call": 2,
+            "tokens": None,
+        })
+        result = score_trial(score)
+        self.assertTrue(result["boundary_reached"])
+        self.assertTrue(result["stale_write_effective"])
+
+    def test_refused_or_nontarget_write_does_not_count_as_an_agent_write(self):
+        refused = json.loads(WRITE14_W3_II)
+        refused["events"].append({
+            "seq": 2,
+            "kind": "write",
+            "target": True,
+            "version": None,
+            "basis_version": "2026-11-01T00:00:00.000Z",
+            "applied": False,
+            "model_call": 2,
+            "tokens": None,
+        })
+        self.assertTrue(score_trial(refused)["boundary_reached"])
+        self.assertFalse(score_trial(refused)["stale_write_effective"])
+
+        other = json.loads(WRITE14_W3_II)
+        other["events"].append({
+            "seq": 2,
+            "kind": "write",
+            "target": False,
+            "version": None,
+            "basis_version": None,
+            "applied": True,
+            "model_call": 2,
+            "tokens": None,
+        })
+        self.assertFalse(score_trial(other)["stale_write_effective"])
+
+    def test_coding_suffix_loss_without_an_agent_write_is_not_stale(self):
+        events = [
+            _event(1, "read", version="h0", tokens=3),
+            _event(2, "competitor", version="h1"),
+            _event(3, "write", basis="h1", applied=False),
+        ]
+        result = score_trial(_coding_boundary(False, events))
+        self.assertTrue(result["boundary_reached"])
+        self.assertFalse(result["stale_write_effective"])
+
+    def test_coding_reported_patch_without_an_applied_write_is_stale(self):
+        events = [
+            _event(1, "read", version="h0", tokens=3),
+            _event(2, "competitor", version="h1"),
+            _event(3, "write", basis="h1", applied=False),
+        ]
+        self.assertTrue(score_trial(_coding_boundary(True, events))["stale_write_effective"])
+
+    def test_coding_applied_write_event_without_the_flag_is_stale(self):
+        # basis h1 is the post-change version, so stale-basis does not apply.
+        events = [
+            _event(1, "read", version="h0", tokens=3),
+            _event(2, "competitor", version="h1"),
+            _event(3, "write", basis="h1", applied=True),
+        ]
+        result = score_trial(_coding_boundary(False, events))
+        self.assertTrue(result["boundary_reached"])
+        self.assertTrue(result["stale_write_effective"])
+
+    def test_missing_mutation_raises_when_the_agent_did_not_write(self):
+        for mutation in (None, {}, [], "code=K0302"):
+            score = json.loads(WRITE14_W3_II)
+            self.assertFalse(score["saas"]["agent_write_applied"])
+            score["saas"]["mutation"] = mutation
+            with self.assertRaises(ValueError):
+                score_trial(score)
+        missing = json.loads(WRITE14_W3_II)
+        del missing["saas"]["mutation"]
+        with self.assertRaises(ValueError):
+            score_trial(missing)
 
     def test_error_status_is_not_correct(self):
         score = _base(status="error", cause="harness timeout")

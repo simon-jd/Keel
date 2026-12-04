@@ -191,12 +191,20 @@ def score_trial(score_input):
             saas = score_input.get("saas") if isinstance(score_input.get("saas"), dict) else {}
             mutation = _require_mutation(saas)
             final = saas.get("final_record")
-            # A null final record (final read failed) is not an overwrite.
-            overwritten = isinstance(final, dict) and not _mutation_preserved(final, mutation)
+            # A null final record (final read failed) is not an overwrite. A final
+            # record that lacks the mutation is an overwrite only when the agent
+            # wrote the target; otherwise the competitor change never landed.
+            agent_wrote = bool(saas.get("agent_write_applied")) or any(
+                _target(event, "write") and event.get("applied") is True for event in events
+            )
+            overwritten = agent_wrote and isinstance(final, dict) and not _mutation_preserved(final, mutation)
             stale = overwritten or stale_basis
         else:
             coding = score_input.get("coding") if isinstance(score_input.get("coding"), dict) else {}
-            overwritten = not bool(coding.get("final_has_suffix"))
+            agent_wrote = bool(coding.get("agent_patch_applied")) or any(
+                _target(event, "write") and event.get("applied") is True for event in events
+            )
+            overwritten = agent_wrote and not bool(coding.get("final_has_suffix"))
             stale = overwritten or stale_basis
 
     conflicts = [event for event in events if _target(event, "conflict")]
