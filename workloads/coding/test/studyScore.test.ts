@@ -1,9 +1,10 @@
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
+import { publishHostFiles } from '../study/publish.js';
 import { finalOutcome } from '../study/finalRead.js';
 import {
   assembleScoreInput, attachTranscriptUsage, buildSaasScore, emptyUsage, errorPathReceipt, eventsFromTranscript,
@@ -325,4 +326,27 @@ test.each([false, true])('tool usage follows actual ordinary delivery through co
   const race = [{event: 'reread', target: resource, callId: 'w'}, {event: 'write_ready'}];
   const events = eventsFromTranscript(attachTranscriptUsage([], raw), [], race, resource);
   expect(events.find(e => e.kind === 'forced_read')?.tokens).toBe(40);
+});
+
+test('published usage includes the last model response after the last checkpoint', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'study-publish-'));
+  try {
+    const trial_id = 'retry-header/W0/ii';
+    const result = {trial_id, session_id: 'session', status: 'error', cause: 'FAILED', terminal: 'error',
+      released: null, score_input: 'score-input.json'} as const;
+    const score = assembleScoreInput({
+      ...result, scenario: 'coding', arm: 'W0', timing: 'ii', receipt: null, saas: null, coding: null, events: [],
+      usage: {model_calls: 1, tool_calls: 1, prompt_tokens: 101, completion_tokens: 7},
+      started_at: 'start', ended_at: 'end', wall_s: 1,
+    });
+    await writeFile(join(dir, 'transcript.jsonl'), [
+      {kind: 'response', usage: {input: 101, output: 7}},
+      {kind: 'response', usage: {input: 6438, output: 15}},
+    ].map(r => JSON.stringify(r)).join('\n') + '\n');
+    await publishHostFiles(dir, score, result);
+    const saved = JSON.parse(await readFile(join(dir, 'score-input.json'), 'utf8'));
+    expect(saved.usage).toEqual({model_calls: 2, tool_calls: 1, prompt_tokens: 6539, completion_tokens: 22});
+  } finally {
+    await rm(dir, {recursive: true, force: true});
+  }
 });

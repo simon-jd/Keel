@@ -923,6 +923,11 @@ def _check_score(transcript, row, problems, attempts, records):
         except (KeyError, TypeError, ValueError) as exc:
             problems.append(f"score-input.json for {trial_id} cannot be scored: {exc}")
             return
+        actual_usage = unpublished_score(transcript)
+        if actual_usage["model_calls"] is not None:
+            for key in ("model_calls", "tokens"):
+                if not _equal(row.get(key), actual_usage[key]):
+                    problems.append(f"{key} disagrees with durable model responses for {trial_id}")
         score_status = score_input.get("status")
         if row.get("score_status") != score_status:
             problems.append(

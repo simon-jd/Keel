@@ -75,7 +75,7 @@ export function scriptedModel(options: {
       if (opts.call_id?.includes(':compact:')) {
         const usage = { input: 1, output: 1 };
         const chunk: ChatChunk = { text: 'compacted', usage, accounting: accounting(usage, opts.run_id, opts.call_id) };
-        await appendJsonl(transcript, { kind: 'response', call_id: opts.call_id ?? null, text: chunk.text, compact: true });
+        await appendJsonl(transcript, { kind: 'response', call_id: opts.call_id ?? null, text: chunk.text, compact: true, usage });
         yield chunk;
         return;
       }
