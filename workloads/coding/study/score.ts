@@ -14,6 +14,7 @@ export interface ScoreEvent {
   applied: boolean | null;
   model_call: number | null;
   tokens: number | null;
+  delivered?: boolean;
 }
 
 export interface ScoreReceipt {
@@ -73,6 +74,7 @@ interface LooseEvent {
   applied?: boolean | null;
   model_call?: number | null;
   tokens?: number | null;
+  delivered?: boolean;
 }
 
 export interface CodingScoreParts {
@@ -143,6 +145,7 @@ export function assembleScoreInput(parts: ScoreParts): ScoreInput {
     applied: present(event.applied),
     model_call: present(event.model_call),
     tokens: present(event.tokens),
+    ...(event.delivered !== undefined ? {delivered: event.delivered} : {}),
   }));
   return {
     trial_id: parts.trial_id,
@@ -166,6 +169,7 @@ export function assembleScoreInput(parts: ScoreParts): ScoreInput {
 interface TranscriptMessage {
   role?: string;
   deliveredTokens?: number | null;
+  delivered?: boolean;
   content?: string;
   toolCallId?: string;
   toolCalls?: { id?: string; name?: string; args?: unknown }[];
@@ -247,7 +251,9 @@ function usageNumbers(message: TranscriptMessage | undefined): { input: number; 
 /** Prompt growth of the model step that first receives this tool result, split across that step's tool results. */
 function observationTokens(messages: readonly TranscriptMessage[], toolCallId: string | undefined): number | null {
   if (!toolCallId) return null;
-  const measured = messages.find(m => m.role === 'tool' && m.toolCallId === toolCallId)?.deliveredTokens;
+  const result = messages.find(m => m.role === 'tool' && m.toolCallId === toolCallId);
+  if (!result) return null;
+  const measured = result.deliveredTokens;
   if (measured !== undefined) return measured;
   let issued = -1;
   for (let index = 0; index < messages.length; index += 1) {
@@ -337,7 +343,7 @@ export function attachTranscriptUsage(messages: readonly TranscriptMessage[], tr
       const count = receivingId ? deliveriesPerRequest.get(receivingId) : null;
       const tokens = before && after && count
         ? Math.floor(Math.max(0, after.input! - before.input! - before.output!) / count) : null;
-      replay.push({...result, deliveredTokens: tokens});
+      replay.push({...result, delivered: receivingId !== undefined, deliveredTokens: tokens});
     }
   }
   return replay;
@@ -380,9 +386,21 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
     });
     emit(blank(events.length + 1, 'competitor', null));
   };
+  const chargedResults = new Set<string>();
+  const delivered = new Set(messages.filter(m => m.role === 'tool' && m.delivered).map(m => m.toolCallId));
+  const matchesTarget = (record: RaceRecord) => record.target === undefined || record.target === resource ||
+    record.target === filePath || String(record.target).startsWith(`${resource}#`);
+  const emitObservation = (record: RaceRecord, callId: string | undefined, model: number | null) => {
+    const event = blank(events.length + 1, 'forced_read', model);
+    event.delivered = delivered.has(callId);
+    event.version = typeof record.observed === 'string' ? record.observed : null;
+    const tokens = observationTokens(messages, callId);
+    event.tokens = callId && chargedResults.has(callId) && tokens !== null ? 0 : tokens;
+    if (callId) chargedResults.add(callId);
+    emit(event);
+  };
   const flushUntilWrite = (model: number, writeCallId: string | undefined) => {
     let basis: string | null = latest;
-    let charged = false;
     let withheld = false;
     while (cursor < records.length) {
       const next = records[cursor]!;
@@ -394,15 +412,9 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
         if (record.event === 'write_ready' || record.event === 'write_withheld') break;
         continue;
       }
-      const sameTarget = record.target === undefined || record.target === resource || record.target === filePath || String(record.target).startsWith(`${resource}#`);
-      if (record.event === 'reread' && sameTarget) {
-        const version = typeof record.observed === 'string' ? record.observed : null;
-        const forced = blank(events.length + 1, 'forced_read', model);
-        forced.version = version;
-        const tokens = observationTokens(messages, writeCallId);
-        forced.tokens = charged && tokens !== null ? 0 : tokens;
-        charged = true;
-        emit(forced);
+      if (record.event === 'reread' && matchesTarget(record)) {
+        consumed.add(index);
+        emitObservation(record, record.callId ?? writeCallId, model);
         basis = expectedBasis(record.expected, latest);
       } else if (record.event === 'competitor_receipt') {
         competitorPlaced = true;
@@ -410,16 +422,26 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
       }
       if (record.event === 'write_ready' || record.event === 'write_withheld') {
         withheld = record.event === 'write_withheld';
-        break;
+        // Approval can re-enter the hook for the same issued call.
+        const next = records[cursor];
+        if (!writeCallId || next?.event !== 'reread' || next.callId !== writeCallId) break;
       }
     }
     return {basis, withheld};
   };
+  const issuedAt = new Map<string, number>();
+  const returned = new Set(messages.filter(m => m.role === 'tool').map(m => m.toolCallId));
+  const observedCalls = new Set(records.filter(r => r.event === 'reread').map(r => r.callId));
   let pending: TranscriptMessage | null = null;
   for (const message of messages) {
     if (message.role === 'assistant') {
       modelCall += 1;
       pending = message;
+      for (const call of message.toolCalls ?? []) {
+        if (!call.id) continue;
+        issuedAt.set(call.id, modelCall);
+        if (!returned.has(call.id) && observedCalls.has(call.id)) flushUntilWrite(modelCall, call.id);
+      }
       continue;
     }
     if (message.role !== 'tool' || !message.toolCallId) continue;
@@ -443,6 +465,7 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
       placeTimingICompetitor(message.toolCallId);
       const read = blank(events.length + 1, 'read', modelCall);
       read.version = version;
+      read.delivered = delivered.has(message.toolCallId);
       read.tokens = observationTokens(messages, message.toolCallId);
       emit(read);
       continue;
@@ -457,6 +480,13 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
       : result !== null && !result.error);
     emit(write);
   }
+  // A guard may have executed the hook even when approval or recovery never
+  // delivered a tool result. Each journal line is a separate execution.
+  records.forEach((record, index) => {
+    if (!consumed.has(index) && record.event === 'reread' && matchesTarget(record)) {
+      emitObservation(record, record.callId, issuedAt.get(record.callId ?? '') ?? null);
+    }
+  });
   return events;
 }
 

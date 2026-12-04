@@ -220,11 +220,13 @@ async function main(): Promise<void> {
       process.stderr.write(`race receipt unreadable: ${error instanceof Error ? error.message : String(error)}\n`);
       saved = null;
     }
+    const messages = attachTranscriptUsage([], await readJsonl(join(spec.trial_dir, 'transcript.jsonl')));
+    const race = await readJsonl(join(spec.trial_dir, sessionId ?? spec.run_id, 'race-events.jsonl'));
     return buildSaasScore({
       trial_id: spec.trial_id, arm: spec.arm, timing: spec.timing,
       outcome: { status: 'error', cause, terminal, exit: 1 },
       expect: task.expect, mutation: task.mutation, resource: task.resource,
-      messages: [], evidence: [], race: [], savedReceipt: saved, world,
+      messages, evidence: [], race, appliedCalls: new Map(), savedReceipt: saved, world,
       finalRecord: null, finalReadFailed: false, agentWriteApplied: false, usage: emptyUsage(),
       wall_s: (Date.now() - started) / 1000, started_at: startedAt, ended_at: isoNow(),
     }).score;

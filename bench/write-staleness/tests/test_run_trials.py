@@ -108,6 +108,8 @@ result = {
     "score_input": "score-input.json",
 }
 sid = result["session_id"]
+(trial_dir / "transcript.jsonl").write_text(json.dumps({"kind": "request", "run_id": sid, "call_id": "a"}) + "\n"
+    + json.dumps({"kind": "response", "call_id": "a", "usage": {"input": 8, "output": 2}}) + "\n")
 resource = ("file://" + spec["coding"]["workspace_id"] + "/" + spec["coding"]["path"]
             if spec.get("coding") else spec["saas"]["task"]["resource"])
 (trial_dir / sid).mkdir(exist_ok=True)
@@ -402,9 +404,39 @@ class DriverAssignedErrorTests(_DriverCase):
         with contextlib.redirect_stderr(buf):
             code = check_runs.main([
                 "runs", "--scenario", "saas", "--partition", "all",
-                "--root", str(root), "--population", "dry-run",
+                "--root", str(root), "--population", "dry-run", "--partial",
             ])
         return code, buf.getvalue()
+
+    def test_request_without_response_does_not_support_reported_usage(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        self.assertEqual(self.run_main(self._argv(tasks, out)), 0)
+        self.assertEqual(self._check(out, self.tmp / "root"), (0, ""))
+        row, = _jsonl(out / "rows.jsonl")
+        path = out / row["transcript_dir"] / "transcript.jsonl"
+        path.write_text(path.read_text().splitlines()[0] + "\n")
+        self.assertIn("positive usage has no durable model responses", self._check(out, self.tmp / "root")[1])
+
+    def test_git_identity_deadline(self):
+        from unittest.mock import patch
+        import run_trials
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        original = run_trials._git_sha
+
+        def slow_identity(*args):
+            time.sleep(0.8)
+            return original(*args)
+
+        with patch.object(run_trials, "_git_sha", slow_identity):
+            for budget, starts in ((0.30, 0), (3.0, 1)):
+                out = self.tmp / str(budget)
+                begin = time.monotonic()
+                self.assertEqual(self.run_main(self._argv(tasks, out) + ["--batch-seconds", str(budget)]), 0)
+                self.assertLess(time.monotonic() - begin, budget + 0.08)
+                self.assertEqual(len(_starts(out / "attempts.jsonl")), starts)
+                with (out / "driver.lock").open("a") as lock:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def test_resume_recovers_durable_receipt_and_original_session(self):
         tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
@@ -435,6 +467,45 @@ class DriverAssignedErrorTests(_DriverCase):
         recovered["session_id"] = None
         (out / "rows.jsonl").write_text(json.dumps(recovered) + "\n")
         self.assertIn("session_id", self._check(out, self.tmp / "root")[1])
+
+    def test_unpublished_repeated_observations_survive_two_resumes(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        argv = self._argv(tasks, out)
+        argv[argv.index("W0")] = "W3"
+        argv[argv.index("write-02/W0/i")] = "write-02/W3/i"
+        self.assertEqual(self.run_main(argv), 0)
+        row, = _jsonl(out / "rows.jsonl")
+        trial = out / row["transcript_dir"]
+        spec = json.loads((trial / "trial-spec.json").read_text())
+        sid = row["session_id"]
+        evidence = [{"event": "reread", "target": spec["saas"]["task"]["resource"],
+                     "callId": call, "actionKey": "same-action", "seq": 3, "observed": "v1"}
+                    for call in ["w1", "w1", "w2", "w2"]]
+        for directory in (trial / sid, trial / spec["run_id"]):
+            directory.mkdir(exist_ok=True)
+            (directory / "race-events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in evidence))
+        transcript = [
+            {"kind":"request", "call_id":"a", "run_id":sid},
+            {"kind":"response","call_id":"a","toolCalls":[{"id":"w1","name":"google.update_event"}],
+             "usage":{"input":10,"output":3}},
+            {"kind":"request","call_id":"b","run_id":sid,"messages":[{"role":"tool","toolCallId":"w1"}]},
+            {"kind":"response","call_id":"b","toolCalls":[{"id":"w2","name":"google.update_event"}],
+             "usage":{"input":30,"output":5}},
+        ]
+        (trial / "transcript.jsonl").write_text("".join(json.dumps(e) + "\n" for e in transcript))
+        for path in (trial/"score-input.json", trial/"host-result.json", out/"rows.jsonl"):
+            path.unlink()
+        start, = _starts(out / "attempts.jsonl")
+        (out / "attempts.jsonl").write_text(json.dumps(start) + "\n")
+        for _ in range(2):
+            self.assertEqual(self.run_main(argv), 0)
+            closed, = _jsonl(out / "rows.jsonl")
+            self.assertEqual(len(_starts(out / "attempts.jsonl")), 1)
+            self.assertEqual((closed["terminal"], closed["forced_rereads"], closed["reread_tool_calls"],
+                              closed["reread_tokens"], closed["model_calls"]), ("closed_unfinished", 4, 4, 17, 2))
+            self.assertIsNone(closed["wall_s"])
+            self.assertEqual(self._check(out, self.tmp / "root"), (0, ""))
 
     def test_missing_and_reversed_closure_and_observed_usage(self):
         tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
@@ -730,7 +801,7 @@ class ResumeTests(_DriverCase):
         self.assertEqual(summary["retried"], [])
         problems_code = check_runs.main([
             "runs", "--scenario", "saas", "--partition", "all",
-            "--root", str(root), "--population", "dry-run",
+            "--root", str(root), "--population", "dry-run", "--partial",
         ])
         self.assertEqual(problems_code, 0)
 
@@ -1508,7 +1579,7 @@ class CodingSessionTests(_DriverCase):
         self.assertEqual(summary["retried"], [])
         problems = check_runs.main([
             "runs", "--scenario", "coding", "--partition", "all",
-            "--root", str(root), "--population", "dry-run",
+            "--root", str(root), "--population", "dry-run", "--partial",
         ])
         self.assertEqual(problems, 0)
 

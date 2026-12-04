@@ -237,6 +237,9 @@ def score_trial(score_input):
     reread_tokens = 0
     for event in counted:
         tokens = event.get("tokens")
+        if tokens is None and event.get("delivered") is True:
+            reread_tokens = None
+            break
         if isinstance(tokens, bool) or not isinstance(tokens, (int, float)):
             continue
         reread_tokens += int(tokens)
@@ -777,8 +780,7 @@ def _check_rows(loaded_dirs, population, pop_set, problems, cli_scenario=None):
     return [row for _loaded, row in rows]
 
 
-def transcript_entries(directory):
-    path = directory / "transcript.jsonl"
+def _complete_jsonl(path):
     if path.is_file():
         with path.open("rb") as stream:
             for line in stream:
@@ -790,14 +792,108 @@ def transcript_entries(directory):
                     return
 
 
-def unpublished_score(directory, observation=None):
+def transcript_entries(directory):
+    return _complete_jsonl(directory / "transcript.jsonl")
+
+
+def _race_observations(directory, entries, spec):
+    """Read the original session journal once. SaaS copies it under its trial run ID."""
+    sessions = {e["run_id"] for e in entries if e.get("kind") == "request" and e.get("run_id")}
+    candidates = list(directory.glob("*/race-events.jsonl"))
+    originals = [p for p in candidates if p.parent.name in sessions]
+    if not originals:
+        originals = [p for p in candidates if p.parent.name != spec.get("run_id")] or candidates
+    if len(originals) != 1:
+        return None
+    resource = ((spec.get("saas") or {}).get("task") or {}).get("resource")
+    if spec.get("coding"):
+        task = spec["coding"]
+        resource = f"file://{task['workspace_id']}/{task['path']}"
+    events = list(_complete_jsonl(originals[0]))
+    return [event for event in events if event.get("event") == "reread" and
+            (event.get("target") == resource or str(event.get("target")).startswith(f"{resource}#"))]
+
+
+def _usage_by_delivery(entries):
+    # Model prompt growth is shared by all first-delivered results in that request.
+    responses = {}
+    calls = {}
+    first_delivery = {}
+    delivery_counts = {}
+    for entry in entries:
+        request = entry.get("call_id")
+        if not isinstance(request, str) or entry.get("compact") or ":compact:" in request:
+            continue
+        if entry.get("kind") == "response":
+            responses[request] = entry.get("usage") or {}
+            for call in entry.get("toolCalls", []):
+                if call.get("id"):
+                    calls[call["id"]] = request
+        if entry.get("kind") == "request":
+            for message in entry.get("messages", []):
+                call = message.get("toolCallId")
+                if message.get("role") == "tool" and call and call not in first_delivery:
+                    first_delivery[call] = request
+                    delivery_counts[request] = delivery_counts.get(request, 0) + 1
+    tokens = {}
+    for call, request in first_delivery.items():
+        before = responses.get(calls.get(call), {})
+        after = responses.get(request, {})
+        values = (after.get("input"), before.get("input"), before.get("output"))
+        tokens[call] = (max(0, values[0] - values[1] - values[2]) // delivery_counts[request]
+                        if all(type(n) is int and n >= 0 for n in values) else None)
+    return tokens
+
+
+def _reread_evidence(directory, entries):
+    spec_path = directory / "trial-spec.json"
+    spec = _read_json(spec_path) if spec_path.is_file() else {}
+    forced = _race_observations(directory, entries, spec)
+    fields = dict.fromkeys(("forced_rereads", "reread_tool_calls", "reread_tokens", "extra_rereads"))
+    if forced is None:
+        return fields, None
+    fields["forced_rereads"] = len(forced)
+    delivered = _usage_by_delivery(entries)
+    forced_calls = {e.get("callId") for e in forced}
+    charges = [delivered.get(call, 0) if call else None for call in forced_calls]
+    forced_tokens = sum(charges) if all(n is not None for n in charges) and (entries or not forced) else None
+
+    # An unpublished checkpoint lacks the evidence-registry rows that identify
+    # voluntary target observations. When no read follows a possible write
+    # conflict, only the observed hook executions can contribute reread cost.
+    read_names = {"salesforce.query", "google.get_event", "read_file", "search_code"}
+    write_names = {"salesforce.update_case_status", "google.update_event", "apply_patch"}
+    seen_write = False
+    any_read = False
+    postwrite_read = False
+    for entry in entries:
+        if entry.get("kind") != "response":
+            continue
+        for call in entry.get("toolCalls", []):
+            if call.get("name") in read_names:
+                any_read = True
+                postwrite_read |= seen_write
+            if call.get("name") in write_names:
+                seen_write = True
+    if not postwrite_read:
+        fields.update(reread_tool_calls=len(forced), reread_tokens=forced_tokens)
+    if not any_read:
+        fields["extra_rereads"] = max(0, len(forced) - 1)
+    return fields, forced_tokens
+
+
+def unpublished_score(directory, observation=None, *, entries=None, rereads=None):
     """Count durable model responses and delivered tools. Unobserved totals stay unknown."""
-    fields = dict(ERROR_SCORE_DEFAULTS)
+    if entries is None:
+        entries = list(transcript_entries(directory))
+    if rereads is None:
+        rereads, _ = _reread_evidence(directory, entries)
+    fields = dict(ERROR_SCORE_DEFAULTS, **rereads)
     fields["wall_s"] = (observation or {}).get("wall_s")
     responses = []
     requested = set()
     delivered = set()
-    for entry in transcript_entries(directory):
+    for entry in entries:
         if entry.get("kind") == "response":
             responses.append(entry)
             requested.update(c["id"] for c in entry.get("toolCalls", []) if c.get("id"))
@@ -923,7 +1019,18 @@ def _check_score(transcript, row, problems, attempts, records):
         except (KeyError, TypeError, ValueError) as exc:
             problems.append(f"score-input.json for {trial_id} cannot be scored: {exc}")
             return
-        actual_usage = unpublished_score(transcript)
+        entries = list(transcript_entries(transcript))
+        rereads, forced_tokens = _reread_evidence(transcript, entries)
+        actual_usage = unpublished_score(transcript, entries=entries, rereads=rereads)
+        forced = [e for e in score_input.get("events", []) if _target(e, "forced_read")]
+        if (rereads["forced_rereads"] is not None or forced) and len(forced) != rereads["forced_rereads"]:
+            problems.append(f"forced_rereads disagrees with durable observations for {trial_id}")
+        if forced_tokens is not None and sum(e.get("tokens") or 0 for e in forced) != forced_tokens:
+            problems.append(f"forced-read tokens disagree with delivered results for {trial_id}")
+        if actual_usage["model_calls"] is None and any(
+                type(n) in (int, float) and n > 0 for n in
+                (row.get("model_calls"), *(row.get("tokens") or {}).values())):
+            problems.append(f"positive usage has no durable model responses for {trial_id}")
         if actual_usage["model_calls"] is not None:
             for key in ("model_calls", "tokens"):
                 if not _equal(row.get(key), actual_usage[key]):
@@ -1011,8 +1118,14 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
         for record in records:
             scenario = record.get("scenario")
             by_scenario.setdefault(scenario, []).append(record)
-            package = (scenario, str(record.get("partition")) if scenario == "coding" else "all")
-            package_shas.setdefault(package, set()).add(record.get("git_sha"))
+            selection = record.get("partition")
+            if scenario == "coding" and population == "registered" and selection == "all":
+                partitions = {task_partition(row.get("task"), scenario) for row in loaded["rows"]
+                              if row.get("invocation") == record.get("invocation")}
+            else:
+                partitions = {selection if scenario == "coding" else "all"}
+            for partition in partitions:
+                package_shas.setdefault((scenario, str(partition)), set()).add(record.get("git_sha"))
             argv = record.get("argv")
             if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
                 problems.append(f"run record {record.get('invocation')} missing argv")
@@ -1380,7 +1493,46 @@ def _load_dirs(summary, problems):
     return loaded
 
 
-def _check_summary(root, scenario, partition, population, summary_path, problems, entry=False):
+def _check_served_entry(scenario, loaded, problems):
+    route, revision = {
+        "saas": ("qwen3-8b-awq", "4da05a8edb55c6046cce958586c33b61da07bb79"),
+        "coding": ("qwen3-14b-awq", "31c69efc29464b6bb0aee1398b5a7b50a99340c3"),
+    }[scenario]
+    for item in loaded:
+        for record in item["records"]:
+            if (record.get("route") != route or record.get("model_revision") != revision or
+                    any(str(arg).split("=")[0] == "--scripted-model" for arg in record.get("argv") or [])):
+                problems.append(f"entry {scenario} requires served {route} at {revision}")
+        for row in item["rows"]:
+            relative = row.get("transcript_dir")
+            if not isinstance(relative, str):
+                continue
+            directory = (item["path"] / relative).resolve()
+            if not directory.is_relative_to(item["path"].resolve()):
+                continue
+            path = directory / "trial-spec.json"
+            spec = _read_json(path) if path.is_file() else {}
+            model = spec.get("model") or {}
+            if (spec.get("scenario") != scenario or model.get("kind") != "served" or
+                    model.get("route") != route or model.get("script") or model.get("model") != "keel-local"):
+                problems.append(f"entry trial {row.get('trial_id')} lacks its served execution identity")
+            if row.get("boundary_reached") or row.get("status") == "completed":
+                requests = set()
+                served_response = False
+                for event in transcript_entries(directory):
+                    call = event.get("call_id")
+                    if not isinstance(call, str) or not call or ":compact:" in call:
+                        continue
+                    if (event.get("kind") == "request" and event.get("served_route") == route
+                            and event.get("run_id") == row.get("session_id")):
+                        requests.add(call)
+                    if event.get("kind") == "response" and call in requests:
+                        served_response = True
+                if not served_response:
+                    problems.append(f"entry trial {row.get('trial_id')} lacks a matched served model response")
+
+
+def _check_summary(root, scenario, partition, population, summary_path, problems, entry=False, partial=False):
     if scenario == "pooled" and partition != "all":
         problems.append("pooled implies partition all")
         return
@@ -1468,7 +1620,13 @@ def _check_summary(root, scenario, partition, population, summary_path, problems
             missing = len(expected_pairs - _pair_keys(rows, False))
             problems.append(f"mcnemar pairs are not the registered keys: missing {missing}")
     _check_records(loaded, root, population, prereg, problems)
+    if population == "dry-run" and not entry and not partial:
+        present = {(row.get("arm"), row.get("timing")) for row in rows}
+        missing = sorted(set((arm, timing) for arm in ARMS for timing in TIMINGS) - present)
+        if missing:
+            problems.append(f"final dev coverage for {scenario} missing {missing}")
     if entry:
+        _check_served_entry(scenario, loaded, problems)
         for name in ("saas", "coding"):
             if name != scenario:
                 continue
@@ -1501,7 +1659,7 @@ def _cmd_summarize(args):
 def _cmd_runs(args):
     problems = []
     path = _summary_path(args.root, args.scenario, args.partition, args.population)
-    _check_summary(args.root, args.scenario, args.partition, args.population, path, problems)
+    _check_summary(args.root, args.scenario, args.partition, args.population, path, problems, partial=args.partial)
     return _finish(problems)
 
 
@@ -1541,6 +1699,7 @@ def main(argv=None):
     runs_parser.add_argument("--partition", choices=("1", "2", "all"), default=None)
     runs_parser.add_argument("--root", required=True)
     runs_parser.add_argument("--population", default="registered", choices=("dry-run", "registered"))
+    runs_parser.add_argument("--partial", action="store_true", help="audit intermediate dry-run rows before final arm/timing coverage")
     runs_parser.set_defaults(func=_cmd_runs)
 
     entry_parser = commands.add_parser("entry")

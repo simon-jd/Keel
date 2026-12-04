@@ -12,7 +12,7 @@ export function trialSampling(spec: TrialSpec): Sampling {
   return { temperature: spec.model.temperature, seed: spec.model.seed, maxTokens: 4096 };
 }
 
-function wrapTranscript(model: ModelClient, trialDir: string, onRun: (runId: string) => void): ModelClient {
+function wrapTranscript(model: ModelClient, trialDir: string, route: string, onRun: (runId: string) => void): ModelClient {
   const transcript = join(trialDir, 'transcript.jsonl');
   return {
     ...(model.tokenize ? { tokenize: model.tokenize.bind(model) } : {}),
@@ -20,6 +20,7 @@ function wrapTranscript(model: ModelClient, trialDir: string, onRun: (runId: str
       if (opts.run_id) onRun(opts.run_id);
       await appendJsonl(transcript, {
         kind: 'request',
+        served_route: route,
         call_id: opts.call_id ?? null,
         run_id: opts.run_id ?? null,
         messages: request.messages,
@@ -63,5 +64,5 @@ export async function trialModel(spec: TrialSpec, hostSignal: AbortSignal, onRun
       pricing: { inputPerMillion: 0, outputPerMillion: 0 },
     },
   });
-  return wrapTranscript(routed, spec.trial_dir, onRun);
+  return wrapTranscript(routed, spec.trial_dir, spec.model.route, onRun);
 }

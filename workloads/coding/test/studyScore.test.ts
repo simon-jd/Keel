@@ -350,3 +350,36 @@ test('published usage includes the last model response after the last checkpoint
     await rm(dir, {recursive: true, force: true});
   }
 });
+
+test('counts each executed observation and charges only a delivered result', () => {
+  const call = (id: string) => ({id, name: 'google.update_event',
+    args: {calendarId: 'primary', eventId: 'scheduling-hold-1'}});
+  const messages = attachTranscriptUsage([], [
+    {kind: 'response', call_id: 'a', toolCalls: [call('delivered')], usage: {input: 80, output: 10}},
+    {kind: 'request', call_id: 'b', messages: [{role: 'tool', toolCallId: 'delivered', content: '{"ok":true}'}]},
+    {kind: 'response', call_id: 'b', toolCalls: [call('pending')], usage: {input: 110, output: 4}},
+  ]);
+  const race = ['delivered', 'pending'].flatMap(callId => [
+    ...[1, 2].map(() => ({event: 'reread', callId, actionKey: callId, seq: 3, target: resource, observed: 'v2'})),
+    {event: 'write_ready', actionKey: callId},
+  ]);
+  const events = eventsFromTranscript(messages, [], race, resource);
+  expect(events.filter(e => e.kind === 'forced_read').map(e => e.tokens)).toEqual([20, 0, null, null]);
+  expect(events.filter(e => e.kind === 'write')).toHaveLength(1);
+});
+
+test('missing usage on a delivered re-read stays unknown', () => {
+  const messages = calendarMessages();
+  const write = messages[2]!;
+  const raw = [
+    {kind: 'response', call_id: 'before', toolCalls: write.toolCalls, usage: {input: 100, output: 8}},
+    {kind: 'request', call_id: 'after', messages: [messages[3]]},
+    {kind: 'response', call_id: 'after', usage: null},
+  ];
+  const events = eventsFromTranscript(attachTranscriptUsage([], raw), [],
+    [{event: 'reread', target: resource, callId: 'w1'}], resource);
+  expect(events.find(e => e.kind === 'forced_read')).toMatchObject({delivered: true, tokens: null});
+  const scored = scoreTrial({...scoredCalendar([], false).score, events});
+  expect(scored.forced_rereads).toBe(1);
+  expect(scored.reread_tokens).toBeNull();
+});

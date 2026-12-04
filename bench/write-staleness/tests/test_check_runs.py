@@ -35,10 +35,10 @@ ERROR_DEFAULTS = {
     "correct": False,
     "stale_write_effective": False,
     "conflict_behavior": "none",
-    "extra_rereads": 0,
-    "forced_rereads": 0,
-    "reread_tool_calls": 0,
-    "reread_tokens": 0,
+    "extra_rereads": None,
+    "forced_rereads": None,
+    "reread_tool_calls": None,
+    "reread_tokens": None,
     "model_calls": None,
     "tool_calls": None,
     "tokens": {"prompt": None, "completion": None},
@@ -228,8 +228,14 @@ def populate_raw(raw, trial_ids, scenario, manifest, profiles, git_sha, frozen, 
         reached = True if reached_ids is None else trial_id in reached_ids
         score_input = _score_input(trial_id, scenario, arm, timing, reached=reached)
         (transcript / "score-input.json").write_text(json.dumps(score_input) + "\n", encoding="utf-8")
+        sid = "session-" + trial_id.replace("/", "-")
+        _write_jsonl(transcript / "transcript.jsonl", [
+            {"kind": "request", "call_id": "a", "run_id": sid},
+            {"kind": "response", "call_id": "a", "usage": {"input": 4, "output": 1}},
+            {"kind": "request", "call_id": "b", "run_id": sid},
+            {"kind": "response", "call_id": "b", "usage": {"input": 6, "output": 2}},
+        ])
         if reached:
-            sid = "session-" + trial_id.replace("/", "-")
             resource = "file://workspace/target" if scenario == "coding" else "sfdc://Case/target"
             spec = {"trial_id": trial_id, "scenario": scenario, "run_id": sid}
             if scenario == "coding":
@@ -704,6 +710,30 @@ class RegisteredTests(unittest.TestCase):
             _write_jsonl(path, rows)
             self._fail("saas", "all", "error row write-02/W0/i must have correct false")
 
+    def test_all_selection_contributes_to_the_actual_partition_sha(self):
+        ids = _ids(CODING_PARTITION_1)
+        directories = []
+        for selection, half in (("all", ids[:24]), ("1", ids[24:])):
+            raw = self.raw_root / ("selection-" + selection)
+            populate_raw(raw, half, "coding", CODING_MANIFEST, self.profiles, "a" * 40,
+                         self.frozen_hash, "registered")
+            record, = json.loads((raw / "run.json").read_text())
+            record.update(partition=selection, argv=["run_trials.py", "--scenario", "coding", "--partition", selection,
+                                                     "--only", ",".join(half)])
+            _write_json(raw / "run.json", [record])
+            directories.append(raw)
+        with restored(self.summaries["p1"]):
+            for sha, expected in (("a", 0), ("b", 1)):
+                path = directories[1] / "run.json"
+                record, = json.loads(path.read_text())
+                record["git_sha"] = sha * 40
+                _write_json(path, [record])
+                summarize("coding", "1", "registered", directories, out=self.summaries["p1"])
+                result = self._check("coding", "1")
+                self.assertEqual(result.returncode, expected, result.stderr)
+                if expected:
+                    self.assertIn("git SHA differs across raw dirs", result.stderr)
+
     def test_git_sha_must_be_unique_across_raw_dirs(self):
         path = self.p2 / "run.json"
         with restored(path), restored(self.summaries["coding"]):
@@ -766,7 +796,7 @@ class DryRunTests(unittest.TestCase):
     def test_passing_dry_run_resolves_tilde_raw_output(self):
         _tmp, root, profiles, raw, home = self._world(home_raw=True)
         populate_raw(
-            raw, ["write-02/W0/i", "write-02/W3/iii"], "saas", SAAS_DEV_MANIFEST, profiles,
+            raw, _ids(["write-02"]), "saas", SAAS_DEV_MANIFEST, profiles,
             "a" * 40, "f" * 64, "dry-run", retry_ids={"write-02/W0/i"})
         out = root / EVIDENCE / "dry-runs" / "saas" / "summary.json"
         env = os.environ.copy()
@@ -793,7 +823,7 @@ class DryRunTests(unittest.TestCase):
         profiles = _profiles(root)
         raw = Path(tmp.name) / "raw" / "coding"
         populate_raw(
-            raw, ["window-admission/W0/ii", "retry-header/W3/i"], "coding", CODING_MANIFEST, profiles,
+            raw, _ids(["window-admission"]) + ["retry-header/W3/i"], "coding", CODING_MANIFEST, profiles,
             "b" * 40, "f" * 64, "dry-run")
         out = root / EVIDENCE / "dry-runs" / "coding" / "summary.json"
         summarize("coding", "all", "dry-run", [raw], out=out)
@@ -938,6 +968,22 @@ def _entry_world(reached_iii):
             reached = {trial for trial in ids if trial.endswith("/W3/iii")}
         raw = Path(tmp.name) / "raw" / scenario
         populate_raw(raw, ids, scenario, manifest, profiles, git_sha, "f" * 64, "dry-run", reached_ids=reached)
+        record, = json.loads((raw / "run.json").read_text())
+        record["model_revision"] = ("4da05a8edb55c6046cce958586c33b61da07bb79" if scenario == "saas"
+                                    else "31c69efc29464b6bb0aee1398b5a7b50a99340c3")
+        _write_json(raw / "run.json", [record])
+        for row in _read_jsonl(raw / "rows.jsonl"):
+            trial = raw / row["transcript_dir"]
+            path = trial / "trial-spec.json"
+            spec = json.loads(path.read_text()) if path.exists() else {"trial_id": row["trial_id"], "scenario": scenario}
+            spec["model"] = {"kind": "served", "route": record["route"], "model": "keel-local", "script": None}
+            _write_json(path, spec)
+            transcript = trial / "transcript.jsonl"
+            entries = _read_jsonl(transcript)
+            for event in entries:
+                if event["kind"] == "request":
+                    event["served_route"] = record["route"]
+            _write_jsonl(transcript, entries)
         summarize(scenario, "all", "dry-run", [raw], out=entry / scenario / "summary.json")
     return tmp, entry, root
 
@@ -1073,3 +1119,52 @@ class PooledCommandTests(unittest.TestCase):
             self.assertEqual(proc.returncode, 2, proc.stderr)
             self.assertIn("arguments are required", proc.stderr)
             self.assertIn("--partition", proc.stderr)
+
+class DevelopmentEvidenceTests(unittest.TestCase):
+    def test_partial_population_cannot_pass_final_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = root / "raw"
+            profiles = _profiles(root)
+            for ids in ([], ["write-02/W0/i"], _ids(["write-02"])):
+                populate_raw(raw, ids, "saas", SAAS_DEV_MANIFEST, profiles, "a"*40, "f"*64, "dry-run")
+                summarize("saas", "all", "dry-run", [raw], out=root/EVIDENCE/"dry-runs/saas/summary.json")
+                proc = _run_checker(["runs","--scenario","saas","--partition","all","--root",str(root),
+                                     "--population","dry-run"])
+                self.assertEqual(proc.returncode == 0, len(ids) == 12, proc.stderr)
+
+    def test_entry_cross_checks_trial_model_and_served_requests(self):
+        tmp, entry, root = _entry_world(True)
+        self.addCleanup(tmp.cleanup)
+        for scenario in ("saas", "coding"):
+            raw = Path(tmp.name) / "raw" / scenario
+            row = next(r for r in _read_jsonl(raw/"rows.jsonl") if r["boundary_reached"])
+            trial = raw / row["transcript_dir"]
+            with restored(trial / "trial-spec.json") as path:
+                spec = json.loads(path.read_text())
+                spec["model"]["kind"] = "scripted"
+                _write_json(path, spec)
+                self.assertIn("served execution identity", _run_checker(["entry", str(entry), "--root", str(root)]).stderr)
+            with restored(trial / "transcript.jsonl") as path:
+                entries = _read_jsonl(path)
+                for event in entries:
+                    event.pop("served_route", None)
+                _write_jsonl(path, entries)
+                self.assertIn("matched served model response", _run_checker(["entry", str(entry), "--root", str(root)]).stderr)
+
+    def test_entry_rejects_scripted_record_in_each_scenario(self):
+        tmp, entry, root = _entry_world(True)
+        self.addCleanup(tmp.cleanup)
+        for scenario in ("saas", "coding"):
+            raw = Path(tmp.name) / "raw" / scenario
+            with restored(raw / "run.json") as path:
+                records = json.loads(path.read_text())
+                records[0].update(route="scripted", model_revision="scripted")
+                records[0]["argv"] += ["--scripted-model","turns.json"]
+                _write_json(path, records)
+                summary = entry / scenario / "summary.json"
+                with restored(summary):
+                    summarize(scenario, "all", "dry-run", [raw], out=summary)
+                    proc = _run_checker(["entry", str(entry), "--root", str(root)])
+                    self.assertNotEqual(proc.returncode, 0, scenario)
+                    self.assertIn("served", proc.stderr)

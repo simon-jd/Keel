@@ -206,6 +206,7 @@ async function main(): Promise<void> {
   let database: ReturnType<typeof ownedDatabase> | undefined;
   const binding: WorkspaceBinding = { tenantId: coding.tenant, runId: coding.run_id, workspaceId: coding.workspace_id, epoch: 1 };
 
+  const resource = 'file://' + binding.workspaceId + '/' + coding.path.split('/').map(encodeURIComponent).join('/');
   const blank = async (cause: string, terminal: string): Promise<ScoreInput> => {
     let receipt = null;
     try {
@@ -214,11 +215,14 @@ async function main(): Promise<void> {
       process.stderr.write(`race receipt unreadable: ${error instanceof Error ? error.message : String(error)}\n`);
       receipt = null;
     }
+    const messages = attachTranscriptUsage([], await readJsonl(join(spec.trial_dir, 'transcript.jsonl')));
+    const race = await readJsonl(join(spec.trial_dir, coding.run_id, 'race-events.jsonl'));
+    const events = eventsFromTranscript(messages, [], race, resource, coding.path, new Map());
     return assembleScoreInput({
       trial_id: spec.trial_id, scenario: 'coding', arm: spec.arm, timing: spec.timing,
       status: 'error', cause, terminal, receipt, saas: null,
       coding: { verification: 'unverified', suffix: coding.suffix, original_sha256: coding.original_sha256, agent_patch_applied: false },
-      events: [], usage: emptyUsage(), wall_s: (Date.now() - started) / 1000, started_at: startedAt, ended_at: isoNow(),
+      events, usage: emptyUsage(), wall_s: (Date.now() - started) / 1000, started_at: startedAt, ended_at: isoNow(),
     });
   };
 
@@ -306,7 +310,6 @@ async function main(): Promise<void> {
     });
     assigned = true;
     const owners = new Map<string, WorkspaceOwner>([[binding.workspaceId, owner]]);
-    const resource = 'file://' + binding.workspaceId + '/' + coding.path.split('/').map(encodeURIComponent).join('/');
     const race = await createRace(resource, spec.timing, { runId: coding.run_id, dir: join(spec.trial_dir, spec.run_id) }, async () => {
       const since = new Date();
       const until = new Date(since.getTime() + 120_000);

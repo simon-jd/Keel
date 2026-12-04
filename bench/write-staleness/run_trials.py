@@ -192,17 +192,20 @@ def _split_names(text, allowed, label):
 def _git_sha(repo, options):
     if options.git_sha:
         return options.git_sha
-    proc = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=str(repo),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    with subprocess.Popen(["git", "-C", str(repo), "rev-parse", "HEAD"],
+                          start_new_session=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as proc:
+        try:
+            stdout, stderr = proc.communicate()
+        except BaseException:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+            raise
     if proc.returncode != 0:
-        detail = (proc.stderr or proc.stdout or "git rev-parse HEAD failed").strip()
-        raise RuntimeError(detail)
-    return proc.stdout.strip()
+        raise RuntimeError((stderr or stdout or "git rev-parse HEAD failed").strip())
+    return stdout.strip()
 
 
 def _model_facts(repo, route, options):
@@ -1253,6 +1256,7 @@ def _execute(args, stored_argv, options, state, started):
     route = "scripted" if args.scripted_model else ("qwen3-8b-awq" if args.scenario == "saas" else "qwen3-14b-awq")
     with setup_until(setup_deadline):
         revision, vllm_version = _model_facts(REPO, route, options)
+        git_sha = _git_sha(REPO, options)
     profiles = _profiles(REPO)
     records = _read_runs(out / "run.json")
     attempts = _read_jsonl(out / "attempts.jsonl")
@@ -1261,7 +1265,7 @@ def _execute(args, stored_argv, options, state, started):
         "invocation": invocation,
         "started_at": study.utc_now(),
         "ended_at": None,
-        "git_sha": _git_sha(REPO, options),
+        "git_sha": git_sha,
         "argv": [str(part) for part in stored_argv],
         "scenario": args.scenario,
         "partition": args.partition,
