@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import errno
+import fcntl
 import hashlib
 import importlib.util
 import json
@@ -116,6 +117,35 @@ def atomic_write(path, data):
         os.fsync(dir_fd)
     finally:
         os.close(dir_fd)
+
+
+def read_journal(path, *, recover_tail=False, locked=False):
+    path = Path(path)
+    if not path.is_file():
+        return []
+    data = path.read_bytes()
+    rows = []
+    offset = 0
+    for number, line in enumerate(data.splitlines(keepends=True), start=1):
+        if line.strip():
+            try:
+                rows.append(json.loads(line))
+            except (UnicodeError, ValueError) as exc:
+                # A start is fsynced before the host is launched. Only an
+                # incomplete *last append* of an initialized journal is safe
+                # to discard. Complete corrupt records still require inspection.
+                if (not recover_tail or offset + len(line) != len(data) or line.endswith(b"\n")
+                        or not (path.parent / "run.json").is_file()):
+                    raise ValueError(f"{path.name} line {number} is not valid JSON: {exc}") from exc
+                if locked:
+                    archive = path.with_name(f"{path.name}.torn-{hashlib.sha256(line).hexdigest()}")
+                    atomic_write(archive, line)
+                    atomic_write(path, data[:offset])
+                return rows
+        offset += len(line)
+    if locked and data and not data.endswith(b"\n"):
+        atomic_write(path, data + b"\n")
+    return rows
 
 
 def append_jsonl(path, record):
@@ -511,6 +541,7 @@ def wait_unserved(path, timeout):
 def run_runner_sh(paths, args, lock_fd):
     env = os.environ.copy()
     env["HOLDFAST_POOL_FD"] = str(int(lock_fd))
+    env["HOLDFAST_RUNNER_DEPLOY"] = str(paths.deploy.resolve())
     return subprocess.run(
         [str(paths.runner_sh), *[str(arg) for arg in args]],
         env=env,
@@ -525,6 +556,7 @@ def run_runner_sh(paths, args, lock_fd):
 def runner_status_running(paths):
     proc = subprocess.run(
         [str(paths.runner_sh), "status"],
+        env={**os.environ, "HOLDFAST_RUNNER_DEPLOY": str(paths.deploy.resolve())},
         capture_output=True,
         text=True,
         check=False,
@@ -622,16 +654,19 @@ def start_study_process(paths, marker, mode, config, readiness_s):
         raise
     deadline = time.monotonic() + readiness_s
     peer = None
-    while time.monotonic() < deadline and proc.poll() is None:
-        live = socket_peer(sock)
-        if live and config_arg in proc_argv(live, paths.proc_root):
-            if os.getsid(live) == proc.pid:
-                peer = live
-                break
-        time.sleep(0.02)
-    if peer is None:
+    try:
+        while time.monotonic() < deadline and proc.poll() is None:
+            live = socket_peer(sock)
+            if live and config_arg in proc_argv(live, paths.proc_root):
+                if os.getsid(live) == proc.pid:
+                    peer = live
+                    break
+            time.sleep(0.02)
+        if peer is None:
+            raise ProtocolError(6, "study runner did not serve the socket")
+    except BaseException:
         stop_popen(proc, 2)
-        raise ProtocolError(6, "study runner did not serve the socket")
+        raise
     return proc, peer, config_arg
 
 
@@ -1066,7 +1101,14 @@ def _recover_locked(paths, marker, lock_fd, bound_s, rpc, status_source, readine
         if workspaces:
             if rpc is None:
                 rpc = NodeSettleRpc(socket_of(paths), paths.runner_json)
-            _release_open(paths, rpc, workspaces)
+            raw = Path(marker["raw_output"])
+            with (raw / "driver.lock").open("a+b") as journal_lock:
+                try:
+                    fcntl.flock(journal_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError as exc:
+                    raise ProtocolError(2, "another driver holds <out>/driver.lock") from exc
+                read_journal(raw / "attempts.jsonl", recover_tail=True, locked=True)
+                _release_open(paths, rpc, workspaces)
         if case in ("i", "ii"):
             if proc is not None:
                 stop_popen(proc, stop_term_s)

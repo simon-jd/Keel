@@ -39,15 +39,17 @@ ERROR_DEFAULTS = {
     "forced_rereads": 0,
     "reread_tool_calls": 0,
     "reread_tokens": 0,
-    "model_calls": 0,
-    "tool_calls": 0,
-    "tokens": {"prompt": 0, "completion": 0},
-    "wall_s": 0,
+    "model_calls": None,
+    "tool_calls": None,
+    "tokens": {"prompt": None, "completion": None},
+    "wall_s": None,
 }
 SCORED_KEYS = list(ERROR_DEFAULTS) + ["started_at", "ended_at"]
 RUNNER_BINARY = "e" * 64
 RUNNER_IMAGE = "forge-fixtures@sha256:" + ("ab" * 32)
-SHARED_CONFIG = "f" * 64
+PLAIN_CONFIG = b'{}\n'
+UNCONDITIONAL_CONFIG = b'{\n  "allow_unconditional_patch": true\n}\n'
+SHARED_CONFIG = hashlib.sha256(PLAIN_CONFIG).hexdigest()
 CHECKER_HASH = "c" * 64
 CODING_MANIFEST = "d" * 64
 
@@ -95,7 +97,7 @@ def _profiles(root):
 
 
 def _score_input(trial_id, scenario, arm, timing, reached=True):
-    receipt = {"timing": timing, "before": "v0", "after": "v1", "actor": "other"} if reached else None
+    receipt = {"timing": timing, "before": "v0", "after": "v1", "actor": "competitor"} if reached else None
     events = [
         {"seq": 1, "kind": "read", "target": True, "version": "v0", "basis_version": None,
          "applied": None, "model_call": 1, "tokens": 4},
@@ -157,7 +159,7 @@ def _runner(scenario):
     return {
         "tree_binary_sha256": RUNNER_BINARY,
         "modes": ["unconditional", "plain"],
-        "config_copy_sha256": {"unconditional": "1" * 64, "plain": "2" * 64},
+        "config_copy_sha256": {"unconditional": hashlib.sha256(UNCONDITIONAL_CONFIG).hexdigest(), "plain": SHARED_CONFIG},
         "shared_runner_json_sha256": SHARED_CONFIG,
         "deployed_binary_sha256": "9" * 64,
         "image": RUNNER_IMAGE,
@@ -212,18 +214,32 @@ def populate_raw(raw, trial_ids, scenario, manifest, profiles, git_sha, frozen, 
             row = {
                 "trial_id": trial_id, "scenario": scenario, "task": task, "arm": arm, "timing": timing,
                 "partition": _partition(task, scenario), "status": "error",
-                "cause": "driver crashed before the session existed", "terminal": "closed_unfinished",
+                "cause": "host exited 7", "terminal": "error",
                 "session_id": None, "transcript_dir": f"trials/{task}/{arm}/{timing}",
                 "task_manifest_sha256": manifest, "profile_sha256": profiles[arm], "invocation": invocation,
                 "score_status": None,
                 "started_at": "2026-12-03T00:00:00Z", "ended_at": "2026-12-03T00:00:01Z",
             }
+            attempts.append({"event": "host_exit", "kind": "exit", "code": 7, "invocation": invocation,
+                             "trial_id": trial_id})
             row.update(ERROR_DEFAULTS)
             rows.append(row)
             continue
         reached = True if reached_ids is None else trial_id in reached_ids
         score_input = _score_input(trial_id, scenario, arm, timing, reached=reached)
         (transcript / "score-input.json").write_text(json.dumps(score_input) + "\n", encoding="utf-8")
+        if reached:
+            sid = "session-" + trial_id.replace("/", "-")
+            resource = "file://workspace/target" if scenario == "coding" else "sfdc://Case/target"
+            spec = {"trial_id": trial_id, "scenario": scenario, "run_id": sid}
+            if scenario == "coding":
+                spec["coding"] = {"workspace_id": "workspace", "path": "target"}
+            else:
+                spec["saas"] = {"task": {"resource": resource}}
+            _write_json(transcript / "trial-spec.json", spec)
+            _write_json(transcript / sid / "race-receipt.json", {
+                "runId": sid, "timing": timing, "resource": resource,
+                "result": {"actor": "competitor", "resource": resource, "before": "v0", "after": "v1"}})
         scored = score_trial(score_input)
         row = {
             "trial_id": trial_id, "scenario": scenario, "task": task, "arm": arm, "timing": timing,
@@ -244,6 +260,10 @@ def populate_raw(raw, trial_ids, scenario, manifest, profiles, git_sha, frozen, 
         })
     _write_jsonl(raw / "rows.jsonl", rows)
     _write_jsonl(raw / "attempts.jsonl", attempts)
+    if scenario == "coding":
+        (raw / "runner").mkdir(exist_ok=True)
+        (raw / "runner/runner.plain.json").write_bytes(PLAIN_CONFIG)
+        (raw / "runner/runner.unconditional.json").write_bytes(UNCONDITIONAL_CONFIG)
     record = _run_record(invocation, scenario, manifest, profiles, git_sha, frozen, population)
     if scenario == "coding" and population == "registered":
         record["partition"] = str(rows[0]["partition"])
@@ -440,6 +460,22 @@ class RegisteredTests(unittest.TestCase):
             records.append(other)
             _write_json(path, records)
             self._fail("coding", "1", "git SHA differs within")
+
+    def test_registered_combined_invocation_and_swapped_mode_digests(self):
+        with restored(self.p1 / "run.json") as p1, restored(self.p2 / "run.json") as p2, restored(self.summaries["coding"]):
+            for path in (p1, p2):
+                records = json.loads(path.read_text())
+                records[0]["partition"] = "all"
+                _write_json(path, records)
+            summarize("coding", "all", "registered", [self.p1, self.p2], out=self.summaries["coding"])
+            result = self._check("coding", "all")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            records = json.loads(p1.read_text())
+            hashes = records[0]["runner"]["config_copy_sha256"]
+            hashes["plain"], hashes["unconditional"] = hashes["unconditional"], hashes["plain"]
+            _write_json(p1, records)
+            summarize("coding", "all", "registered", [self.p1, self.p2], out=self.summaries["coding"])
+            self._fail("coding", "all", "saved plain config differs")
 
     def test_different_profile_hash(self):
         path = self.saas / "rows.jsonl"

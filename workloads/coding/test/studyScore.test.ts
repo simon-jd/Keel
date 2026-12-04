@@ -291,3 +291,38 @@ test('unavailable coding content keeps suffix presence unknown', () => {
   expect(score.coding?.final_has_suffix).toBeNull();
   expect(score.coding?.final_sha256).toBeNull();
 });
+
+test('target search uses the anchored file digest and ignores other files', () => {
+  const file = 'file://workspace/handler.py';
+  const digest = 'b'.repeat(64);
+  const messages = [
+    {role: 'assistant', toolCalls: [{id: 'hit', name: 'search_code', args: {query: 'needle'}}]},
+    {role: 'tool', toolCallId: 'hit', content: JSON.stringify({matches: [{path: 'handler.py', line: 1, text: 'needle'}]})},
+    {role: 'assistant', toolCalls: [{id: 'w', name: 'apply_patch', args: {files: [{path: 'handler.py'}]}}]},
+    {role: 'tool', toolCallId: 'w', content: '{"changed_files":1}'},
+  ];
+  const race = [{event: 'competitor_receipt', timing: 'i', readBoundary: {callId: 'hit'}}];
+  const anchor = {toolCallId: 'hit', resourceUri: file + '#L1-L1', version: digest + ':' + 'a'.repeat(64), capturedSeq: 1};
+  const observed = eventsFromTranscript(messages, [anchor], race, file, 'handler.py');
+  expect(observed.map(e => e.kind)).toEqual(['competitor', 'read', 'write']);
+  expect(observed[1]?.version).toBe(digest);
+  expect(observed[2]?.basis_version).toBe(digest);
+  for (const wrong of [{...anchor, resourceUri: 'file://workspace/other#L1-L1'}, {...anchor, toolCallId: 'different'}]) {
+    expect(eventsFromTranscript(messages, [wrong], race, file, 'handler.py').some(e => e.kind === 'read')).toBe(false);
+  }
+});
+
+test.each([false, true])('tool usage follows actual ordinary delivery through compaction (scripted=%s)', scripted => {
+  const call = {id: 'w', name: 'google.update_event', args: writeArgs};
+  const result = {role: 'tool', toolCallId: 'w', content: '{"ok":true}'};
+  const raw = [
+    {kind: 'response', call_id: 'r:1', toolCalls: [call], usage: {input: 100, output: 10}},
+    {kind: 'request', call_id: 'r:compact:0123456789abcdef', messages: [{role: 'user', content: 'summarize'}]},
+    {kind: 'response', call_id: 'r:compact:0123456789abcdef', compact: scripted, usage: {input: 300, output: 20}},
+    {kind: 'request', call_id: 'r:2', messages: [result]},
+    {kind: 'response', call_id: 'r:2', usage: {input: 150, output: 5}},
+  ];
+  const race = [{event: 'reread', target: resource, callId: 'w'}, {event: 'write_ready'}];
+  const events = eventsFromTranscript(attachTranscriptUsage([], raw), [], race, resource);
+  expect(events.find(e => e.kind === 'forced_read')?.tokens).toBe(40);
+});

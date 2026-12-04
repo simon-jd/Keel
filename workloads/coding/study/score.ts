@@ -165,6 +165,7 @@ export function assembleScoreInput(parts: ScoreParts): ScoreInput {
 
 interface TranscriptMessage {
   role?: string;
+  deliveredTokens?: number | null;
   content?: string;
   toolCallId?: string;
   toolCalls?: { id?: string; name?: string; args?: unknown }[];
@@ -182,7 +183,7 @@ interface RaceRecord {
   result?: unknown;
 }
 
-const READ_TOOLS = new Set(['salesforce.query', 'google.get_event', 'read_file']);
+const READ_TOOLS = new Set(['salesforce.query', 'google.get_event', 'read_file', 'search_code']);
 const WRITE_TOOLS = new Set(['salesforce.update_case_status', 'google.update_event', 'apply_patch']);
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -201,6 +202,7 @@ export function toolResource(name: string, args: unknown, resource: string, file
     const files = Array.isArray(body.files) ? body.files : [];
     return files.some(file => asRecord(file)?.path === path) ? resource : null;
   }
+  if (name === 'search_code') return filePath ? resource : null;
   if (name === 'read_file') return body.path === path ? resource : null;
   return name === 'salesforce.query' || name === 'google.get_event' ? resource : null;
 }
@@ -245,6 +247,8 @@ function usageNumbers(message: TranscriptMessage | undefined): { input: number; 
 /** Prompt growth of the model step that first receives this tool result, split across that step's tool results. */
 function observationTokens(messages: readonly TranscriptMessage[], toolCallId: string | undefined): number | null {
   if (!toolCallId) return null;
+  const measured = messages.find(m => m.role === 'tool' && m.toolCallId === toolCallId)?.deliveredTokens;
+  if (measured !== undefined) return measured;
   let issued = -1;
   for (let index = 0; index < messages.length; index += 1) {
     const message = messages[index]!;
@@ -283,6 +287,9 @@ function responseUsage(row: Record<string, unknown> | null): TranscriptMessage['
 export function attachTranscriptUsage(messages: readonly TranscriptMessage[], transcript: readonly unknown[]): TranscriptMessage[] {
   const results = new Map<string, TranscriptMessage>();
   const responses: Record<string, unknown>[] = [];
+  const firstDelivery = new Map<string, string>();
+  const deliveriesPerRequest = new Map<string, number>();
+  const usageByRequest = new Map<string, TranscriptMessage['usage']>();
   function remember(message: TranscriptMessage) {
     if (message.role === 'tool' && message.toolCallId && !results.has(message.toolCallId)) {
       results.set(message.toolCallId, message);
@@ -291,9 +298,21 @@ export function attachTranscriptUsage(messages: readonly TranscriptMessage[], tr
   for (const item of transcript) {
     const row = asRecord(item);
     if (!row || row.compact === true) continue;
-    if (row.kind === 'response') responses.push(row);
+    const id = typeof row.call_id === 'string' ? row.call_id : null;
+    if (id?.includes(':compact:')) continue;
+    if (row.kind === 'response') {
+      responses.push(row);
+      if (id) usageByRequest.set(id, responseUsage(row));
+    }
     if (row.kind === 'request' && Array.isArray(row.messages)) {
-      for (const message of row.messages) if (asRecord(message)) remember(message);
+      for (const message of row.messages) {
+        if (!asRecord(message)) continue;
+        remember(message);
+        if (id && message.role === 'tool' && message.toolCallId && !firstDelivery.has(message.toolCallId)) {
+          firstDelivery.set(message.toolCallId, id);
+          deliveriesPerRequest.set(id, (deliveriesPerRequest.get(id) ?? 0) + 1);
+        }
+      }
     }
   }
   for (const message of messages) remember(message);
@@ -307,7 +326,18 @@ export function attachTranscriptUsage(messages: readonly TranscriptMessage[], tr
       toolCalls, usage: responseUsage(response) ?? null});
     for (const call of toolCalls) {
       const result = results.get(call.id);
-      if (result) replay.push(result);
+      if (!result) continue;
+      if (typeof response.call_id !== 'string') {
+        replay.push(result);
+        continue;
+      }
+      const receivingId = firstDelivery.get(call.id);
+      const before = responseUsage(response);
+      const after = receivingId ? usageByRequest.get(receivingId) : null;
+      const count = receivingId ? deliveriesPerRequest.get(receivingId) : null;
+      const tokens = before && after && count
+        ? Math.floor(Math.max(0, after.input! - before.input! - before.output!) / count) : null;
+      replay.push({...result, deliveredTokens: tokens});
     }
   }
   return replay;
@@ -400,9 +430,15 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
     if (named !== resource) continue;
     if (READ_TOOLS.has(name)) {
       const body = parsedContent(message.content);
-      const version = name === 'read_file'
+      let version = name === 'read_file'
         ? (typeof body?.sha256 === 'string' ? body.sha256 : null)
         : evidenceVersion(rows, message.toolCallId, resource);
+      if (name === 'search_code') {
+        const hits = Array.isArray(body?.matches) ? body.matches : [];
+        if (!hits.some(hit => asRecord(hit)?.path === filePath)) continue;
+        const anchor = /^([0-9a-f]{64}):[0-9a-f]{64}$/.exec(version ?? '');
+        version = anchor?.[1] ?? null;
+      }
       if (!version) continue;
       placeTimingICompetitor(message.toolCallId);
       const read = blank(events.length + 1, 'read', modelCall);

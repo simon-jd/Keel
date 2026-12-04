@@ -10,6 +10,7 @@ process never calls ``setsid`` or ``setpgid``. Trial hosts stay in this group.
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import importlib.util
@@ -78,6 +79,27 @@ class Refusal(Exception):
         self.reason = reason
 
 
+class SetupDeadline(Exception):
+    """The preparation phase exhausted its budget before starting a trial."""
+
+
+@contextmanager
+def setup_until(deadline):
+    def expired(_signum, _frame):
+        raise SetupDeadline()
+
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise SetupDeadline()
+    previous = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, remaining)
+        yield
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+
+
 class WorkspaceUnreleased(Exception):
     """The coding workspace is still leased. The marker stays for recover."""
 
@@ -135,32 +157,10 @@ def _out_allowed(path, extra):
 
 
 def _read_jsonl(path, *, recover_tail=False, locked=False):
-    path = Path(path)
-    if not path.is_file():
-        return []
-    data = path.read_bytes()
-    rows = []
-    offset = 0
-    for number, line in enumerate(data.splitlines(keepends=True), start=1):
-        if line.strip():
-            try:
-                rows.append(json.loads(line))
-            except (UnicodeError, ValueError) as exc:
-                # A start is fsynced before the host is launched. Only an
-                # incomplete *last append* of an initialized journal is safe
-                # to discard. Complete corrupt records still require inspection.
-                if (not recover_tail or offset + len(line) != len(data) or line.endswith(b"\n")
-                        or not (path.parent / "run.json").is_file()):
-                    raise Refusal(f"{path.name} line {number} is not valid JSON: {exc}") from exc
-                if locked:
-                    archive = path.with_name(f"{path.name}.torn-{_sha256_bytes(line)}")
-                    _STUDY.atomic_write(archive, line)
-                    _STUDY.atomic_write(path, data[:offset])
-                return rows
-        offset += len(line)
-    if locked and data and not data.endswith(b"\n"):
-        _STUDY.atomic_write(path, data + b"\n")
-    return rows
+    try:
+        return _modules()[1].read_journal(path, recover_tail=recover_tail, locked=locked)
+    except ValueError as exc:
+        raise Refusal(str(exc)) from exc
 
 
 def _read_runs(path):
@@ -571,7 +571,7 @@ def _active_marker(options, checks):
     return None
 
 
-def _admit(args, options, out, checks, invocation):
+def _admit(args, options, out, checks, invocation, setup_deadline):
     """Admission. Locks taken here are closed again if this raises."""
     _checks, study = _modules()
     lock_fd = None
@@ -587,10 +587,11 @@ def _admit(args, options, out, checks, invocation):
         marker = _active_marker(options, checks)
         if marker:
             raise Refusal(f"{marker} is active")
-        checks["uptime"] = _uptime(options)
-        checks["containers"] = _containers(options)
-        script = options.frozen_script or (REPO / "bench" / "frozen-code-b.sh")
-        code, stdout = _run_frozen(script, REPO)
+        with setup_until(setup_deadline):
+            checks["uptime"] = _uptime(options)
+            checks["containers"] = _containers(options)
+            script = options.frozen_script or (REPO / "bench" / "frozen-code-b.sh")
+            code, stdout = _run_frozen(script, REPO)
         checks["frozen_code"] = "clean" if code == 0 else "dirty"
         checks["frozen_code_sha256"] = _sha256_bytes(stdout)
         match = None
@@ -607,7 +608,12 @@ def _admit(args, options, out, checks, invocation):
         trials, manifest = _select_trials(args)
         paths = options.paths if options.paths is not None else study.StudyPaths()
         recover = options.recover if options.recover is not None else study.recover
-        recover_code = int(recover(paths))
+        # Once recovery owns an interrupted deployment, let it finish settlement and restore.
+        if paths.marker.exists():
+            recover_code = int(recover(paths))
+        else:
+            with setup_until(setup_deadline):
+                recover_code = int(recover(paths))
         checks["recover"] = recover_code
         if recover_code != 0:
             raise Refusal(f"recover exited {recover_code}")
@@ -622,7 +628,9 @@ def _admit(args, options, out, checks, invocation):
                 raise Refusal("study marker present after taking pool.lock")
             checks["marker"] = "absent"
             driver_fd = _lock_driver(out)
-            if not study.runner_status_running(paths):
+            with setup_until(setup_deadline):
+                running = study.runner_status_running(paths)
+            if not running:
                 checks["runner_status"] = "stopped"
                 raise Refusal("runner.sh status is not running")
             checks["runner_status"] = "running"
@@ -644,7 +652,8 @@ def _admit(args, options, out, checks, invocation):
                     study.atomic_write(path, (json.dumps(leases) + "\n").encode())
             # After recover and the locks, before the first trial. A refused admission
             # returns above this line and leaves other containers alone.
-            _stop_leftover_code_databases(options)
+            with setup_until(setup_deadline):
+                _stop_leftover_code_databases(options)
         else:
             driver_fd = _lock_driver(out)
         return trials, manifest, checks["frozen_code_sha256"], code == 0, lock_fd, driver_fd, paths
@@ -839,7 +848,7 @@ def _load_optional_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _score_fields(trial_dir, result, started_at, ended_at):
+def _score_fields(trial_dir, result, started_at, ended_at, observation):
     checks, _study = _modules()
     name = "score-input.json"
     if isinstance(result, dict) and result.get("score_input"):
@@ -848,8 +857,7 @@ def _score_fields(trial_dir, result, started_at, ended_at):
     if score_input is None and name != "score-input.json":
         score_input = _load_optional_json(trial_dir / "score-input.json")
     if score_input is None:
-        scored = dict(checks.ERROR_SCORE_DEFAULTS)
-        scored["tokens"] = {"prompt": 0, "completion": 0}
+        scored = checks.unpublished_score(trial_dir, observation)
         scored["started_at"] = started_at
         scored["ended_at"] = ended_at
         scored["score_status"] = None
@@ -902,7 +910,7 @@ def _append_row(out, attempts, rows, row):
     rows.append(row)
 
 
-def _terminal_row(trial, args, profiles, manifest, invocation, status, cause, terminal, session_id, scored):
+def _terminal_row(trial, scenario, partition, profiles, manifest, invocation, status, cause, terminal, session_id, scored):
     fields = dict(scored)
     score_status = fields.pop("score_status", None)
     # The driver closing a trial as an error (host exit, timeout, closed_unfinished)
@@ -911,11 +919,11 @@ def _terminal_row(trial, args, profiles, manifest, invocation, status, cause, te
         fields["correct"] = False
     return {
         "trial_id": trial.trial_id,
-        "scenario": args.scenario,
+        "scenario": scenario,
         "task": trial.task,
         "arm": trial.arm,
         "timing": trial.timing,
-        "partition": _partition_of(args, trial),
+        "partition": partition,
         "status": status,
         "score_status": score_status,
         "cause": cause,
@@ -1034,6 +1042,7 @@ def _run_trial(trial, args, options, out, paths, profiles, manifest, invocation,
     }
     study.append_jsonl(out / "attempts.jsonl", start)
     attempts.append(start)
+    host_start = time.monotonic()
     kind, code = _run_host(
         _host_command(options, args.scenario),
         trial_dir / "trial-spec.json",
@@ -1042,7 +1051,7 @@ def _run_trial(trial, args, options, out, paths, profiles, manifest, invocation,
         _host_env(options),
         grace,
     )
-    observation = {"event": "host_exit", "kind": kind, "code": code,
+    observation = {"event": "host_exit", "wall_s": time.monotonic() - host_start, "kind": kind, "code": code,
                    "invocation": invocation, "trial_id": trial.trial_id, "ts": study.utc_now()}
     study.append_jsonl(out / "attempts.jsonl", observation)
     attempts.append(observation)
@@ -1065,18 +1074,18 @@ def _run_trial(trial, args, options, out, paths, profiles, manifest, invocation,
         study.append_jsonl(out / "attempts.jsonl", released)
         attempts.append(released)
     now = study.utc_now()
-    scored = _score_fields(trial_dir, result, now, now)
+    scored = _score_fields(trial_dir, result, start["ts"], now, observation)
     session_id, reached, host = _CHECKS.trial_evidence(trial_dir, trial.trial_id, trial.timing)
     status, cause, terminal = _CHECKS.driver_outcome(kind, code, host)
     if scored["score_status"] is None:
         scored["boundary_reached"] = reached
     row = _terminal_row(
-        trial, args, profiles, manifest, invocation, status, cause, terminal, session_id, scored,
+        trial, args.scenario, _partition_of(args, trial), profiles, manifest, invocation, status, cause, terminal, session_id, scored,
     )
     _append_row(out, attempts, rows, row)
 
 
-def _close_unfinished(args, out, profiles, manifest, invocation, attempts, rows, trials_by_id):
+def _close_unfinished(out, invocation, attempts, rows, records):
     study = _STUDY
     done = {row.get("trial_id") for row in rows}
     seen = []
@@ -1090,10 +1099,9 @@ def _close_unfinished(args, out, profiles, manifest, invocation, attempts, rows,
         if trial_id in done:
             continue
         task, arm, timing = trial_id.split("/")
-        trial = trials_by_id.get(trial_id)
-        if trial is None:
-            meta = {"partition": None}
-            trial = Trial(trial_id, task, arm, timing, meta, None)
+        execution = records[start["invocation"]]
+        scenario = execution["scenario"]
+        trial = Trial(trial_id, task, arm, timing, {}, None)
         trial_dir = out / "trials" / task / arm / timing
         trial_dir.mkdir(parents=True, exist_ok=True)
         now = study.utc_now()
@@ -1107,11 +1115,14 @@ def _close_unfinished(args, out, profiles, manifest, invocation, attempts, rows,
             "ts": now,
         })
         session_id, reached, host = _CHECKS.trial_evidence(trial_dir, trial_id, timing)
-        scored = _score_fields(trial_dir, host, start.get("ts", now), now)
+        exit_observation = next((e for e in reversed(attempts) if e.get("event") == "host_exit"
+                                 and e.get("trial_id") == trial_id and e.get("invocation") == start["invocation"]), None)
+        scored = _score_fields(trial_dir, host, start.get("ts", now), now, exit_observation)
         if scored["score_status"] is None:
             scored["boundary_reached"] = reached
         row = _terminal_row(
-            trial, args, profiles, manifest, start["invocation"], "error", cause, "closed_unfinished", session_id, scored,
+            trial, scenario, _CHECKS.task_partition(task, scenario), execution["profile_sha256"],
+            execution["task_manifest_sha256"], start["invocation"], "error", cause, "closed_unfinished", session_id, scored,
         )
         _append_row(out, attempts, rows, row)
 
@@ -1203,11 +1214,17 @@ def _execute(args, stored_argv, options, state, started):
         state.exit_code = 2
         return
     invocation = uuid.uuid4().hex
+    state.invocation = invocation
+    setup_deadline = started + args.batch_seconds - min(45.0, args.batch_seconds * 0.15)
     checks = {}
     try:
         trials, manifest, frozen_sha, frozen_clean, lock_fd, driver_fd, paths = _admit(
-            args, options, out, checks, invocation,
+            args, options, out, checks, invocation, setup_deadline,
         )
+    except SetupDeadline:
+        study.append_jsonl(out / "admissions.jsonl", {"invocation": invocation, "ts": study.utc_now(),
+                           "ok": False, "checks": checks, "reason": "batch limit during preparation"})
+        raise
     except Refusal as exc:
         reason = exc.reason
     except Exception as exc:
@@ -1234,7 +1251,8 @@ def _execute(args, stored_argv, options, state, started):
         "checks": checks,
     })
     route = "scripted" if args.scripted_model else ("qwen3-8b-awq" if args.scenario == "saas" else "qwen3-14b-awq")
-    revision, vllm_version = _model_facts(REPO, route, options)
+    with setup_until(setup_deadline):
+        revision, vllm_version = _model_facts(REPO, route, options)
     profiles = _profiles(REPO)
     records = _read_runs(out / "run.json")
     attempts = _read_jsonl(out / "attempts.jsonl")
@@ -1263,10 +1281,11 @@ def _execute(args, stored_argv, options, state, started):
         "runner": None,
     }
     if args.scenario == "coding":
-        if options.build_runner is not None:
-            binary, digest = options.build_runner(REPO, out / "runner")
-        else:
-            binary, digest = study.build_tree_runner(REPO, out / "runner")
+        with setup_until(setup_deadline):
+            if options.build_runner is not None:
+                binary, digest = options.build_runner(REPO, out / "runner")
+            else:
+                binary, digest = study.build_tree_runner(REPO, out / "runner")
         record["runner"] = {
             "tree_binary_sha256": digest,
             "modes": [],
@@ -1289,14 +1308,14 @@ def _execute(args, stored_argv, options, state, started):
         })
     rows = _read_jsonl(out / "rows.jsonl")
     by_id = {trial.trial_id: trial for trial in trials}
-    _close_unfinished(args, out, profiles, manifest, invocation, attempts, rows, by_id)
+    _close_unfinished(out, invocation, attempts, rows, {r["invocation"]: r for r in records})
     pending = [by_id[trial_id] for trial_id in trials_to_start(
         [trial.trial_id for trial in trials], rows, attempts, invocation,
     )]
     if not pending:
         state.exit_code = 0
         return
-    if time.monotonic() - started >= args.batch_seconds:
+    if time.monotonic() >= setup_deadline:
         _note_batch_limit(out, invocation)
         state.exit_code = 0
         return
@@ -1307,12 +1326,14 @@ def _execute(args, stored_argv, options, state, started):
         else:
             stack = _load(REPO / "bench" / "saas-long" / "stack.py", "saas_long_stack")
             state.db = stack.Database(name="hfdev-b5-2d-ws-pg")
-        database_url = state.db.start()
+        with setup_until(setup_deadline):
+            database_url = state.db.start()
     if args.scenario == "coding":
         session = study.StudySession(paths, readiness_s=options.readiness_s, stop_term_s=options.stop_term_s)
         state.session = session
         try:
-            session.begin(out, binary, state.lock_fd)
+            with setup_until(setup_deadline):
+                session.begin(out, binary, state.lock_fd)
         except Exception:
             if session._lock_fd is not None:
                 state.begun = True
@@ -1330,7 +1351,8 @@ def _execute(args, stored_argv, options, state, started):
                 return
             if current["mode"] is not None:
                 session.stop_runner()
-            session.start(mode)
+            with setup_until(setup_deadline):
+                session.start(mode)
             config_path = out / "runner" / f"runner.{mode}.json"
             record["runner"]["modes"].append(mode)
             record["runner"]["config_copy_sha256"][mode] = study.sha256_file(config_path)
@@ -1409,6 +1431,11 @@ def _drive(args, stored_argv, options, started):
     try:
         try:
             _execute(args, stored_argv, options, state, started)
+        except SetupDeadline:
+            if state.driver_fd is None:
+                state.driver_fd = _lock_driver(state.out)
+            _note_batch_limit(state.out, state.invocation)
+            state.exit_code = 0
         except WorkspaceUnreleased as exc:
             print(str(exc), file=sys.stderr)
             state.exit_code = 1

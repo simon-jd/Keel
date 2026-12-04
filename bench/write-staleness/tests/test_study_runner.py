@@ -789,6 +789,26 @@ class IdentityTests(_Case):
 
 
 class RecoverTests(_Case):
+    def test_lifecycle_selects_deployment_for_all_commands(self):
+        from unittest.mock import patch
+        import study_runner
+
+        w = World()
+        self.addCleanup(w.close)
+        other = w.root / "other"
+        other.mkdir()
+        (other / "running").touch()
+        w.runner_sh.write_text(RUNNER_SH.replace("STATE=$STUDY_TEST_STATE", 'STATE="$HOLDFAST_RUNNER_DEPLOY"'))
+        w.write_marker(w.base_marker(w.dead_driver()))
+        with patch.dict(os.environ, HOLDFAST_RUNNER_DEPLOY=str(other)), w.lock_path.open() as lock:
+            self.assertFalse(study_runner.runner_status_running(w.paths))
+            for cmd, expected in [("start", True), ("stop", False)]:
+                result = study_runner.run_runner_sh(w.paths, [cmd], lock.fileno())
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((w.deploy / "running").exists(), expected)
+                self.assertEqual(study_runner.runner_status_running(w.paths), expected)
+                self.assertTrue((other / "running").is_file())
+
     def test_foreign_lock_holder_is_pool_in_use(self):
         self.world.add_workspace(
             "slot-009", "refused-ws", operation_id="op-refused", status="unknown",

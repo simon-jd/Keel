@@ -48,10 +48,10 @@ ERROR_SCORE_DEFAULTS = {
     "forced_rereads": 0,
     "reread_tool_calls": 0,
     "reread_tokens": 0,
-    "model_calls": 0,
-    "tool_calls": 0,
-    "tokens": {"prompt": 0, "completion": 0},
-    "wall_s": 0,
+    "model_calls": None,
+    "tool_calls": None,
+    "tokens": {"prompt": None, "completion": None},
+    "wall_s": None,
 }
 FROZEN_REQUIRED = (
     "bench/write-staleness/run_trials.py",
@@ -366,10 +366,7 @@ def _cells(rows):
             for row in group:
                 name = row.get("conflict_behavior")
                 behavior[name if name in behavior else "none"] += 1
-            walls = []
-            for row in group:
-                wall = row.get("wall_s", 0)
-                walls.append(float(wall) if isinstance(wall, (int, float)) and not isinstance(wall, bool) else 0.0)
+            walls = [row["wall_s"] for row in group if type(row.get("wall_s")) in (int, float)]
             count = len(group)
             reached = len(reached_rows)
             cells[f"{arm}/{timing}"] = {
@@ -384,8 +381,9 @@ def _cells(rows):
                 "stale_write": stale,
                 "stale_write_wilson": wilson(stale, reached),
                 "conflict_behavior": behavior,
-                "wall_s_mean": None if count == 0 else r10(sum(walls) / count),
-                "wall_s_median": None if count == 0 else r10(_median(walls)),
+                "wall_s_observed": len(walls),
+                "wall_s_mean": None if not walls else r10(sum(walls) / len(walls)),
+                "wall_s_median": None if not walls else r10(_median(walls)),
             }
     return cells
 
@@ -636,7 +634,7 @@ def _parse_trial(trial_id):
     return parts[0], parts[1], parts[2]
 
 
-def _expected_partition(task, scenario):
+def task_partition(task, scenario):
     if scenario == "saas" or task in CODING_DRY_TASKS:
         return None
     if task in CODING_PARTITION_1:
@@ -694,7 +692,7 @@ def _check_rows(loaded_dirs, population, pop_set, problems, cli_scenario=None):
         elif scenario == "coding":
             if population == "dry-run" and task not in CODING_DRY_TASKS:
                 problems.append(f"coding dry-run row {trial_id} is not a dry-run task ({task})")
-            expected = _expected_partition(task, scenario)
+            expected = task_partition(task, scenario)
             if task in CODING_DRY_TASKS or population == "dry-run" and task in CODING_DRY_TASKS:
                 expected = None
             if task in CODING_PARTITION_1 or task in CODING_PARTITION_2:
@@ -767,7 +765,7 @@ def _check_rows(loaded_dirs, population, pop_set, problems, cli_scenario=None):
                     problems.append(f"runner mode {mode} missing for {trial_id}")
             if record.get("scenario") != scenario:
                 problems.append(f"execution record scenario disagrees for {trial_id}")
-            if population == "registered" and scenario == "coding" and str(row.get("partition")) != str(record.get("partition")):
+            if population == "registered" and scenario == "coding" and str(record.get("partition")) not in ("all", str(task_partition(task, scenario))):
                 problems.append(f"execution record partition disagrees for {trial_id}")
             expected_profile = (record.get("profile_sha256") or {}).get(row.get("arm"))
             if row.get("profile_sha256") != expected_profile:
@@ -777,6 +775,43 @@ def _check_rows(loaded_dirs, population, pop_set, problems, cli_scenario=None):
             if row.get("task_manifest_sha256") != record.get("task_manifest_sha256"):
                 problems.append(f"task_manifest_sha256 mismatch for {trial_id}")
     return [row for _loaded, row in rows]
+
+
+def transcript_entries(directory):
+    path = directory / "transcript.jsonl"
+    if path.is_file():
+        with path.open("rb") as stream:
+            for line in stream:
+                try:
+                    yield json.loads(line)
+                except (UnicodeError, ValueError):
+                    if line.endswith(b"\n"):
+                        raise
+                    return
+
+
+def unpublished_score(directory, observation=None):
+    """Count durable model responses and delivered tools. Unobserved totals stay unknown."""
+    fields = dict(ERROR_SCORE_DEFAULTS)
+    fields["wall_s"] = (observation or {}).get("wall_s")
+    responses = []
+    requested = set()
+    delivered = set()
+    for entry in transcript_entries(directory):
+        if entry.get("kind") == "response":
+            responses.append(entry)
+            requested.update(c["id"] for c in entry.get("toolCalls", []) if c.get("id"))
+        elif entry.get("kind") == "request":
+            delivered.update(m["toolCallId"] for m in entry.get("messages", [])
+                             if m.get("role") == "tool" and m.get("toolCallId"))
+    if responses:
+        fields["model_calls"] = len(responses)
+        fields["tool_calls"] = len(delivered) if requested <= delivered else None
+        fields["tokens"] = {}
+        for key, name in (("prompt", "input"), ("completion", "output")):
+            values = [(r.get("usage") or {}).get(name) for r in responses]
+            fields["tokens"][key] = sum(values) if all(type(n) is int and n >= 0 for n in values) else None
+    return fields
 
 
 def trial_evidence(directory, trial_id, timing):
@@ -790,18 +825,9 @@ def trial_evidence(directory, trial_id, timing):
     sessions = set()
     if host.get("session_id"):
         sessions.add(host["session_id"])
-    transcript = directory / "transcript.jsonl"
-    if transcript.is_file():
-        with transcript.open("rb") as stream:
-            for line in stream:
-                try:
-                    entry = json.loads(line)
-                except (UnicodeError, ValueError):
-                    if line.endswith(b"\n"):
-                        raise
-                    break  # interrupted append
-                if entry.get("kind") == "request" and entry.get("run_id"):
-                    sessions.add(entry["run_id"])
+    for entry in transcript_entries(directory):
+        if entry.get("kind") == "request" and entry.get("run_id"):
+            sessions.add(entry["run_id"])
     resource = ((spec.get("saas") or {}).get("task") or {}).get("resource")
     coding = spec.get("coding")
     if coding:
@@ -851,10 +877,13 @@ def _check_score(transcript, row, problems, attempts, records):
         problems.append(f"session_id for {trial_id} differs from host/transcript")
     outcomes = [e for e in history if e.get("event") == "host_exit"
                 and e.get("invocation") == row.get("invocation")]
+    order = [r.get("invocation") for r in records]
+    execution = row.get("invocation")
+    later = set(order[order.index(execution) + 1:]) if execution in order else set()
     closures = [e for e in history if e.get("event") == "deviation"
                 and e.get("kind") == "closed_unfinished"
                 and e.get("invocation") != row.get("invocation")
-                and e.get("invocation") in {r.get("invocation") for r in records}]
+                and e.get("invocation") in later]
     assigned = False
     if closures or outcomes or host:
         if closures:
@@ -869,8 +898,11 @@ def _check_score(transcript, row, problems, attempts, records):
             observed = (host.get("status"), host.get("cause"), host.get("terminal"))
         if tuple(row.get(k) for k in ("status", "cause", "terminal")) != observed:
             problems.append(f"status/cause/terminal for {trial_id} differ from observed {observed!r}")
-    if reached and row.get("boundary_reached") is not True:
-        problems.append(f"row omits durable injector receipt for {trial_id}")
+    if not closures and not outcomes and (row.get("terminal") == "closed_unfinished" or
+                                         (not host and row.get("status") == "error")):
+        problems.append(f"no matching exit or later closure for {trial_id}")
+    if row.get("boundary_reached") is not reached:
+        problems.append(f"row disagrees with durable injector receipt for {trial_id}")
     score_path = transcript / "score-input.json"
     if score_path.is_file():
         try:
@@ -932,7 +964,8 @@ def _check_score(transcript, row, problems, attempts, records):
     if row.get("status") != "error":
         problems.append(f"missing score-input.json for {trial_id}")
         return
-    for key, value in dict(ERROR_SCORE_DEFAULTS, boundary_reached=reached).items():
+    expected = unpublished_score(transcript, outcomes[-1] if outcomes else None)
+    for key, value in dict(expected, boundary_reached=reached).items():
         if not _equal(row.get(key), value):
             problems.append(
                 f"scored fields disagree for {trial_id}: {key} row {row.get(key)!r} != error default {value!r}"
@@ -979,7 +1012,7 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
             if not isinstance(argv, list) or not argv or not all(isinstance(arg, str) for arg in argv):
                 problems.append(f"run record {record.get('invocation')} missing argv")
             if scenario == "coding":
-                coding_records.append(record)
+                coding_records.append((loaded["path"], record))
             profile = record.get("profile_sha256")
             if not isinstance(profile, dict) or any(arm not in profile for arm in ARMS):
                 problems.append(f"run record {record.get('invocation')} missing profile_sha256 for W0..W3")
@@ -1018,7 +1051,7 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
         binaries = set()
         images = set()
         shared = set()
-        for record in coding_records:
+        for raw_dir, record in coding_records:
             runner = record.get("runner")
             if not isinstance(runner, dict):
                 problems.append(f"coding run record {record.get('invocation')} missing runner identity")
@@ -1031,6 +1064,28 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
                   or set(modes) != set(configs)
                   or any(not _nonempty_text(configs[m]) for m in modes)):
                 problems.append(f"run record {record.get('invocation')} invalid runner.config_copy_sha256")
+            else:
+                for mode in modes:
+                    path = raw_dir / "runner" / f"runner.{mode}.json"
+                    if not path.is_file() or sha256_file(path) != configs[mode]:
+                        problems.append(f"saved {mode} config differs for {record.get('invocation')}")
+                        continue
+                    raw = path.read_bytes()
+                    config = json.loads(raw)
+                    if mode == "plain":
+                        valid = configs[mode] == runner.get("shared_runner_json_sha256") and not config.get("allow_unconditional_patch")
+                    else:
+                        prefix, _, suffix = raw.rpartition(b"}")
+                        for addition in (b',\n  "allow_unconditional_patch": true', b'\n  "allow_unconditional_patch": true\n'):
+                            if prefix.endswith(addition):
+                                original = prefix[:-len(addition)] + b"}" + suffix
+                                break
+                        else:
+                            original = b""
+                        valid = (config.get("allow_unconditional_patch") is True and original
+                                 and sha256_bytes(original) == runner.get("shared_runner_json_sha256"))
+                    if not valid:
+                        problems.append(f"runner config does not match mode {mode} for {record.get('invocation')}")
             for key in ("tree_binary_sha256", "image", "shared_runner_json_sha256", "deployed_binary_sha256"):
                 value = runner.get(key)
                 if not _nonempty_text(value):
@@ -1314,6 +1369,8 @@ def _load_dirs(summary, problems):
         item["attempts"] = attempts
         item["records"] = records
         item["by_invocation"] = {record.get("invocation"): record for record in records}
+        if len(item["by_invocation"]) != len(records):
+            problems.append(f"duplicate invocation in {path}/run.json")
         loaded.append(item)
     return loaded
 

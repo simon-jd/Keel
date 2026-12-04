@@ -107,6 +107,13 @@ result = {
     "released": released,
     "score_input": "score-input.json",
 }
+sid = result["session_id"]
+resource = ("file://" + spec["coding"]["workspace_id"] + "/" + spec["coding"]["path"]
+            if spec.get("coding") else spec["saas"]["task"]["resource"])
+(trial_dir / sid).mkdir(exist_ok=True)
+(trial_dir / sid / "race-receipt.json").write_text(json.dumps({
+    "runId": sid, "resource": resource, "timing": timing,
+    "result": {"resource": resource, "actor": "competitor", "before": "v0", "after": "v1"}}))
 tmp = trial_dir / "host-result.json.tmp"
 tmp.write_text(json.dumps(result) + "\n", encoding="utf-8")
 os.replace(tmp, trial_dir / "host-result.json")
@@ -409,7 +416,7 @@ class DriverAssignedErrorTests(_DriverCase):
         spec = json.loads((directory / "trial-spec.json").read_text())
         sid = row["session_id"]
         (directory / "transcript.jsonl").write_text(json.dumps({"kind": "request", "run_id": sid}) + "\n")
-        (directory / sid).mkdir()
+        (directory / sid).mkdir(exist_ok=True)
         resource = spec["saas"]["task"]["resource"]
         receipt = {"runId": sid, "resource": resource, "timing": "i",
                    "result": {"resource": resource, "actor": "competitor", "state": "applied"}}
@@ -428,6 +435,44 @@ class DriverAssignedErrorTests(_DriverCase):
         recovered["session_id"] = None
         (out / "rows.jsonl").write_text(json.dumps(recovered) + "\n")
         self.assertIn("session_id", self._check(out, self.tmp / "root")[1])
+
+    def test_missing_and_reversed_closure_and_observed_usage(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        argv = self._argv(tasks, out)
+        self.assertEqual(self.run_main(argv), 0)
+        row, = _jsonl(out / "rows.jsonl")
+        trial = out / row["transcript_dir"]
+        for name in ("score-input.json", "host-result.json"):
+            (trial / name).unlink()
+        (out / "rows.jsonl").unlink()
+        journal = out / "attempts.jsonl"
+        start, = _starts(journal)
+        journal.write_text(json.dumps(start) + "\n")
+        transcript = [{"kind": "response", "toolCalls": [{"id": "r"}], "usage": {"input": 93, "output": 7}},
+                      {"kind": "request", "messages": [{"role": "tool", "toolCallId": "r"}]},
+                      {"kind": "response", "usage": {"input": 130, "output": 12}}]
+        (trial / "transcript.jsonl").write_text("".join(json.dumps(e) + "\n" for e in transcript))
+        self.assertEqual(self.run_main(argv), 0)
+        recovered, = _jsonl(out / "rows.jsonl")
+        self.assertEqual((recovered["model_calls"], recovered["tool_calls"], recovered["tokens"], recovered["wall_s"]),
+                         (2, 1, {"prompt": 223, "completion": 19}, None))
+        self.assertEqual(self._check(out, self.tmp / "root"), (0, ""))
+        with (out / "run.json").open() as stream:
+            records = json.load(stream)
+        (out / "run.json").write_text(json.dumps(records[::-1]))
+        self.assertIn("later closure", self._check(out, self.tmp / "root")[1])
+        (out / "run.json").write_text(json.dumps(records))
+        journal.write_text(json.dumps(start) + "\n")
+        self.assertIn("later closure", self._check(out, self.tmp / "root")[1])
+
+    def test_claimed_reach_without_saved_receipt_is_rejected(self):
+        out = self.tmp / "out"
+        self.assertEqual(self.run_main(self._argv(_copy_saas(DEV_TASKS, self.tmp / "tasks"), out)), 0)
+        row, = _jsonl(out / "rows.jsonl")
+        trial = out / row["transcript_dir"]
+        next(trial.glob("*/race-receipt.json")).unlink()
+        self.assertIn("durable injector receipt", self._check(out, self.tmp / "root")[1])
 
     def test_checker_rejects_row_only_driver_override(self):
         tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
@@ -1036,6 +1081,29 @@ class AdmissionTests(_DriverCase):
         )
         self.assertIn("batch_limit", [row.get("kind") for row in _events(out / "attempts.jsonl", "deviation")])
 
+    def test_database_setup_deadline_releases_started_resource(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        events = []
+
+        class SlowDatabase(_FakeDB):
+            def start(self):
+                events.append("start")
+                time.sleep(2)
+                return super().start()
+
+            def stop(self):
+                events.append("stop")
+
+        argv = ["--scenario", "saas", "--tasks", str(tasks), "--out", str(out), "--partition", "all",
+                "--population", "dry-run", "--only", "write-02/W0/i", "--batch-seconds", "0.3"]
+        begin = time.monotonic()
+        self.assertEqual(self.run_main(argv, database_factory=SlowDatabase), 0)
+        self.assertLess(time.monotonic() - begin, 0.6)
+        self.assertEqual(events, ["start", "stop"])
+        self.assertEqual(_starts(out / "attempts.jsonl"), [])
+        self.assertIn("batch_limit", [e.get("kind") for e in _jsonl(out / "attempts.jsonl")])
+
     def test_batch_seconds_include_admission_time(self):
         tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
         out = self.tmp / "out"
@@ -1105,6 +1173,24 @@ class CodingSessionTests(_DriverCase):
         world.add_workspace("slot-002", "another-lease")
         self.assertEqual(run_part("2", "workspace-prefix"), 2)
         self.assertFalse((self.tmp / "2/attempts.jsonl").exists())
+
+    def test_changed_only_recovers_original_partition_and_execution(self):
+        world = World()
+        self.addCleanup(world.close)
+        _arm_pool(world)
+        out = self.tmp / "registered"
+        for task in ("utf8-stream", "cached-billing"):
+            argv = _coding_argv(out, task + "/W0/i")
+            argv[argv.index("dry-run")] = "registered"
+            argv[argv.index("all")] = "1"
+            self._rerun_coding(world, argv)
+            if task == "utf8-stream":
+                original, = _jsonl(out / "rows.jsonl")
+                (out / "rows.jsonl").unlink()
+        closed, new = _jsonl(out / "rows.jsonl")
+        for key in ("partition", "trial_id", "invocation", "profile_sha256", "task_manifest_sha256"):
+            self.assertEqual(closed[key], original[key], key)
+        self.assertEqual((closed["terminal"], closed["partition"], new["partition"]), ("closed_unfinished", 1, 1))
 
     def test_modes_release_and_restore(self):
         world = World()
@@ -1330,6 +1416,32 @@ class CodingSessionTests(_DriverCase):
             row.get("event") in ("prepare", "start", "released", "deviation")
             for row in _jsonl(out / "attempts.jsonl")
         ))
+
+    def test_recover_torn_journal_then_resume_twice(self):
+        import study_runner
+        from test_study_runner import _ScriptedRpc
+
+        world = World()
+        self.addCleanup(world.close)
+        _arm_pool(world)
+        out = self.tmp / "interrupted"
+        argv, interrupted, _ = self._kill_mid_coding(world, out)
+        journal = out / "attempts.jsonl"
+        prepare = next(a for a in _jsonl(journal)
+                       if a["event"] == "prepare" and a["trial_id"] == interrupted)
+        workspace = prepare["workspace_id"]
+        world.add_workspace("slot-002", workspace, tenant=prepare["tenant"], run_id=prepare["run_id"])
+        fragment = b'{"event":"host_ex'
+        with journal.open("ab") as stream:
+            stream.write(fragment)
+        rpc = _ScriptedRpc(unknown_until_stop=False, on_release=lambda: world.release_lease(workspace))
+        self.assertEqual(study_runner.recover(world.paths, rpc=rpc, bound_s=1, readiness_s=5), 0)
+        for _ in range(2):
+            self._rerun_coding(world, argv)
+        self.assertEqual([p.read_bytes() for p in out.glob("attempts.jsonl.torn-*")], [fragment])
+        self.assertEqual(len(_starts(journal, interrupted)), 1)
+        closed = [r for r in _jsonl(out / "rows.jsonl") if r["trial_id"] == interrupted]
+        self.assertEqual([(r["status"], r["terminal"]) for r in closed], [("error", "closed_unfinished")])
 
     def test_sigkill_prepare_reconciles_absent(self):
         self._assert_sigkill_reconcile(db_state="absent", epoch=None)
