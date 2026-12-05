@@ -18,6 +18,7 @@ import { rereadBeforeWrite, type Study } from '../common/rereadBeforeWrite.js';
 import { createCommandApproval, type CommandPolicy } from './autoApprove.js';
 import { CodingEvidence, digest, relativePath, rereadPreview } from './evidence.js';
 
+export const UNCHANGED_NEXT = 'The workspace has not changed since this verification. Change the candidate before calling finish again.';
 const empty = z.object({}).strict();
 const read = z.object({ path: relativePath, start_line: z.number().int().positive().optional(), end_line: z.number().int().positive().optional() }).strict();
 const readResult = z.object({ path: relativePath, sha256: digest, content: z.string() });
@@ -158,6 +159,12 @@ export function createCodingWorkload(config: CodingConfig) {
   // calls of the coding loop. A pending review is kept per finish action key.
   const reviewArgs: Record<ReviewTool, z.ZodType> = { list_files: empty, read_file: read, search_code: search, get_diff: empty };
   const reviews = new Map<string, unknown>();
+  // The runner reserves log capacity for every verify and run_command of a run
+  // (at most 32). A finish on a workspace revision that already has a completed
+  // verification repeats that verification through a read-only observation
+  // instead of charging another verify. Kept per finish action key, like reviews.
+  let lastVerification: { revision: number; verification: unknown } | null = null;
+  const repeats = new Map<string, unknown>();
   const reviewWorkspace: ReviewWorkspace = {
     async call(tool, args, signal) {
       const schema = Object.hasOwn(reviewArgs, tool) ? reviewArgs[tool] : undefined;
@@ -263,6 +270,11 @@ export function createCodingWorkload(config: CodingConfig) {
         }
         signal.throwIfAborted();
         const { revision } = await executor.prepareWorkspace(binding, sourceId, profileId);
+        if (name === 'finish' && kind === 'verify' && lastVerification !== null && lastVerification.revision === revision) {
+          // Unchanged since the last completed verification: the same tree would be
+          // verified again. Pin a read-only observation and repeat the verdict.
+          repeats.set(key, lastVerification.verification); kind = 'get_diff'; effective = {};
+        }
         return { runId, binding, actionKey: key, expectedRevision: revision, timeoutMs: 60000,
           toolKind: kind, args: effective, toolBinding: { tool: name, argsHash: hash(args), adapterVersion } };
       },
@@ -278,7 +290,7 @@ export function createCodingWorkload(config: CodingConfig) {
           const { paths } = z.object({ paths: z.array(relativePath).min(1) }).strict().parse(request.args);
           if (!paths.every(path => edits.has(path))) throw Error('patch observation changed');
         } else if (name === 'finish' && request.toolKind === 'get_diff') {
-          if (!reviews.has(key) || hash(request.args) !== hash({})) throw Error('finish review changed');
+          if (!(reviews.has(key) || repeats.has(key)) || hash(request.args) !== hash({})) throw Error('finish review changed');
         } else if (request.toolKind !== expectedKind || hash(request.args) !== hash(expectedArgs)) {
           throw Error('coding operation changed');
         }
@@ -316,6 +328,11 @@ export function createCodingWorkload(config: CodingConfig) {
           }
           return { error: 'PRECONDITION_FAILED', paths: z.object({ paths: z.array(relativePath) }).parse(request.args).paths };
         }
+        if (name === 'finish' && request.toolKind === 'get_diff' && repeats.has(outcome.actionKey)) {
+          if (outcome.operation.status !== 'SUCCEEDED') throw Error('finish repeat observation failed');
+          if (staleView) await refresh(signal);
+          return { error: 'CANDIDATE_UNCHANGED', verification: repeats.get(outcome.actionKey), next: UNCHANGED_NEXT };
+        }
         if (name === 'finish' && request.toolKind === 'get_diff') {
           const review = reviews.get(outcome.actionKey);
           if (review === undefined) throw Error('finish review unavailable');
@@ -325,6 +342,10 @@ export function createCodingWorkload(config: CodingConfig) {
         }
         if (name === 'finish') {
           const result = await submission(outcome.actionKey, outcome.operation, sourceDigest, signal);
+          const verified = outcome.operation;
+          if ('verification' in result && (verified.status === 'SUCCEEDED' || verified.status === 'FAILED') &&
+            Number.isSafeInteger(verified.afterRevision) && verified.receiptRef)
+            lastVerification = { revision: verified.afterRevision!, verification: result.verification };
           if (staleView) await refresh(signal, Boolean(result.submission));
           return result;
         }

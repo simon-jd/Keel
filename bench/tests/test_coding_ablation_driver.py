@@ -334,8 +334,11 @@ class CycleTests(_Case):
         argv = DEV_ARGV + ["--out", str(out)]
         proc = self.spawn(world, argv, env_extra={"KILL_EPISODE": killed}, trial_timeout_s=600)
         try:
-            self.assertTrue(_wait(lambda: any(row.get("event") == "start" and row.get("episode_id") == killed
-                                              for row in _jsonl(out / "attempts.jsonl")), 40), self.tail(proc))
+            invoked = out / "episodes" / "window-admission" / "E3" / "host-invocations.txt"
+            # The host appends its episode id before it sleeps: the episode is running in a host.
+            self.assertTrue(_wait(invoked.is_file, 40), self.tail(proc))
+            self.assertTrue(any(row.get("event") == "start" and row.get("episode_id") == killed
+                                for row in _jsonl(out / "attempts.jsonl")))
             self.assertIsNone(proc.poll(), self.tail(proc))
             os.killpg(proc.pid, signal.SIGKILL)
             proc.wait(timeout=10)
