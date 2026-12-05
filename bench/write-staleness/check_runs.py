@@ -494,6 +494,7 @@ def invocation_identity(record):
     return {"invocation": record.get("invocation"), "scenario": record.get("scenario"),
             "partition": record.get("partition"), "git_sha": record.get("git_sha"),
             "argv": [public_arg(arg) for arg in (record.get("argv") or [])],
+            "trial_timeout_s": record.get("trial_timeout_s"),
             "runner": record.get("runner"), "vllm_version_source": record.get("vllm_version_source")}
 
 
@@ -558,6 +559,11 @@ def _equal(found, expected):
     if isinstance(found, list) and isinstance(expected, list):
         return len(found) == len(expected) and all(_equal(left, right) for left, right in zip(found, expected))
     return found == expected
+
+
+def positive_seconds(value):
+    """A trial timeout: a positive int or float, not a bool (B5.2df)."""
+    return not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(value) and value > 0
 
 
 def _compare(found, expected, path, problems):
@@ -1284,12 +1290,20 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
             problems.append("frozen-code.txt missing")
         else:
             listing_hash = sha256_file(listing)
+    timeouts = set()
     for loaded in loaded_dirs:
         records = loaded["records"]
         for record in records:
             for key in ("git_sha", "route", "model_revision", "vllm_version"):
                 if not _nonempty_text(record.get(key)):
                     problems.append(f"run record {record.get('invocation')} missing {key}")
+            # B5.2df: every trial of a study ran with one fixed timeout, recorded per invocation.
+            timeout = record.get("trial_timeout_s")
+            if positive_seconds(timeout):
+                timeouts.add(float(timeout))
+            else:
+                problems.append(f"run record {record.get('invocation')} trial_timeout_s {timeout!r} "
+                                "is not a positive number of seconds")
         shas = sorted({record.get("git_sha") for record in records if _nonempty_text(record.get("git_sha"))})
         if len(shas) > 1:
             problems.append(f"git SHA differs within {loaded['display']}: {shas}")
@@ -1328,6 +1342,8 @@ def _check_records(loaded_dirs, root, population, prereg, problems):
                 )
             if population == "registered" and prereg is not None:
                 _check_record_against_prereg(record, prereg, problems)
+    if len(timeouts) > 1:
+        problems.append(f"trial_timeout_s differs across run records: {sorted(timeouts)}")
     if len(set(profile_maps)) > 1:
         problems.append("profile_sha256 map differs across run records")
     for package, shas in package_shas.items():
@@ -1427,6 +1443,9 @@ def _check_record_against_prereg(record, prereg, problems):
         problems.append(f"task_manifest_sha256 does not match preregistration on {invocation}")
     if record.get("checker_sha256") != prereg.get("checker_sha256"):
         problems.append(f"checker_sha256 does not match preregistration on {invocation}")
+    found, wanted = record.get("trial_timeout_s"), prereg.get("trial_timeout_s")
+    if not (positive_seconds(found) and positive_seconds(wanted) and _equal(float(found), float(wanted))):
+        problems.append(f"trial_timeout_s does not match preregistration on {invocation}: {found!r} != {wanted!r}")
 
 
 def _same_ids(found, expected, label, problems):
@@ -1554,6 +1573,9 @@ def _check_prereg_full(directory, root, problems):
         problems.append("preregistration sampling must be temperature 0 seed 0")
     if not _numbers_ok(prereg.get("budget"), ("model_calls", "tool_calls"), {"model_calls": 60, "tool_calls": 120}):
         problems.append("preregistration budget must be 60 model calls and 120 tool calls")
+    if not positive_seconds(prereg.get("trial_timeout_s")):
+        problems.append(f"preregistration trial_timeout_s {prereg.get('trial_timeout_s')!r} "
+                        "must be a positive number of seconds")
     arms = prereg.get("arms") if isinstance(prereg.get("arms"), dict) else {}
     for arm in ARMS:
         spec = arms.get(arm) if isinstance(arms.get(arm), dict) else {}
@@ -1761,6 +1783,7 @@ def _check_summary(root, scenario, partition, population, summary_path, problems
     row_counts = {}
     for row in rows:
         row_counts[row.get("trial_id")] = row_counts.get(row.get("trial_id"), 0) + 1
+    _check_start_directories(loaded, problems)
     reported_starts = set()
     for item in loaded:
         dir_scenario = scenario
@@ -1828,6 +1851,30 @@ def _check_summary(root, scenario, partition, population, summary_path, problems
         problems.append(f"cannot recompute summary: {exc}")
         return
     _compare(summary, recomputed, "", problems)
+
+
+def _check_start_directories(loaded, problems):
+    """A start is closed by a terminal row in the raw directory that wrote it, and a trial is started in one raw
+    directory only (B5.2df, the rule of B3.3d review r2 R2-2). The driver resumes only in the same --out and closes an
+    unfinished start there (closed_unfinished), so a start in a second directory is a rerun, not a resume."""
+    started_in = {}
+    for item in loaded:
+        own_rows = {row.get("trial_id") for row in item["rows"] if isinstance(row, dict)}
+        reported = set()
+        for attempt in item["attempts"]:
+            if not isinstance(attempt, dict) or attempt.get("event") != "start":
+                continue
+            trial_id = attempt.get("trial_id")
+            directories = started_in.setdefault(trial_id, [])
+            if item["display"] not in directories:
+                directories.append(item["display"])
+            if trial_id not in own_rows and trial_id not in reported:
+                reported.add(trial_id)
+                problems.append(f"{trial_id}: start record without a terminal row in its raw directory {item['display']}")
+    for trial_id, directories in started_in.items():
+        if len(directories) > 1:
+            problems.append(f"{trial_id}: started in {len(directories)} raw directories ({', '.join(directories)}); "
+                            "a rerun in another raw directory is not a resume")
 
 
 def _finish(problems):

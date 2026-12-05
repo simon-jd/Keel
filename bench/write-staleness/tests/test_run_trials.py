@@ -431,10 +431,12 @@ class DriverAssignedErrorTests(_DriverCase):
             return original(*args)
 
         with patch.object(run_trials, "_git_sha", slow_identity):
-            for budget, starts in ((0.30, 0), (3.0, 1)):
+            # trial_timeout_s fits one window into each budget (B5.2df amendment item 2).
+            for budget, starts, timeout in ((0.30, 0, 0.2), (3.0, 1, 1.0)):
                 out = self.tmp / str(budget)
                 begin = time.monotonic()
-                self.assertEqual(self.run_main(self._argv(tasks, out) + ["--batch-seconds", str(budget)]), 0)
+                self.assertEqual(self.run_main(self._argv(tasks, out) + ["--batch-seconds", str(budget)],
+                                               trial_timeout_s=timeout), 0)
                 self.assertLess(time.monotonic() - begin, budget + 0.08)
                 self.assertEqual(len(_starts(out / "attempts.jsonl")), starts)
                 with (out / "driver.lock").open("a") as lock:
@@ -649,7 +651,8 @@ tmp = trial_dir / "host-result.json.tmp" """)
         finally:
             self.stop(proc)
         self.assertTrue(published, self._tail(proc))
-        proc2 = self.spawn({"argv": argv, "host": str(self.host)})
+        # The resume runs with the first invocation's timeout: one value per study (B5.2df).
+        proc2 = self.spawn({"argv": argv, "trial_timeout_s": 600, "host": str(self.host)})
         try:
             proc2.wait(timeout=60)
         finally:
@@ -773,7 +776,8 @@ class ResumeTests(_DriverCase):
             ["write-02/W0/i"],
         )
 
-        proc2 = self.spawn({"argv": argv})
+        # The resume runs with the first invocation's timeout: one value per study (B5.2df).
+        proc2 = self.spawn({"argv": argv, "trial_timeout_s": 600})
         try:
             proc2.wait(timeout=40)
         finally:
@@ -1181,9 +1185,10 @@ class AdmissionTests(_DriverCase):
             "--out", str(out),
             "--population", "dry-run",
             "--only", "write-02/W0/i,write-02/W0/ii,write-02/W0/iii",
-            "--batch-seconds", "0.25",
+            # B5.2df amendment item 2: window = 1.5 + 0.25 + 0.375 s; after the first 0.6 s trial less than that is left.
+            "--batch-seconds", "2.5",
         ]
-        code = self.run_main(argv, host_env={"HOST_SLEEP": "0.6"})
+        code = self.run_main(argv, host_env={"HOST_SLEEP": "0.6"}, trial_timeout_s=1.5)
         self.assertEqual(code, 0)
         self.assertEqual(
             [row["trial_id"] for row in _starts(out / "attempts.jsonl")],
@@ -1212,7 +1217,7 @@ class AdmissionTests(_DriverCase):
         argv = ["--scenario", "saas", "--tasks", str(tasks), "--out", str(out), "--partition", "all",
                 "--population", "dry-run", "--only", "write-02/W0/i", "--batch-seconds", "0.3"]
         begin = time.monotonic()
-        self.assertEqual(self.run_main(argv, database_factory=SlowDatabase), 0)
+        self.assertEqual(self.run_main(argv, database_factory=SlowDatabase, trial_timeout_s=0.2), 0)
         self.assertLess(time.monotonic() - begin, 0.6)
         self.assertEqual(events, ["start", "stop"])
         self.assertEqual(_starts(out / "attempts.jsonl"), [])
@@ -1237,7 +1242,7 @@ class AdmissionTests(_DriverCase):
             time.sleep(1.5)
             return "10.0 20.0"
 
-        code = self.run_main(argv, uptime=slow_uptime)
+        code = self.run_main(argv, uptime=slow_uptime, trial_timeout_s=0.5)
         self.assertEqual(code, 0)
         self.assertEqual(_starts(out / "attempts.jsonl"), [])
         self.assertEqual(_jsonl(out / "rows.jsonl"), [])
@@ -1674,6 +1679,8 @@ class CodingSessionTests(_DriverCase):
             "build_binary": str(world.listener),
             "release": "ok",
             "recover": "real",
+            # Same timeout as _kill_mid_coding: one value per study (B5.2df).
+            "trial_timeout_s": 600,
             "readiness_s": 5,
             "stop_term_s": 3,
         })
@@ -1882,6 +1889,85 @@ def _kill_if_script(pid, script):
         pass
 
 
+class FixedTimeoutTests(_DriverCase):
+    """B5.2df: every trial runs with one fixed timeout; a trial starts only while a full window is left."""
+
+    IDS = ["write-02/W0/i", "write-02/W0/ii", "write-02/W0/iii"]
+
+    def _argv(self, tasks, out, batch):
+        return [
+            "--scenario", "saas",
+            "--tasks", str(tasks),
+            "--arms", "W0",
+            "--timings", "i,ii,iii",
+            "--partition", "all",
+            "--out", str(out),
+            "--population", "dry-run",
+            "--only", ",".join(self.IDS),
+            "--batch-seconds", str(batch),
+        ]
+
+    def test_trial_near_the_batch_end_waits_for_the_next_batch(self):
+        # Window = 2.0 timeout + 0.4 grace + 0.6 cleanup = 3.0 s of a 4.0 s batch. The first trial takes ~1.6 s, so
+        # less than a window is left afterwards. The B5.2d driver started the next trial with a shortened timeout
+        # (about 1 s) and closed it as a timeout; now it waits for the next batch and runs with the full timeout.
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        for invocation in range(3):
+            self.assertEqual(
+                self.run_main(self._argv(tasks, out, 4.0), host_env={"HOST_SLEEP": "1.6"}, trial_timeout_s=2.0), 0)
+            self.assertEqual([row["trial_id"] for row in _starts(out / "attempts.jsonl")], self.IDS[:invocation + 1])
+            rows = _jsonl(out / "rows.jsonl")
+            self.assertEqual([row["trial_id"] for row in rows], self.IDS[:invocation + 1])
+            self.assertEqual([row["status"] for row in rows], ["completed"] * (invocation + 1), rows)
+            self.assertNotIn("timeout", [row.get("terminal") for row in rows])
+            if invocation < 2:
+                limits = [e for e in _events(out / "attempts.jsonl", "deviation") if e.get("kind") == "batch_limit"]
+                self.assertEqual(len(limits), invocation + 1)
+                self.assertIn("full trial window", limits[-1]["detail"])
+        records = json.loads((out / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(len(records), 3)
+        self.assertEqual({record["trial_timeout_s"] for record in records}, {2.0})
+        root = self.tmp / "root"
+        _profiles(root)
+        summary = root / "docs" / "evidence" / "write-staleness" / "dry-runs" / "saas" / "summary.json"
+        check_runs.summarize("saas", "all", "dry-run", [str(out)], out=summary)
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code = check_runs.main([
+                "runs", "--scenario", "saas", "--partition", "all",
+                "--root", str(root), "--population", "dry-run", "--partial",
+            ])
+        self.assertEqual((code, buf.getvalue()), (0, ""))
+
+    def test_batch_shorter_than_one_window_is_refused(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        err = io.StringIO()
+        # Window = 30 s timeout + 1 s grace + 1.5 s cleanup > 10 s.
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as raised:
+            self.run_main(self._argv(tasks, out, 10), trial_timeout_s=30)
+        self.assertEqual(raised.exception.code, 2)
+        self.assertIn("shorter than one trial window", err.getvalue())
+        self.assertFalse((out / "attempts.jsonl").exists())
+
+    def test_run_record_carries_the_fixed_timeout(self):
+        import run_trials
+
+        self.assertEqual(run_trials.TRIAL_TIMEOUT_S, 1800.0)
+        self.assertEqual(run_trials.Options().trial_timeout_s, run_trials.TRIAL_TIMEOUT_S)
+        flags = [flag for action in run_trials._parser()._actions for flag in action.option_strings]
+        self.assertEqual([flag for flag in flags if "timeout" in flag], [])
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        argv = self._argv(tasks, out, 3500)
+        argv[argv.index("--only") + 1] = self.IDS[0]
+        self.assertEqual(self.run_main(argv), 0)
+        record, = json.loads((out / "run.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["trial_timeout_s"], 30.0)
+        self.assertIsInstance(record["trial_timeout_s"], float)
+
+
 class HostTimeoutTests(_DriverCase):
     def _saas_one(self, out):
         tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
@@ -1999,7 +2085,7 @@ class CodeDatabaseTests(_DriverCase):
                 time.sleep(0.8)
                 pending.remove(name)
         options = dict(paths=world.paths, build_runner=_build(world),
-                       list_code_containers=lambda: list(pending), database_stop=stop)
+                       list_code_containers=lambda: list(pending), database_stop=stop, trial_timeout_s=0.2)
         begin = time.monotonic()
         self.assertEqual(self.run_main(argv + ["--batch-seconds", "0.30"], **options), 0)
         self.assertLess(time.monotonic() - begin, 0.55)
@@ -2008,7 +2094,7 @@ class CodeDatabaseTests(_DriverCase):
         self.assertEqual(_jsonl(out / "admissions.jsonl")[-1]["checks"]["pending_database_stops"], pending)
         log = self.tmp / "retry-stops.txt"
         proc = self._run_coding(world, argv + ["--batch-seconds", "8"], code_containers=pending,
-                                database_stop_log=str(log), database_stop_delay=0.8)
+                                database_stop_log=str(log), database_stop_delay=0.8, trial_timeout_s=1.0)
         self.assertEqual(proc.returncode, 0, self._tail(proc))
         self.assertEqual(log.read_text().splitlines()[:2], pending)
         self.assertEqual(len(_starts(out / "attempts.jsonl")), 1)

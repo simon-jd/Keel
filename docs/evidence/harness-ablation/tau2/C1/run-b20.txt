@@ -1,0 +1,38 @@
+start 2026-12-05T16:48:54Z head 2af46f8798ad1fffa86951b0863337f66c941bd4
+nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
++ bash bench/eval-driver/run-until-done.sh matrix-run ~/Desktop/holdfast-data/eval/tau2/C1/manifest.json ~/Desktop/holdfast-data/eval/tau2/C1/results.jsonl --artifacts ~/Desktop/holdfast-data/eval/tau2/C1/artifacts --max-batches 1 -- PROFILE=C1
+{"event": "driver_batch_started", "batch": 1, "artifacts": "~/Desktop/holdfast-data/eval/tau2/C1/artifacts-2", "log": "~/Desktop/holdfast-data/eval/tau2/C1/driver-logs/batch-20261205T164854Z-1.txt", "command": ["make", "-s", "matrix-run", "MANIFEST=~/Desktop/holdfast-data/eval/tau2/C1/manifest.json", "RESULTS=~/Desktop/holdfast-data/eval/tau2/C1/results.jsonl", "ARTIFACTS=~/Desktop/holdfast-data/eval/tau2/C1/artifacts-2", "PROFILE=C1"]}
+{"event": "vllm_ready", "elapsed_seconds": 39, "project_and_images_bytes": 274309120, "rss_bytes": 3210182656}
+{"event": "job_finished", "job_id": 386, "status": "completed", "reward": 0.0, "calls": 90, "latency_ms": 135039}
+{"event": "job_finished", "job_id": 387, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 10338}
+{"event": "job_finished", "job_id": 388, "status": "completed", "reward": 0.0, "calls": 16, "latency_ms": 10276}
+{"event": "job_finished", "job_id": 389, "status": "completed", "reward": 0.0, "calls": 24, "latency_ms": 11385}
+{"event": "job_finished", "job_id": 390, "status": "completed", "reward": 0.0, "calls": 16, "latency_ms": 9537}
+{"event": "job_finished", "job_id": 391, "status": "failed", "reward": null, "calls": 81, "latency_ms": 263873}
+{"event": "job_finished", "job_id": 392, "status": "completed", "reward": 0.0, "calls": 25, "latency_ms": 20593}
+{"event": "job_finished", "job_id": 393, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 9894}
+{"event": "job_finished", "job_id": 394, "status": "completed", "reward": 0.0, "calls": 78, "latency_ms": 65196}
+{"event": "job_finished", "job_id": 395, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 9505}
+{"event": "job_finished", "job_id": 396, "status": "completed", "reward": 0.0, "calls": 92, "latency_ms": 56302}
+{"event": "job_finished", "job_id": 397, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 9182}
+{"event": "job_finished", "job_id": 398, "status": "completed", "reward": 0.0, "calls": 38, "latency_ms": 21416}
+{"event": "job_finished", "job_id": 399, "status": "completed", "reward": 0.0, "calls": 53, "latency_ms": 24095}
+{"event": "job_finished", "job_id": 400, "status": "completed", "reward": 0.0, "calls": 59, "latency_ms": 30922}
+{"event": "job_finished", "job_id": 401, "status": "completed", "reward": 0.0, "calls": 14, "latency_ms": 7451}
+{"event": "job_finished", "job_id": 402, "status": "completed", "reward": 0.0, "calls": 36, "latency_ms": 20598}
+{"event": "job_finished", "job_id": 403, "status": "completed", "reward": 0.0, "calls": 17, "latency_ms": 7512}
+{"event": "job_finished", "job_id": 404, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 9377}
+{"event": "job_finished", "job_id": 405, "status": "completed", "reward": 0.0, "calls": 75, "latency_ms": 95015}
+{"event": "job_finished", "job_id": 406, "status": "completed", "reward": 0.0, "calls": 21, "latency_ms": 10706}
+{"event": "job_finished", "job_id": 407, "status": "completed", "reward": 0.0, "calls": 14, "latency_ms": 7330}
+{"event": "job_finished", "job_id": 408, "status": "completed", "reward": 0.0, "calls": 20, "latency_ms": 8418}
+{"event": "job_finished", "job_id": 409, "status": "completed", "reward": 0.0, "calls": 63, "latency_ms": 26727}
+{"event": "job_finished", "job_id": 410, "status": "completed", "reward": 0.0, "calls": 43, "latency_ms": 20641}
+{"event": "job_finished", "job_id": 411, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 8090}
+{"event": "job_finished", "job_id": 412, "status": "incomplete", "reward": null, "calls": 17, "latency_ms": 7715}
+{"event": "batch_finished", "new_jobs": 27, "remaining": 38}
+{"event": "batch_cleanup", "peak_rss_bytes": 4136148992, "peak_scoped_disk_bytes": 275103744, "last_resource_snapshot": {"disk": {"project": "holdfast", "project_bytes": 275103744, "image_bytes": 6368013710, "volume_bytes": null, "container_writable_bytes": 24576, "planned_bytes": 0, "docker_root": "/var/lib/docker", "docker_bytes_counted": false, "total_bytes": 275103744, "limit_bytes": 16000000000, "admitted": true, "missing_images_not_pulled": [], "note": "Docker images/volumes/layers count at full size only when Docker data is on the project filesystem (volume_bytes is null when they do not count and were not sized); shared HF cache excluded."}, "memory": {"batch_rss_bytes": 3604680704, "other_native_rss_bytes": 12414976, "other_container_reserved_bytes": 536870912, "auxiliary_rss_bytes": 259231744, "processes": [{"pid": 2215364, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 4075520}, {"pid": 2218359, "name": "bash", "classification": "native_project_process", "rss_bytes": 4071424}, {"pid": 2218360, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 2494464}, {"pid": 2218367, "name": "python3", "classification": "inspection_auxiliary", "rss_bytes": 68370432}, {"pid": 2218518, "name": "make", "classification": "inspection_auxiliary", "rss_bytes": 54218752}, {"pid": 2218524, "name": "sh", "classification": "inspection_auxiliary", "rss_bytes": 53399552}, {"pid": 2218542, "name": "python3", "classification": "inspection_auxiliary", "rss_bytes": 76673024}, {"pid": 2554348, "name": "sleep", "classification": "native_project_process", "rss_bytes": 8343552}], "other_reserved_bytes": 808517632}}, "seconds": 1075, "owned_processes_stopped": true, "span_file": "<span file omitted>"}
+{"event": "driver_batch_finished", "batch": 1, "exit_code": 0, "remaining": 38, "new_terminal_rows": 26, "artifact_limits": []}
+{"event": "driver_stopped", "reason": "max_batches", "max_batches": 1}
+exit 5 end 2026-12-05T17:06:49Z
+gpu-lock wait before post-admit: 0 s

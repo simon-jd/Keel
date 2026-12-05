@@ -38,6 +38,9 @@ PRIVATE_TESTS = DATA_ROOT / "forge-private/tests"
 BUDGET = {"model_calls": 60, "tool_calls": 120}
 SAMPLING = {"temperature": 0, "seed": 0}
 SERVED_BASE = "http://127.0.0.1:18000/v1"
+# One fixed timeout for every trial of a study (B5.2df; preregistered by B5.2p as trial_timeout_s). A trial starts
+# only while a full window (timeout + grace + cleanup) is left in the batch, so no trial runs with a shortened timeout.
+TRIAL_TIMEOUT_S = 1800.0
 _CODE_DATABASE = re.compile(r"^hfdev-b5-2d-code-[a-z0-9]{12}$")
 
 _CHECKS = None
@@ -61,7 +64,7 @@ class Options:
         self.model_info = None
         self.database_factory = None
         self.out_roots = None
-        self.trial_timeout_s = 3600.0
+        self.trial_timeout_s = TRIAL_TIMEOUT_S
         self.host_term_grace_s = 30.0
         self.readiness_s = 30.0
         self.stop_term_s = 10.0
@@ -1143,11 +1146,20 @@ def _mode_of(arm):
     return "plain" if arm == "W3" else "unconditional"
 
 
-def _note_batch_limit(out, invocation):
+def trial_window(options, batch_s):
+    """(timeout, grace, cleanup, need): need is the batch time one trial may use from its start. Small synthetic
+    batches scale grace and cleanup down; the timeout itself is never shortened."""
+    timeout = float(options.trial_timeout_s)
+    grace = min(options.host_term_grace_s, batch_s * 0.1)
+    cleanup = min(45.0, batch_s * 0.15)
+    return timeout, grace, cleanup, timeout + grace + cleanup
+
+
+def _note_batch_limit(out, invocation, detail="batch-seconds elapsed; remaining trials were not started"):
     _STUDY.append_jsonl(out / "attempts.jsonl", {
         "event": "deviation",
         "kind": "batch_limit",
-        "detail": "batch-seconds elapsed; remaining trials were not started",
+        "detail": detail,
         "invocation": invocation,
         "ts": _STUDY.utc_now(),
     })
@@ -1155,6 +1167,16 @@ def _note_batch_limit(out, invocation):
 
 def _run_pending(pending, args, options, state, paths, profiles, manifest, invocation, attempts, rows, route, database_url, batch_s, started, on_mode):
     deadline = started + batch_s
+    timeout, grace, cleanup, need = trial_window(options, batch_s)
+
+    def window_left():
+        if deadline - time.monotonic() >= need:
+            return True
+        _note_batch_limit(state.out, invocation, (
+            f"less than one full trial window ({need:.3f} s = timeout {timeout:.3f} + grace {grace:.3f} + cleanup "
+            f"{cleanup:.3f}) left in the batch; remaining trials were not started"))
+        return False
+
     def should_yield():
         marker = _active_marker(options, {})
         if marker:
@@ -1166,8 +1188,7 @@ def _run_pending(pending, args, options, state, paths, profiles, manifest, invoc
         return False
 
     for trial in pending:
-        if time.monotonic() - started >= batch_s:
-            _note_batch_limit(state.out, invocation)
+        if not window_left():
             return True
         # Re-read both logs. A row, or a start this invocation already wrote,
         # means this id is not started again.
@@ -1181,14 +1202,8 @@ def _run_pending(pending, args, options, state, paths, profiles, manifest, invoc
             on_mode(trial)
         if on_mode is not None and should_yield():
             return True
-        remaining = deadline - time.monotonic()
-        # Reserve time for SIGTERM and restoration. Small synthetic batches
-        # use the same proportions without requiring a full cleanup interval.
-        cleanup = min(45.0, batch_s * 0.15)
-        grace = min(options.host_term_grace_s, batch_s * 0.1)
-        timeout = min(options.trial_timeout_s, remaining - grace - cleanup)
-        if timeout <= 0:
-            _note_batch_limit(state.out, invocation)
+        # Starting the runner for a new mode takes time: check the window again.
+        if on_mode is not None and not window_left():
             return True
         _run_trial(
             trial, args, options, state.out, paths, profiles, manifest, invocation,
@@ -1287,6 +1302,7 @@ def _execute(args, stored_argv, options, state, started):
         "frozen_code_clean": frozen_clean,
         "checker_sha256": checks_mod.checker_sha256(),
         "host_load": {"uptime": checks.get("uptime"), "containers": checks.get("containers")},
+        "trial_timeout_s": float(options.trial_timeout_s),
         "runner": None,
     }
     if args.scenario == "coding":
@@ -1515,6 +1531,9 @@ def main(argv=None, options=None):
     args = parser.parse_args(argv)
     if not 0 < args.batch_seconds <= 3500:
         parser.error("--batch-seconds must be positive and at most 3500")
+    need = trial_window(options, args.batch_seconds)[3]
+    if args.batch_seconds < need:
+        parser.error(f"--batch-seconds {args.batch_seconds:g} is shorter than one trial window ({need:.3f} s)")
     stored = sys.argv if argv is None else argv
     return _drive(args, stored, options, started)
 

@@ -48,6 +48,14 @@ def _read_jsonl(path):
     return [json.loads(line) for line in Path(path).read_text(encoding="utf-8").splitlines() if line.strip()]
 
 
+def _admit_entries(admits):
+    """(reason, diff) per reviewer admit entry: an int n is n invocation_limit admits of distinct diffs, a str item is
+    one invocation_limit admit of that diff, a (reason, diff) item is written as given (e.g. ("reviewed", "d1"))."""
+    if not isinstance(admits, list):
+        return [("invocation_limit", f"d{n}") for n in range(admits)]
+    return [item if isinstance(item, tuple) else ("invocation_limit", item) for item in admits]
+
+
 class World:
     def __init__(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="hf-b33d-checker-"))
@@ -116,8 +124,8 @@ class World:
             _jsonl(directory / "reviewer" / "transcript.jsonl", [{"kind": "response", "call_id": run_id + ":review:1:1",
                                                                   "usage": {"input": 50, "output": 20}}])
             _jsonl(directory / "reviewer" / "reviewer.jsonl", [{"kind": "invocation", "invocation": 1, "tool_calls": 1}] +
-                   [{"kind": "admit", "reason": "invocation_limit", "action_key": f"k{index}", "diff_sha256": diff}
-                    for index, diff in enumerate(admits if isinstance(admits, list) else [f"d{n}" for n in range(admits)])])
+                   [{"kind": "admit", "reason": reason, "action_key": f"k{index}", "diff_sha256": diff}
+                    for index, (reason, diff) in enumerate(_admit_entries(admits))])
         host = {"episode_id": episode_id, "session_id": run_id, "status": status, "cause": None if status == "completed" else "model error",
                 "terminal": "finish" if status == "completed" else "error", "released": {"workspace_id": "w" + run_id[-12:], "epoch": 1}}
         (directory / "host-result.json").write_text(json.dumps(host))
@@ -706,6 +714,20 @@ class ReviewR2Tests(_Case):
                 item["reviewer_unreviewed_admits"] = 7
         _jsonl(raw / "rows.jsonl", rows)
         self.assertRejected("all", "dry-run", "retry-header/E3: reviewer_unreviewed_admits 7 != recomputed 2")
+
+    def test_reviewed_admissions_are_not_counted(self):
+        # B3.3d review r3 R3-1: real E3 journals are mostly admit/reviewed entries (a finish on a candidate the reviewer
+        # already reviewed). Only admit/invocation_limit entries count, so dropping the reason filter fails here.
+        raw = self.world.raw("dry-a", DRY, "dry-run", "all", admits={
+            "retry-header/E3": [("reviewed", "d1")] * 11 + [("reviewed", "d2")],
+            "window-admission/E3": [("reviewed", "d3")] * 3 + ["d4", ("reviewed", "d4"), "d4"],
+        })
+        summary, _ = self.world.summary("all", "dry-run", [raw])
+        rows = {row["episode_id"]: row for row in _read_jsonl(raw / "rows.jsonl")}
+        self.assertEqual(rows["retry-header/E3"]["reviewer_unreviewed_admits"], 0)
+        self.assertEqual(rows["window-admission/E3"]["reviewer_unreviewed_admits"], 1)
+        self.assertEqual(summary["profiles"]["E3"]["reviewer_unreviewed_admits"], 1)
+        self.assertEqual(self.problems("all", "dry-run"), [])
 
     def rerun(self, population, partition, episodes, rerun):
         keep = [episode for episode in episodes if episode != rerun]

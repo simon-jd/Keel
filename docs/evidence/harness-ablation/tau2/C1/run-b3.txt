@@ -1,0 +1,36 @@
+start 2026-12-04T22:03:54Z head 2af46f8798ad1fffa86951b0863337f66c941bd4
+nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
++ bash bench/eval-driver/run-until-done.sh matrix-run ~/Desktop/holdfast-data/eval/tau2/C1/manifest.json ~/Desktop/holdfast-data/eval/tau2/C1/results.jsonl --artifacts ~/Desktop/holdfast-data/eval/tau2/C1/artifacts --max-batches 1 -- PROFILE=C1
+{"event": "driver_batch_started", "batch": 1, "artifacts": "~/Desktop/holdfast-data/eval/tau2/C1/artifacts", "log": "~/Desktop/holdfast-data/eval/tau2/C1/driver-logs/batch-20261204T220354Z-1.txt", "command": ["make", "-s", "matrix-run", "MANIFEST=~/Desktop/holdfast-data/eval/tau2/C1/manifest.json", "RESULTS=~/Desktop/holdfast-data/eval/tau2/C1/results.jsonl", "ARTIFACTS=~/Desktop/holdfast-data/eval/tau2/C1/artifacts", "PROFILE=C1"]}
+{"event": "vllm_ready", "elapsed_seconds": 25, "project_and_images_bytes": 260222976, "rss_bytes": 3186098176}
+{"event": "job_finished", "job_id": 35, "status": "completed", "reward": 0.0, "calls": 92, "latency_ms": 51018}
+{"event": "job_finished", "job_id": 36, "status": "completed", "reward": 0.0, "calls": 16, "latency_ms": 10486}
+{"event": "job_finished", "job_id": 37, "status": "completed", "reward": 0.0, "calls": 90, "latency_ms": 40335}
+{"event": "job_finished", "job_id": 38, "status": "completed", "reward": 1.0, "calls": 19, "latency_ms": 9638}
+{"event": "job_finished", "job_id": 39, "status": "completed", "reward": 0.0, "calls": 13, "latency_ms": 7025}
+{"event": "job_finished", "job_id": 40, "status": "completed", "reward": 0.0, "calls": 7, "latency_ms": 4578}
+{"event": "job_finished", "job_id": 41, "status": "completed", "reward": 1.0, "calls": 14, "latency_ms": 6855}
+{"event": "job_finished", "job_id": 42, "status": "completed", "reward": 0.0, "calls": 60, "latency_ms": 51254}
+{"event": "job_finished", "job_id": 43, "status": "completed", "reward": 0.0, "calls": 91, "latency_ms": 21291}
+{"event": "job_finished", "job_id": 44, "status": "completed", "reward": 0.0, "calls": 33, "latency_ms": 30678}
+{"event": "job_finished", "job_id": 45, "status": "completed", "reward": 1.0, "calls": 9, "latency_ms": 8382}
+{"event": "job_finished", "job_id": 46, "status": "completed", "reward": 1.0, "calls": 7, "latency_ms": 6024}
+{"event": "job_finished", "job_id": 47, "status": "completed", "reward": 0.0, "calls": 94, "latency_ms": 86993}
+{"event": "job_finished", "job_id": 48, "status": "completed", "reward": 0.0, "calls": 8, "latency_ms": 4993}
+{"event": "job_finished", "job_id": 49, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 17873}
+{"event": "job_finished", "job_id": 50, "status": "completed", "reward": 0.0, "calls": 10, "latency_ms": 6421}
+{"event": "job_finished", "job_id": 51, "status": "completed", "reward": 0.0, "calls": 93, "latency_ms": 20640}
+{"event": "job_finished", "job_id": 52, "status": "completed", "reward": 0.0, "calls": 87, "latency_ms": 59341}
+{"event": "job_finished", "job_id": 53, "status": "completed", "reward": 0.0, "calls": 9, "latency_ms": 6589}
+{"event": "job_finished", "job_id": 54, "status": "completed", "reward": 1.0, "calls": 13, "latency_ms": 7105}
+{"event": "job_finished", "job_id": 55, "status": "completed", "reward": 1.0, "calls": 5, "latency_ms": 3944}
+{"event": "job_finished", "job_id": 56, "status": "completed", "reward": 1.0, "calls": 10, "latency_ms": 6544}
+{"event": "job_finished", "job_id": 57, "status": "completed", "reward": 0.0, "calls": 84, "latency_ms": 104377}
+{"event": "job_finished", "job_id": 58, "status": "completed", "reward": 0.0, "calls": 93, "latency_ms": 154591}
+{"event": "job_finished", "job_id": 59, "status": "incomplete", "reward": null, "calls": 25, "latency_ms": 13680}
+{"event": "batch_finished", "new_jobs": 25, "remaining": 391}
+{"event": "batch_cleanup", "peak_rss_bytes": 4041175040, "peak_scoped_disk_bytes": 261017600, "last_resource_snapshot": {"disk": {"project": "holdfast", "project_bytes": 261017600, "image_bytes": 6368013710, "volume_bytes": null, "container_writable_bytes": 24576, "planned_bytes": 0, "docker_root": "/var/lib/docker", "docker_bytes_counted": false, "total_bytes": 261017600, "limit_bytes": 16000000000, "admitted": true, "missing_images_not_pulled": [], "note": "Docker images/volumes/layers count at full size only when Docker data is on the project filesystem (volume_bytes is null when they do not count and were not sized); shared HF cache excluded."}, "memory": {"batch_rss_bytes": 3537518592, "other_native_rss_bytes": 12337152, "other_container_reserved_bytes": 536870912, "auxiliary_rss_bytes": 221200384, "processes": [{"pid": 378020, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 3928064}, {"pid": 380827, "name": "bash", "classification": "native_project_process", "rss_bytes": 3919872}, {"pid": 380828, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 2478080}, {"pid": 380832, "name": "python3", "classification": "inspection_auxiliary", "rss_bytes": 58859520}, {"pid": 380986, "name": "make", "classification": "inspection_auxiliary", "rss_bytes": 44744704}, {"pid": 380999, "name": "sh", "classification": "inspection_auxiliary", "rss_bytes": 44007424}, {"pid": 381017, "name": "python3", "classification": "inspection_auxiliary", "rss_bytes": 67182592}, {"pid": 659019, "name": "sleep", "classification": "native_project_process", "rss_bytes": 8417280}], "other_reserved_bytes": 770408448}}, "seconds": 822, "owned_processes_stopped": true, "span_file": "<span file omitted>"}
+{"event": "driver_batch_finished", "batch": 1, "exit_code": 0, "remaining": 391, "new_terminal_rows": 24, "artifact_limits": []}
+{"event": "driver_stopped", "reason": "max_batches", "max_batches": 1}
+exit 5 end 2026-12-04T22:17:36Z
+gpu-lock wait before post-admit: 0 s
