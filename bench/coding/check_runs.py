@@ -313,10 +313,20 @@ def score_episode(directory):
         "tool_calls": tool_calls,
         "tokens": tokens,
         "reviewer_invocations": len(invocations),
-        # Distinct candidates admitted without a review after maxInvocations reviews (E3.json).
-        "reviewer_unreviewed_admits": sum(1 for entry in journal
-                                          if entry.get("kind") == "admit" and entry.get("reason") == "invocation_limit"),
+        "reviewer_unreviewed_admits": unreviewed_admits(journal),
     }
+
+
+def unreviewed_admits(journal):
+    """Distinct candidates admitted without a review after maxInvocations reviews (E3.json). The reviewer logs an
+    admit on every finish over the limit, also a repeated finish on the same diff, so this counts distinct
+    diff_sha256 values (review r2 R2-1); an admit without a diff hash counts on its own."""
+    seen = set()
+    for index, entry in enumerate(journal):
+        if entry.get("kind") == "admit" and entry.get("reason") == "invocation_limit":
+            diff = entry.get("diff_sha256")
+            seen.add(diff if isinstance(diff, str) and diff else ("unhashed", index))
+    return len(seen)
 
 
 def counts_as_pass(row):
@@ -648,10 +658,15 @@ def _check_bindings(episode, row, episode_dir, attempts, problems):
 
 
 def _check_attempts(loaded, population, by_id, mode, problems):
-    """Every prepared or started id belongs to the population and every started id has a terminal row (review r1 R1-4)."""
+    """Every prepared or started id belongs to the population and every started id has a terminal row (review r1 R1-4)
+    in the raw directory that started it. An episode started in a second raw directory is a rerun, which the driver
+    never makes (it resumes in the same --out and closes an unfinished start there), so it is rejected rather than
+    only listed in the summary's retried (review r2 R2-2)."""
     pop = set(population)
     reported = set()
+    started_in = {}
     for item in loaded:
+        own_rows = {row.get("episode_id") for row in item["rows"] if isinstance(row, dict)}
         for record in item["attempts"]:
             if not isinstance(record, dict) or record.get("event") not in ("prepare", "start"):
                 continue
@@ -672,9 +687,20 @@ def _check_attempts(loaded, population, by_id, mode, problems):
                 if refusal:
                     reported.add((episode, "refusal"))
                     problems.append(f"{episode}: {refusal}")
-            if event == "start" and episode not in by_id and (episode, "row") not in reported:
-                reported.add((episode, "row"))
-                problems.append(f"{episode}: start record without a terminal row")
+            if event == "start":
+                directories = started_in.setdefault(episode, [])
+                if item["text"] not in directories:
+                    directories.append(item["text"])
+                if episode not in by_id and (episode, "row") not in reported:
+                    reported.add((episode, "row"))
+                    problems.append(f"{episode}: start record without a terminal row")
+                elif episode in by_id and episode not in own_rows and (episode, "own-row", item["text"]) not in reported:
+                    reported.add((episode, "own-row", item["text"]))
+                    problems.append(f"{episode}: start record without a terminal row in its raw directory {item['text']}")
+    for episode, directories in started_in.items():
+        if len(directories) > 1:
+            problems.append(f"{episode}: started in {len(directories)} raw directories ({', '.join(directories)}); "
+                            "a rerun in another raw directory is not a resume")
 
 
 def _check_rows(loaded, population, partition, mode, problems):

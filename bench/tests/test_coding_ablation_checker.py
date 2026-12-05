@@ -116,7 +116,8 @@ class World:
             _jsonl(directory / "reviewer" / "transcript.jsonl", [{"kind": "response", "call_id": run_id + ":review:1:1",
                                                                   "usage": {"input": 50, "output": 20}}])
             _jsonl(directory / "reviewer" / "reviewer.jsonl", [{"kind": "invocation", "invocation": 1, "tool_calls": 1}] +
-                   [{"kind": "admit", "reason": "invocation_limit"}] * admits)
+                   [{"kind": "admit", "reason": "invocation_limit", "action_key": f"k{index}", "diff_sha256": diff}
+                    for index, diff in enumerate(admits if isinstance(admits, list) else [f"d{n}" for n in range(admits)])])
         host = {"episode_id": episode_id, "session_id": run_id, "status": status, "cause": None if status == "completed" else "model error",
                 "terminal": "finish" if status == "completed" else "error", "released": {"workspace_id": "w" + run_id[-12:], "epoch": 1}}
         (directory / "host-result.json").write_text(json.dumps(host))
@@ -674,6 +675,57 @@ class ReviewR1RegisteredTests(_Case):
         target = self.world.root / "workloads" / "coding" / "reviewer.ts"
         target.write_text(target.read_text() + "\n// changed\n")
         self.assertRejected("1", "registered", "frozen file changed: workloads/coding/reviewer.ts")
+
+
+def _first_attempt(episode, invocation):
+    """The records the driver writes for a started episode before its row: prepare, start, host_exit, released."""
+    return [
+        {"event": "prepare", "episode_id": episode, "trial_id": episode, "workspace_id": "ws-first", "tenant": "coding-ablation",
+         "run_id": "11111111-1111-4111-8111-111111111111", "invocation": invocation, "ts": "t"},
+        {"event": "start", "episode_id": episode, "attempt": 1, "invocation": invocation, "ts": "t0", "pid": 1},
+        {"event": "host_exit", "episode_id": episode, "kind": "exit", "code": 0, "wall_s": 70.0, "invocation": invocation, "ts": "t1"},
+        {"event": "released", "episode_id": episode, "trial_id": episode, "workspace_id": "ws-first", "epoch": 1,
+         "invocation": invocation, "ts": "t2", "by": "driver"},
+    ]
+
+
+class ReviewR2Tests(_Case):
+    """Rejections added for codex/reviews/B3.3d-r2.md (R2-1, R2-2)."""
+
+    def test_unreviewed_admissions_count_distinct_candidates(self):
+        # R2-1: repeated finish calls on one unreviewed candidate log one admit each; the count is of distinct diffs.
+        raw = self.world.raw("dry-a", DRY, "dry-run", "all", admits={"retry-header/E3": ["d4"] * 6 + ["d5"]})
+        summary, _ = self.world.summary("all", "dry-run", [raw])
+        row = next(row for row in _read_jsonl(raw / "rows.jsonl") if row["episode_id"] == "retry-header/E3")
+        self.assertEqual(row["reviewer_unreviewed_admits"], 2)
+        self.assertEqual(summary["profiles"]["E3"]["reviewer_unreviewed_admits"], 2)
+        self.assertEqual(self.problems("all", "dry-run"), [])
+        rows = _read_jsonl(raw / "rows.jsonl")
+        for item in rows:
+            if item["episode_id"] == "retry-header/E3":
+                item["reviewer_unreviewed_admits"] = 7
+        _jsonl(raw / "rows.jsonl", rows)
+        self.assertRejected("all", "dry-run", "retry-header/E3: reviewer_unreviewed_admits 7 != recomputed 2")
+
+    def rerun(self, population, partition, episodes, rerun):
+        keep = [episode for episode in episodes if episode != rerun]
+        first = self.world.raw("first", keep, population, partition, passed=lambda episode: False)
+        _jsonl(first / "attempts.jsonl", _read_jsonl(first / "attempts.jsonl") + _first_attempt(rerun, "inv-first"))
+        second = self.world.raw("second", [rerun], population, partition, passed=lambda episode: True)
+        summary, _ = self.world.summary(partition, population, [first, second])
+        self.assertEqual(summary["retried"], [rerun])
+        problems = self.problems(partition, population)
+        for fragment in (f"{rerun}: start record without a terminal row in its raw directory",
+                         f"{rerun}: started in 2 raw directories"):
+            self.assertTrue(any(fragment in problem for problem in problems), (fragment, problems))
+
+    def test_dry_run_episode_rerun_in_another_raw_directory(self):
+        # R2-2: an episode abandoned in one raw directory and run again in another is a second attempt, not a resume.
+        self.rerun("dry-run", "all", DRY, "retry-header/E3")
+
+    def test_registered_episode_rerun_in_another_raw_directory(self):
+        self.world.prereg()
+        self.rerun("registered", "1", check_runs.episode_ids_for(check_runs.PARTITION_1), "subscriber-acks/E0")
 
 
 if __name__ == "__main__":
