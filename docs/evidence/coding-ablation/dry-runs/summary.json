@@ -1,0 +1,349 @@
+{
+  "study": "coding-ablation",
+  "partition": "all",
+  "population": "dry-run",
+  "raw_output": [
+    "~/Desktop/holdfast-data/eval/coding-ablation/dry-runs/dev-20261205d"
+  ],
+  "invocations": [
+    {
+      "invocation": "a09cf222ce014e8d9f4f99bb1e851a5a",
+      "partition": "all",
+      "population": "dry-run",
+      "git_sha": "54e96bef1e7dda2440688b46df599e17f16ddf0e",
+      "argv": [
+        "bench/coding/run_forge_tasks.py",
+        "--split",
+        "dev",
+        "--profile",
+        "E0,E1,E2,E3",
+        "--partition",
+        "all",
+        "--out",
+        "~/Desktop/holdfast-data/eval/coding-ablation/dry-runs/dev-20261205d",
+        "--batch-seconds",
+        "3500",
+        "--summary",
+        "docs/evidence/coding-ablation/dry-runs/summary.json"
+      ],
+      "runner": {
+        "tree_binary_sha256": "ecf5c026aa9248e742c22c8867475664ec4adbc6fbb58e4b87869ddce5773a84",
+        "modes": [
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "unreleased_leases": [
+          [
+            "slot-001",
+            "fault-e1ab50cc49c7"
+          ]
+        ],
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "started_at": "2026-12-05T14:46:33Z",
+      "ended_at": "2026-12-05T14:50:10Z",
+      "host_load": {
+        "uptime": "06:46:32 up 27 days,  7:24,  6 users,  load average: 4.44, 3.91, 4.23",
+        "containers": 11
+      },
+      "episode_timeout_s": 1800.0
+    }
+  ],
+  "episode_ids": [
+    "retry-header/E0",
+    "retry-header/E1",
+    "retry-header/E2",
+    "retry-header/E3",
+    "window-admission/E0",
+    "window-admission/E1",
+    "window-admission/E2",
+    "window-admission/E3"
+  ],
+  "retried": [],
+  "n_rows": 8,
+  "git_sha": [
+    "54e96bef1e7dda2440688b46df599e17f16ddf0e"
+  ],
+  "profile_sha256": {
+    "E0": "d9f9034eb12d74a2c8d44663fc1b63257d4b1bd53e02bb24a8d5214bde2b2c0e",
+    "E1": "8322801b3a2fafe344ab2d00eb3c7aace5d6987cc88d1aa59b4ef5d6e34d5d18",
+    "E2": "cb25a24f7f572445d86fc278b5dbefbe0d996356b303d7555d01801eff901713",
+    "E3": "451458247117582061ba2a8c81f5c54076861ebf0852c3e4693c139eb63b8d02"
+  },
+  "route": [
+    "qwen3-14b-awq"
+  ],
+  "model_revision": [
+    "31c69efc29464b6bb0aee1398b5a7b50a99340c3"
+  ],
+  "vllm_version": [
+    "0.17.1+cu130"
+  ],
+  "runner_binary_sha256": [
+    "ecf5c026aa9248e742c22c8867475664ec4adbc6fbb58e4b87869ddce5773a84"
+  ],
+  "profiles": {
+    "E0": {
+      "n": 2,
+      "passed": 0,
+      "failed": 2,
+      "unverified": 0,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.0,
+        0.6576197725
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 0,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 34,
+        "compaction": 0,
+        "reviewer": 0,
+        "total": 34
+      },
+      "tool_calls": {
+        "root": 32,
+        "reviewer": 0,
+        "total": 32
+      },
+      "tokens": {
+        "root": {
+          "prompt": 59833,
+          "completion": 1629
+        },
+        "reviewer": {
+          "prompt": 0,
+          "completion": 0
+        },
+        "total": {
+          "prompt": 59833,
+          "completion": 1629
+        }
+      },
+      "wall_s": {
+        "total": 38.1957140598,
+        "median": 19.0978570299,
+        "max": 22.1510414518,
+        "per_episode": {
+          "retry-header/E0": 16.0446726079,
+          "window-admission/E0": 22.1510414518
+        }
+      }
+    },
+    "E1": {
+      "n": 2,
+      "passed": 0,
+      "failed": 2,
+      "unverified": 0,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.0,
+        0.6576197725
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 0,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 34,
+        "compaction": 0,
+        "reviewer": 0,
+        "total": 34
+      },
+      "tool_calls": {
+        "root": 32,
+        "reviewer": 0,
+        "total": 32
+      },
+      "tokens": {
+        "root": {
+          "prompt": 59496,
+          "completion": 1175
+        },
+        "reviewer": {
+          "prompt": 0,
+          "completion": 0
+        },
+        "total": {
+          "prompt": 59496,
+          "completion": 1175
+        }
+      },
+      "wall_s": {
+        "total": 41.4531047987,
+        "median": 20.7265523993,
+        "max": 21.7551166317,
+        "per_episode": {
+          "retry-header/E1": 19.6979881669,
+          "window-admission/E1": 21.7551166317
+        }
+      }
+    },
+    "E2": {
+      "n": 2,
+      "passed": 0,
+      "failed": 2,
+      "unverified": 0,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.0,
+        0.6576197725
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 0,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 28,
+        "compaction": 0,
+        "reviewer": 0,
+        "total": 28
+      },
+      "tool_calls": {
+        "root": 24,
+        "reviewer": 0,
+        "total": 24
+      },
+      "tokens": {
+        "root": {
+          "prompt": 51498,
+          "completion": 1395
+        },
+        "reviewer": {
+          "prompt": 0,
+          "completion": 0
+        },
+        "total": {
+          "prompt": 51498,
+          "completion": 1395
+        }
+      },
+      "wall_s": {
+        "total": 40.8566498314,
+        "median": 20.4283249157,
+        "max": 20.6024069902,
+        "per_episode": {
+          "retry-header/E2": 20.6024069902,
+          "window-admission/E2": 20.2542428412
+        }
+      }
+    },
+    "E3": {
+      "n": 2,
+      "passed": 0,
+      "failed": 2,
+      "unverified": 0,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.0,
+        0.6576197725
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 2,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 78,
+        "compaction": 0,
+        "reviewer": 2,
+        "total": 80
+      },
+      "tool_calls": {
+        "root": 74,
+        "reviewer": 0,
+        "total": 74
+      },
+      "tokens": {
+        "root": {
+          "prompt": 524603,
+          "completion": 2432
+        },
+        "reviewer": {
+          "prompt": 2156,
+          "completion": 298
+        },
+        "total": {
+          "prompt": 526759,
+          "completion": 2730
+        }
+      },
+      "wall_s": {
+        "total": 94.6952513237,
+        "median": 47.3476256619,
+        "max": 59.9172190749,
+        "per_episode": {
+          "retry-header/E3": 34.7780322488,
+          "window-admission/E3": 59.9172190749
+        }
+      }
+    }
+  },
+  "mcnemar": [
+    {
+      "pair": [
+        "E0",
+        "E1"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 0,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E0",
+        "E2"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 0,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E0",
+        "E3"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 0,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E1",
+        "E2"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 0,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E1",
+        "E3"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 0,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E2",
+        "E3"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 0,
+      "p": 1.0
+    }
+  ]
+}
