@@ -42,10 +42,24 @@ The handle is stored in `mcp_tasks` (`kind = 'vendor_handle'`, keyed by Holdfast
    is not re-issued, and the call fails with `HANDLE_LOST`. An `issuing` row left by a crash right before the call also
    counts as a possible duplicate. The count is an upper bound.
 4. A start call that gets an answer is not a lost reply. If Snowflake refuses it (a tool error or a JSON-RPC error), the
-   row fails at once with `VENDOR_REJECTED: <reason>`: nothing is re-issued and no duplicate is counted. A reply without a `run_id` fails with
-   `VENDOR_REPLY_INVALID`. Only failures where no answer arrived (timeouts, closed or reset connections, connect
-   failures) take the re-issue path. The shared pool rethrows HTTP error responses without their status code, so an HTTP
-   error on the start call cannot be told apart from a gateway failure and is treated as a lost reply. Every failed start
+   row fails at once with `VENDOR_REJECTED: <reason>`: nothing is re-issued and no duplicate is counted. A reply without
+   a `run_id` fails with `VENDOR_REPLY_INVALID`. Failures where no answer arrived take the re-issue path: timeouts,
+   closed or reset connections, and connect failures, including the ones raised while the pool reconnects before
+   sending. Every reconnect opens with a `server/discover` probe, so a probe that fails on the network, times out, gets
+   an unusable reply or an HTTP 5xx, or loses its transport is a lost reply too; a 401 or 403 on the probe is
+   Snowflake's answer and fails as `VENDOR_REJECTED`. `classifyStartError` recognises transport failures by how node,
+   undici and the MCP client library start their messages, so a refusal that merely mentions a timeout stays a refusal.
+   The shared pool rethrows HTTP error responses to calls without their status code, so an HTTP error on the start call
+   cannot be told apart from a gateway failure and is treated as a lost reply.
+   The pool raises a bare `MCP_CALL_FAILED` both when its slot is gone (the pool was closed) and when a reply arrived
+   that it cannot read (a tool error without text, or a result without text content). The two are told apart with an
+   MCP `ping` through the pool: the pool fails it with a bare `MCP_CALL_FAILED` (before sending anything) only when the
+   slot is gone, and with `POOL_CLOSED` only while shutting down. A ping that the server refuses or that is lost on the
+   network still means the slot was there. An unreadable reply fails as `VENDOR_REJECTED: MCP_CALL_FAILED` and is not
+   re-issued; a run it may have started is not polled.
+   If the pool has been closed, nothing was sent: the issue counted before the call is taken back, the error text is
+   kept in `result_json.closed_error`, the row stays `issuing` and the error is rethrown, so the next process makes
+   that issue itself (a re-issue only if an earlier issue may have been sent, as in item 3). Every other failed start
    keeps its error text (bearer values and token-like strings removed) in `result_json.last_error`.
 
 Snowflake's documentation lists five run states for `ASYNC_AGENT_RUN_STATUS`: `in_progress`, `input_required`,
@@ -63,7 +77,11 @@ same call id gets `HANDLE_MISMATCH`.
   handles). It covers: protocol negotiation; handle persisted before the first poll, then polled to completion;
   SIGKILL of a real child process while polling, then resume without a second agent run; a lost reply re-issued once and
   counted; no third issue after a second lost reply; a refused start (tool error and JSON-RPC error) failing at once with
-  the vendor's reason; the question binding; and the single-driver lock.
+  the vendor's reason; how start failures are classified, a start that fails while the pool reconnects, a reconnect
+  whose `server/discover` probe gets HTTP 503, a start answered with an empty tool error or without text content (also
+  when the server does not list the agent tool, and when the slot probe is lost on the network), and a pool closed
+  before or during the start leaving the handle for a restart; a reply without a `run_id`; an unknown run state kept on
+  a row that stays `running`; the question binding; and the single-driver lock.
 - `test/snowflake.real.test.ts` runs the same cases against the account, plus a background run on a `2025-11-25` pool
   session (the pool's fallback branch) and the 10-question sample. It counts agent
   runs from Snowflake's query history, where every agent run tags its queries `cortex-agent-<uuid>`. The lost reply is

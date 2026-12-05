@@ -27,6 +27,24 @@ export interface FakeSnowflake {
   rejectWith: 'tool' | 'rpc';
   /** Agent starts refused so far (none of them started a run). */
   rejectedStarts: number;
+  /** The next N agent starts register their run but reply without a run_id. */
+  startsWithoutRunId: number;
+  /** The next N agent starts are answered with a tool error that has no content (no run is started). */
+  emptyErrorStarts: number;
+  /** The next N agent starts register their run and reply with structuredContent only (no text content). */
+  startsWithoutText: number;
+  /** Agent starts register their run, then wait this long before replying. */
+  startDelayMs: number;
+  /** The next N requests of any kind have their connection destroyed before any reply byte. */
+  dropRequests: number;
+  /** The next N `server/discover` probes are answered with HTTP 503, as a gateway in front of the server would. */
+  failDiscover: number;
+  /** The next N `ping` requests have their connection destroyed before any reply byte. */
+  dropPings: number;
+  /** When set, tools/list leaves the agent tool out (as if it were listed on a later page). */
+  hideAgentTool: boolean;
+  /** When set, every status poll answers with this status instead of the run's own. */
+  statusOverride?: string | undefined;
   /** A run completes on its N-th status poll (0 = only when complete() is called). */
   completeAfterPolls: number;
   /** Awaited on every status poll, after the poll was counted and before the reply is sent. */
@@ -55,7 +73,8 @@ export async function fakeSnowflake(opts: { completeAfterPolls?: number } = {}):
   let thread = 9000;
   const state: Omit<FakeSnowflake, 'url' | 'close' | 'complete'> = {
     agentStarts: [], runs: new Map(), initializeVersions: [], unauthorized: 0, dropStartReplies: 0,
-    rejectStarts: 0, rejectWith: 'tool', rejectedStarts: 0,
+    rejectStarts: 0, rejectWith: 'tool', rejectedStarts: 0, startsWithoutRunId: 0, emptyErrorStarts: 0, startsWithoutText: 0,
+    dropRequests: 0, failDiscover: 0, dropPings: 0, hideAgentTool: false, startDelayMs: 0,
     completeAfterPolls: opts.completeAfterPolls ?? 0,
   };
 
@@ -63,6 +82,9 @@ export async function fakeSnowflake(opts: { completeAfterPolls?: number } = {}):
     if (req.headers.authorization !== `Bearer ${FAKE_TOKEN}`) { state.unauthorized++; res.writeHead(401).end(); return; }
     if (req.method !== 'POST') { res.writeHead(405, { Allow: 'POST' }).end(); return; }
     const msg = await body(req) as { id?: number | string; method?: string; params?: Record<string, unknown> };
+    if (state.dropRequests > 0) { state.dropRequests -= 1; req.socket.destroy(); return; }
+    if (msg.method === 'server/discover' && state.failDiscover > 0) { state.failDiscover -= 1; res.writeHead(503).end('upstream connect error'); return; }
+    if (msg.method === 'ping' && state.dropPings > 0) { state.dropPings -= 1; req.socket.destroy(); return; }
     if (msg.id === undefined) { res.writeHead(202).end(); return; }
     const reply = (result: unknown) => sse(res, { jsonrpc: '2.0', id: msg.id, result });
     const fail = (code: number, message: string) => sse(res, { jsonrpc: '2.0', id: msg.id, error: { code, message } });
@@ -83,7 +105,7 @@ export async function fakeSnowflake(opts: { completeAfterPolls?: number } = {}):
       case 'tools/list': {
         const text = { type: 'object', properties: { text: { type: 'string' }, background: { type: 'boolean' }, thread_id: { type: 'string' }, parent_message_id: { type: 'string' } }, required: ['text'] };
         reply({ tools: [
-          { name: FAKE_AGENT_TOOL, title: 'Sponsor wage agent', description: 'Answers questions over the LCA semantic view.', inputSchema: text, annotations: { readOnlyHint: true, openWorldHint: false } },
+          ...state.hideAgentTool ? [] : [{ name: FAKE_AGENT_TOOL, title: 'Sponsor wage agent', description: 'Answers questions over the LCA semantic view.', inputSchema: text, annotations: { readOnlyHint: true, openWorldHint: false } }],
           // Like the managed server on 2025-11-25: the generated run-management tools are listed after the agent.
           ...['ASYNC_AGENT_RUN_STATUS', 'AGENT_RUN_RESULT', 'ASYNC_AGENT_RUN_CANCEL'].map(name => ({ name, description: `Background run: ${name}`, inputSchema: { type: 'object', properties: { run_id: { type: 'string' } }, required: ['run_id'] } })),
         ] });
@@ -101,11 +123,15 @@ export async function fakeSnowflake(opts: { completeAfterPolls?: number } = {}):
             else reply({ content: [{ type: 'text', text: why }], isError: true });
             return;
           }
+          if (state.emptyErrorStarts > 0) { state.emptyErrorStarts -= 1; state.rejectedStarts += 1; reply({ content: [], isError: true }); return; }
           thread += 1;
           const run: FakeRun = { runId: `${thread}-1`, threadId: String(thread), text: String(args['text'] ?? ''), status: 'in_progress', statusPolls: 0, resultReads: 0 };
           state.agentStarts.push(run);
           state.runs.set(run.runId, run);
+          if (state.startDelayMs > 0) await new Promise(resolve => setTimeout(resolve, state.startDelayMs));
           if (state.dropStartReplies > 0) { state.dropStartReplies -= 1; req.socket.destroy(); return; }
+          if (state.startsWithoutText > 0) { state.startsWithoutText -= 1; reply({ content: [], structuredContent: { run_id: run.runId, thread_id: run.threadId, status: 'in_progress' } }); return; }
+          if (state.startsWithoutRunId > 0) { state.startsWithoutRunId -= 1; reply(toolResult({ thread_id: run.threadId, status: 'in_progress' })); return; }
           reply(toolResult({ run_id: run.runId, thread_id: run.threadId, status: 'in_progress', next_step: 'ASYNC_AGENT_RUN_STATUS' }));
           return;
         }
@@ -115,6 +141,7 @@ export async function fakeSnowflake(opts: { completeAfterPolls?: number } = {}):
           run.statusPolls += 1;
           if (state.completeAfterPolls > 0 && run.status === 'in_progress' && run.statusPolls >= state.completeAfterPolls) run.status = 'completed';
           await state.onStatusPoll?.(run);
+          if (state.statusOverride !== undefined) { reply(toolResult({ run_id: run.runId, status: state.statusOverride })); return; }
           reply(toolResult({ run_id: run.runId, status: run.status, next_step: run.status === 'completed' ? 'AGENT_RUN_RESULT' : 'ASYNC_AGENT_RUN_STATUS' }));
           return;
         }

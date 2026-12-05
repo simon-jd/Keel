@@ -57,7 +57,9 @@ of every file under `workloads/data` at the time of the run. After the run these
 `snowflake/credits.ts` (agent timestamps written as ISO 8601); `test/snowflake.test.ts` and
 `test/fixtures/fakeSnowflakeMcp.ts` (a made-up account name in the endpoint unit test, and local tests added after code
 review); `snowflake/backgroundRun.ts`, after code review, only in how a failed start call is handled (a refusal now
-fails at once with the vendor's reason instead of being re-issued) and in recording an unknown run status, so the path
+fails at once with the vendor's reason instead of being re-issued; in a follow-up, failures while the pool reconnects
+count as lost replies, a closed pool leaves the handle for a restart without counting an issue it never sent, and a
+reply the pool cannot read is not re-issued) and in recording an unknown run status, so the path
 the sample took (one start reply with a handle, then polls to `completed`) is unchanged; `snowflake/sample.ts` and
 `test/snowflake.real.test.ts` (the 2025-11-25 pool-session case and a `median` helper). The sample originally reported
 the upper median (12860 ms); after review the median in `snowflake-sample.json` was recomputed from its `rows` as the

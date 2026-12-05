@@ -11,9 +11,12 @@
 //      re-issued: the call fails with HANDLE_LOST.
 //   4. A reply that did arrive and refuses the call (tool error, JSON-RPC error) or carries no run_id is not a lost
 //      reply: the row fails at once with the vendor's reason, nothing is re-issued and no duplicate is counted.
+//   5. A closed pool sends nothing: the issue counted in step 1 is taken back, the row stays `issuing` and the error is
+//      rethrown, so the next process makes the issue (or the one re-issue) itself.
 // One process drives a call at a time: a session advisory lock, which Postgres drops when the process dies.
 import { createHash } from 'node:crypto';
 import { Client } from 'pg';
+import { z } from 'zod';
 import type { McpClientPool } from 'mcp-common/clientPool';
 
 export const STATUS_TOOL = 'ASYNC_AGENT_RUN_STATUS';
@@ -70,14 +73,55 @@ function body(out: { text: string; structured: unknown }): Record<string, unknow
   return parsed as Record<string, unknown>;
 }
 
-// Failures that mean no reply reached us: the request may or may not have started a run. Everything else thrown by
-// the agent call is a reply that arrived (a tool error, a JSON-RPC error, or a reply without a run_id).
-// The shared pool rethrows transport and HTTP errors as `MCP_CALL_FAILED: <message>` without the HTTP status, so an
-// HTTP error response ("Error POSTing to endpoint") cannot be told apart from a gateway failure and is treated as lost.
-const NO_REPLY = /^(MCP_CONNECT_FAILED|POOL_CLOSED)\b|^MCP_CALL_FAILED: .*(fetch failed|ECONN|EPIPE|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|UND_ERR|socket hang up|other side closed|terminated|connection closed|not connected|session not found|timed out|timeout|aborted|Error POSTing to endpoint|Failed to open SSE stream|SSE stream disconnected|Unexpected content type)/i;
+// How a failed start call ended. The shared pool reports failures as plain messages:
+// - `MCP_CALL_FAILED: <text>` for a failed call, where <text> is either a transport or client-library message or the
+//   message of a JSON-RPC error that Snowflake returned;
+// - <text> alone for a tool error (`isError`), and for a failure while the pool (re)connects before sending, which
+//   happens outside the pool's prefixing;
+// - `MCP_CONNECT_FAILED` or `POOL_CLOSED`;
+// - a bare `MCP_CALL_FAILED`, both when the pool's slot is gone after close (nothing was sent) and when a reply arrived
+//   that the pool could not read (a tool error without text, or a result without text content).
+// A text is a transport failure when it starts the way node, undici or the MCP client library start theirs; anything
+// else came from Snowflake. Every (re)connect opens with a server/discover probe, so the client library's probe
+// failures (network error, timeout, unusable reply, HTTP 5xx, transport closed) are transport failures too; a 401 or 403
+// on the probe is Snowflake's answer. The pool drops HTTP status codes of calls, so an HTTP error response ("Error
+// POSTing to endpoint") cannot be told apart from a gateway failure and is treated as lost.
+const TRANSPORT = /^(?:(?:connect|read|write|getaddrinfo) )?(?:fetch failed|ECONN\w*|EPIPE|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|UND_ERR\w*|socket hang up|other side closed|terminated|connection closed|not connected|session not found|request timed out|(?:the|this) operation was aborted|Error POSTing to endpoint|Failed to open SSE stream|SSE stream disconnected|Unexpected content type|Version negotiation probe |Version negotiation failed: (?:the server answered the probe with HTTP 5\d\d|the transport was closed|the connection closed))/i;
+const CALL_PREFIX = 'MCP_CALL_FAILED: ';
+
+/**
+ * `lost`: no reply arrived, so a run may or may not have started. `closed`: the pool is shut down and nothing was sent.
+ * `refused`: Snowflake answered with an error, so no run was started. `unclear`: a bare `MCP_CALL_FAILED`, which is
+ * `closed` when the pool's slot is gone and an unreadable reply (treated as `refused`) otherwise.
+ */
+export function classifyStartError(text: string): 'lost' | 'closed' | 'refused' | 'unclear' {
+  if (text === 'MCP_CALL_FAILED') return 'unclear';
+  if (/^POOL_CLOSED\b/.test(text)) return 'closed';
+  if (/^MCP_CONNECT_FAILED\b/.test(text)) return 'lost';
+  return TRANSPORT.test(text.startsWith(CALL_PREFIX) ? text.slice(CALL_PREFIX.length) : text) ? 'lost' : 'refused';
+}
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+const SLOT_PROBE_MS = 12_000;
+
+/**
+ * Whether the pool still holds `server`, asked with an MCP `ping`. rpc() raises a bare MCP_CALL_FAILED only when it
+ * cannot find the slot, before sending anything, and POOL_CLOSED only when the pool is shutting down; a server that
+ * answers the ping with an error, or a ping lost on the network, fails with a prefixed message, so any other outcome
+ * means the slot was there. (describe() is not used: it also raises a bare MCP_CALL_FAILED when tools/list does not
+ * show the tool, which would make an unreadable reply look like a closed pool.)
+ */
+async function slotGone(pool: McpClientPool, server: string): Promise<boolean> {
+  try {
+    await pool.rpc(server, 'ping', {}, z.object({}).passthrough(), AbortSignal.timeout(SLOT_PROBE_MS));
+    return false;
+  } catch (error) {
+    const text = message(error);
+    return text === 'MCP_CALL_FAILED' || /^POOL_CLOSED\b/.test(text);
+  }
 }
 
 /** Vendor text for mcp_tasks and logs: bearer values and token-like runs removed, length capped. */
@@ -143,7 +187,15 @@ export async function runInBackground(input: BackgroundRunInput): Promise<Backgr
         } catch (error) {
           if (input.signal.aborted) throw error;
           const reason = redact(message(error));
-          if (NO_REPLY.test(message(error))) {
+          let failure = classifyStartError(message(error));
+          if (failure === 'unclear') failure = await slotGone(input.pool, input.server) ? 'closed' : 'refused';
+          if (failure === 'closed') {
+            // Shutting down, and nothing was sent: take back the issue counted above and leave the row `issuing`, so
+            // the next process makes this issue itself instead of this one spending it on a pool that cannot send.
+            // An earlier lost reply's last_error stays on the row.
+            await merge('issuing', ['issuing'], { issued, duplicate_runs: Number(row.result_json['duplicate_runs'] ?? 0), closed_error: reason });
+            throw error;
+          } else if (failure === 'lost') {
             // No reply: the row stays `issuing` and the next pass decides between one re-issue and HANDLE_LOST.
             await merge('issuing', ['issuing'], { last_error: reason });
           } else {
