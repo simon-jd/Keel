@@ -1,0 +1,26 @@
+{
+  "name": "E3",
+  "hooks": [
+    "coding-command-approval",
+    "evidence-stale-view"
+  ],
+  "context": "compact",
+  "offload": false,
+  "subagents": true,
+  "skills": false,
+  "toolLoading": "eager",
+  "systemPrompt": false,
+  "promptLayout": "stable_prefix",
+  "budget": {
+    "modelCalls": 60,
+    "toolCalls": 120
+  },
+  "reviewer": {
+    "agent": "workloads/coding/agents/reviewer.md",
+    "budget": {
+      "modelCalls": 8,
+      "toolCalls": 16
+    },
+    "maxInvocations": 3
+  }
+}

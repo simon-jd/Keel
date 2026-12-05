@@ -1,0 +1,18 @@
+{
+  "name": "E2",
+  "hooks": [
+    "coding-command-approval",
+    "evidence-stale-view"
+  ],
+  "context": "compact",
+  "offload": false,
+  "subagents": false,
+  "skills": false,
+  "toolLoading": "eager",
+  "systemPrompt": false,
+  "promptLayout": "stable_prefix",
+  "budget": {
+    "modelCalls": 60,
+    "toolCalls": 120
+  }
+}

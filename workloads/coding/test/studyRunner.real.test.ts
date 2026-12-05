@@ -800,5 +800,97 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
         await rm(work, { recursive: true, force: true });
       }
     }, 120_000);
+
+    // B3.3d item 3 (amendment 2026-12-03T16:42:27Z): the coding-ablation driver is
+    // SIGKILLed while an episode holds a workspace; recover from a fresh process and
+    // the resumed run leave the unreleased lease set at its pre-test value. The
+    // resumed run closes the killed episode as an ERROR row and runs E3 through its
+    // reviewer to a verified finish, without starting the killed episode again.
+    test('coding ablation: SIGKILL during an episode, recover, resume', async () => {
+      const ablationRoot = join(data, 'eval/coding-ablation');
+      await mkdir(ablationRoot, { recursive: true });
+      const out = await mkdtemp(join(ablationRoot, 'real-b33d-'));
+      const runForge = join(root, 'bench/coding/run_forge_tasks.py');
+      const forgeChildren: ChildProcess[] = [];
+      const start = (args: string[], logPath: string): ChildProcess => {
+        const fd = openSync(logPath, 'a');
+        try {
+          const child = spawn('/usr/bin/python3', ['-IB', runForge, ...args], {
+            cwd: root, detached: true, stdio: withPoolFd(['ignore', fd, fd]), env: childEnv(),
+          });
+          forgeChildren.push(child);
+          return child;
+        } finally {
+          closeSync(fd);
+        }
+      };
+      const forgeRows = async () => (await readFile(join(out, 'rows.jsonl'), 'utf8')).trim().split('\n')
+        .map(line => JSON.parse(line) as { episode_id: string; status: string; terminal: string; verified: string; reviewer_invocations: number });
+      const forgeAttempts = async () => (await readFile(join(out, 'attempts.jsonl'), 'utf8')).trim().split('\n')
+        .map(line => JSON.parse(line) as { event?: string; episode_id?: string; workspace_id?: string; by?: string });
+      let child: ChildProcess | null = null;
+      try {
+        const original = await readFile(join(deploy, 'sources/forge/window-admission/limiter.py'));
+        const gold = await readFile(join(privateRoot, 'gold/window-admission/tree/limiter.py'), 'utf8');
+        const script = join(scratch, 'ablation-' + randomUUID() + '.json');
+        await writeFile(script, JSON.stringify({
+          turns: [
+            { point: 'held', toolCalls: [{ id: 'r1', name: 'read_file', args: { path: 'limiter.py' } }] },
+            { toolCalls: [{ id: 'w1', name: 'apply_patch', args: { files: [{ path: 'limiter.py', expected_sha256: sha(original), content: gold }] } }] },
+            { toolCalls: [{ id: 'f1', name: 'finish', args: {} }] },
+            { toolCalls: [{ id: 'f2', name: 'finish', args: {} }] },
+            { text: 'submitted' },
+          ],
+          reviewer_turns: [{ text: 'limiter.py now drops requests exactly one window old; no defect found.' }],
+        }) + '\n');
+        const args = ['--split', 'dev', '--profile', 'E0,E3', '--only', 'window-admission', '--out', out,
+          '--scripted-model', script, '--batch-seconds', '3500'];
+        child = start([...args, '--gate-file', join(out, 'release-gate'), '--gate-before', 'held'], join(out, 'killed.log'));
+        const driver = child;
+        await waitFor('E0 episode held at the gate with a prepared workspace', 720_000, async () => {
+          const marker = await readMarker();
+          if (!marker || marker.driver.pid !== driver.pid || marker.mode !== 'plain' || typeof marker.study_runner_pid !== 'number') return false;
+          await access(join(out, 'episodes/window-admission/E0/gate-waiting'));
+          return true;
+        }, driver);
+        const prepared = (await forgeAttempts()).filter(row => row.event === 'prepare' && row.episode_id === 'window-admission/E0');
+        expect(prepared).toHaveLength(1);
+        const workspaceId = prepared[0]!.workspace_id!;
+        const held = readLeases();
+        expect(held.filter(pair => pair[1] !== workspaceId), 'leases besides the held episode').toEqual(pin.leases);
+        expect(held.filter(pair => pair[1] === workspaceId), 'held episode lease').toHaveLength(1);
+        await killGroup(driver);
+        child = null;
+        const proc = recoverCli(180_000);
+        expect(proc.status, proc.stdout + proc.stderr).toBe(0);
+        const released = (await forgeAttempts()).filter(row => row.event === 'released' && row.workspace_id === workspaceId);
+        // study_runner.recover names the episode through the prepare record's trial_id.
+        expect(released).toHaveLength(1);
+        expect(released[0]).toMatchObject({ by: 'recover', trial_id: 'window-admission/E0' });
+        await assertPins('after the ablation SIGKILL and recover');
+        child = start(args, join(out, 'resumed.log'));
+        const code = await childDone(child);
+        child = null;
+        expect(code, (await readFile(join(out, 'resumed.log'), 'utf8').catch(() => '')).slice(-4000)).toBe(0);
+        const rows = await forgeRows();
+        expect(rows.map(row => [row.episode_id, row.status, row.terminal])).toEqual([
+          ['window-admission/E0', 'error', 'closed_unfinished'],
+          ['window-admission/E3', 'completed', 'finish'],
+        ]);
+        expect(rows[1]).toMatchObject({ verified: 'passed', reviewer_invocations: 1 });
+        const starts = (await forgeAttempts()).filter(row => row.event === 'start').map(row => row.episode_id);
+        expect(starts).toEqual(['window-admission/E0', 'window-admission/E3']);
+        const transcript = await readFile(join(out, 'episodes/window-admission/E3/transcript.jsonl'), 'utf8');
+        expect(transcript).toContain('REVIEW_REQUIRED');
+        await assertPins('after the resumed ablation run');
+        const containers = spawnSync('docker', ['ps', '-a', '--filter', 'name=^/hfdev-b3-3d-code-', '--filter', 'label=project=holdfast', '-q'],
+          { encoding: 'utf8', timeout: 30_000 });
+        expect((containers.stdout ?? '').trim(), 'hfdev-b3-3d-code containers still present').toBe('');
+      } finally {
+        for (const item of forgeChildren) await killGroup(item);
+        await restore('coding ablation');
+        await rm(out, { recursive: true, force: true });
+      }
+    }, 1_800_000);
   },
 );

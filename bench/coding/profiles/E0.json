@@ -1,0 +1,17 @@
+{
+  "name": "E0",
+  "hooks": [
+    "coding-command-approval"
+  ],
+  "context": "none",
+  "offload": false,
+  "subagents": false,
+  "skills": false,
+  "toolLoading": "eager",
+  "systemPrompt": false,
+  "promptLayout": "stable_prefix",
+  "budget": {
+    "modelCalls": 60,
+    "toolCalls": 120
+  }
+}

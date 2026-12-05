@@ -55,7 +55,7 @@ finally:
     db.stop()
 `;
 
-interface LoopResult {
+export interface LoopResult {
   status?: string;
   errorCode?: string;
   approval?: Approval;
@@ -122,7 +122,7 @@ function studyGuard(tools: { name: string; sideEffect: boolean }[], tenantId: st
   return { hooks: [hook, audit], approvals, asked };
 }
 
-function ownedDatabase(repo: string, trialDir: string, name: string): { url: Promise<string>; stop(): Promise<void> } {
+export function ownedDatabase(repo: string, trialDir: string, name: string): { url: Promise<string>; stop(): Promise<void> } {
   const script = join(trialDir, 'db-owner.py');
   const childPromise = writeFile(script, DB_OWNER, { mode: 0o600 }).then(() => spawn('/usr/bin/python3', ['-I', script, join(repo, 'bench/saas-long'), name], {
     cwd: repo,
@@ -167,12 +167,12 @@ function ownedDatabase(repo: string, trialDir: string, name: string): { url: Pro
   };
 }
 
-async function storedCheckpoint(pool: Pool, runId: string): Promise<Record<string, unknown> | null> {
+export async function storedCheckpoint(pool: Pool, runId: string): Promise<Record<string, unknown> | null> {
   const rows = await pool.query<{ budget_json: Record<string, unknown> }>('SELECT budget_json FROM runs WHERE id = $1', [runId]);
   return rows.rows[0]?.budget_json ?? null;
 }
 
-function resultOf(checkpoint: Record<string, unknown> | null): LoopResult {
+export function resultOf(checkpoint: Record<string, unknown> | null): LoopResult {
   const result = asRecord(checkpoint?.result);
   if (!result) return {};
   return {
@@ -181,7 +181,7 @@ function resultOf(checkpoint: Record<string, unknown> | null): LoopResult {
   };
 }
 
-function asOperation(value: unknown): Operation | null {
+export function asOperation(value: unknown): Operation | null {
   const body = asRecord(value);
   if (!body || typeof body.operationId !== 'string' || typeof body.status !== 'string') return null;
   return body as unknown as Operation;

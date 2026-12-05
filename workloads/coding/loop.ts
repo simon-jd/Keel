@@ -18,6 +18,9 @@ export function createCodingLoop(config: Omit<CodingConfig, 'humanApprovals'> & 
     task.tenantId !== assignment.binding.tenantId) throw Error('inconsistent coding recipe');
   if (/^W[0-3]$/.test(profile.name) !== Boolean(config.writeStaleness) ||
     (config.writeStaleness && config.writeStaleness.profile !== profile)) throw Error('write-staleness profile mismatch');
+  // Coding-ablation profiles: only E3 (the profile with a subagent) has the finish reviewer.
+  if (config.reviewer && !(/^E[0-3]$/.test(profile.name) && profile.subagents) ||
+    /^E[0-3]$/.test(profile.name) && profile.subagents !== Boolean(config.reviewer)) throw Error('coding-ablation reviewer mismatch');
   const workload = createCodingWorkload({ ...config, humanApprovals: () => activeEntry.getStore()?.approvals ?? [] });
   const hooks = workload.extension.hooks!;
   if (!hooks.every(hook => profile.hooks.includes(hook.name))) throw Error('coding command approval hook is required');
@@ -29,6 +32,7 @@ export function createCodingLoop(config: Omit<CodingConfig, 'humanApprovals'> & 
     workspace: [binding.tenantId, binding.runId, binding.workspaceId, assignment.runner, assignment.journalId, assignment.sourceId, assignment.sourceDigest],
     ...(config.writeStaleness ? { race: [config.writeStaleness.race.resource, config.writeStaleness.race.timing] } : {}),
     evidence: config.refreshEvidence ?? true, target: config.verifyTarget ?? false,
+    ...(config.reviewer ? { reviewer: config.reviewer.identity } : {}),
     extensions: extensions.map(e => e.name), tools: workload.tools.map(t => t.definition) });
   let harness: Harness;
   const recipe: RegisteredLoop = {
