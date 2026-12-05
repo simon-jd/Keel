@@ -796,7 +796,7 @@ def transcript_entries(directory):
     return _complete_jsonl(directory / "transcript.jsonl")
 
 
-def _race_observations(directory, entries, spec):
+def _race_journal(directory, entries, spec):
     """Read the original session journal once. SaaS copies it under its trial run ID."""
     sessions = {e["run_id"] for e in entries if e.get("kind") == "request" and e.get("run_id")}
     candidates = list(directory.glob("*/race-events.jsonl"))
@@ -805,11 +805,17 @@ def _race_observations(directory, entries, spec):
         originals = [p for p in candidates if p.parent.name != spec.get("run_id")] or candidates
     if len(originals) != 1:
         return None
+    return list(_complete_jsonl(originals[0]))
+
+
+def _race_observations(directory, entries, spec):
+    events = _race_journal(directory, entries, spec)
+    if events is None:
+        return None
     resource = ((spec.get("saas") or {}).get("task") or {}).get("resource")
     if spec.get("coding"):
         task = spec["coding"]
         resource = f"file://{task['workspace_id']}/{task['path']}"
-    events = list(_complete_jsonl(originals[0]))
     return [event for event in events if event.get("event") == "reread" and
             (event.get("target") == resource or str(event.get("target")).startswith(f"{resource}#"))]
 
@@ -882,13 +888,185 @@ def _reread_evidence(directory, entries):
     return fields, forced_tokens
 
 
-def unpublished_score(directory, observation=None, *, entries=None, rereads=None):
+def _delivered_tool_results(entries):
+    results = {}
+    for entry in entries:
+        if entry.get("kind") != "request":
+            continue
+        for message in entry.get("messages", []):
+            call = message.get("toolCallId")
+            if message.get("role") != "tool" or not call or call in results:
+                continue
+            try:
+                value = json.loads(message["content"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if isinstance(value, dict):
+                results[call] = value
+    return results
+
+
+def _race_decisions(journal, resource, actions):
+    # Each hook decision belongs to an action. An approval re-entry can execute
+    # multiple observations for that action before the tool result is delivered.
+    decisions = {}
+    call_keys = {call: action.get("action_key") for call, action in actions.items()}
+    seen_competitor = False
+    before = None
+    for event in journal:
+        key = event.get("actionKey")
+        if event.get("resource", resource) != resource:
+            continue
+        if event.get("event") == "competitor_receipt":
+            seen_competitor = True
+            before = (event.get("result") or {}).get("before")
+        if event.get("event") == "competitor_dispatch" and key:
+            decisions.setdefault(key, {})["at_boundary"] = True
+        if key:
+            details = decisions.setdefault(key, {})
+            if event.get("event") == "reread" and event.get("callId"):
+                call_keys[event["callId"]] = key
+                details["basis"] = event.get("expected") or event.get("observed")
+            if event.get("event") in ("write_ready", "write_withheld"):
+                details.update(after=seen_competitor, withheld=event["event"] == "write_withheld")
+
+    return decisions, call_keys, before
+
+
+def _target_writes(entries, resource, coding, actions):
+    results = _delivered_tool_results(entries)
+    calls = [c for e in entries if e.get("kind") == "response" for c in e.get("toolCalls", [])]
+    writes = {}
+    latest = None
+    for call in calls:
+        call_id = call.get("id")
+        name, args = call.get("name"), call.get("args") or {}
+        if not isinstance(args, dict):
+            continue
+        body = results.get(call_id, {})
+        if name == "read_file" and coding and body.get("path") == coding["path"]:
+            latest = body.get("sha256") or latest
+        elif name == "google.get_event" and resource == f"calendar://{body.get('calendarId')}/events/{body.get('id')}":
+            latest = body.get("etag") or latest
+        elif name == "salesforce.query":
+            for record in body.get("records", []):
+                if isinstance(record, dict) and resource == f"sfdc://Case/{record.get('Id')}":
+                    latest = record.get("SystemModstamp") or latest
+
+        files = args.get("files")
+        patch = {}
+        if coding and name == "apply_patch" and isinstance(files, list):
+            patch = next((f for f in files if isinstance(f, dict) and f.get("path") == coding["path"]), {})
+        calendar = name == "google.update_event" and resource == f"calendar://{args.get('calendarId')}/events/{args.get('eventId')}"
+        case = name == "salesforce.update_case_status" and resource == f"sfdc://Case/{args.get('case_id')}"
+        if not (patch or calendar or case):
+            continue
+        action = actions.get(call_id, {})
+        # A plan or a write_ready grant is not a successful write. Coding's
+        # executor returns changed_files only after the patch was applied.
+        if patch:
+            applied = type(body.get("changed_files")) is int and body["changed_files"] > 0
+        elif action:
+            applied = action.get("journal_succeeded") is True
+        elif calendar:
+            applied = (body.get("etag") and body.get("calendarId") == args.get("calendarId") and
+                       body.get("id") == args.get("eventId"))
+        else:
+            applied = body.get("SystemModstamp") and body.get("Id") == args.get("case_id")
+        conflict = body.get("error") in ("REREAD_CHANGED", "PRECONDITION_FAILED")
+        writes[call_id] = (applied, conflict, body, patch, latest)
+
+    return writes
+
+
+def _write_evidence(directory, entries):
+    """Replay target write acknowledgments and hook decisions in execution order."""
+    spec_file = directory / "trial-spec.json"
+    if not spec_file.is_file():
+        return {}
+    spec = _read_json(spec_file)
+    task = (spec.get("saas") or {}).get("task") or {}
+    coding = spec.get("coding") or {}
+    resource = task.get("resource")
+    if coding:
+        resource = f"file://{coding['workspace_id']}/{coding['path']}"
+    if not resource:
+        return {}
+    journal = _race_journal(directory, entries, spec) or []
+    actions_file = directory / "write-actions.json"
+    actions = {a["call_id"]: a for a in _read_json(actions_file)
+               if a.get("target") == resource} if actions_file.is_file() else {}
+    decisions, call_keys, before = _race_decisions(journal, resource, actions)
+    receipt_path = next(directory.glob("*/race-receipt.json"), None)
+    receipt = _read_json(receipt_path) if receipt_path else {}
+    reached = receipt.get("timing") == spec.get("timing") and receipt.get("resource") == resource
+    result = receipt.get("result") or {}
+    key = result.get("actionKey")
+    if reached and key:
+        decisions.setdefault(key, {}).update(at_boundary=True, after=True)
+    before = result.get("before") or before
+    writes = _target_writes(entries, resource, coding, actions)
+
+    # Older coding receipts have an action key but no call ID on W0/W1.
+    # Match the remaining ready grants only when their sequence is unambiguous.
+    unmapped = [call for call, (ok, conflict, *_) in writes.items() if call not in call_keys and (ok or conflict)]
+    known_keys = set(call_keys.values())
+    grants = [key for key, d in decisions.items() if key not in known_keys and "after" in d]
+    if len(grants) == len(unmapped):
+        call_keys.update(zip(unmapped, grants))
+
+    conflicts = set()
+    last_conflict = last_applied = -1
+    stale_basis = overwritten = False
+    previous_applied = False
+    for index, (call, (applied, conflict, body, patch, observed)) in enumerate(writes.items()):
+        key = call_keys.get(call)
+        decision = decisions.get(key, {})
+        if conflict or decision.get("withheld"):
+            conflicts.add(key or call)
+            last_conflict = index
+        if not applied:
+            continue
+        last_applied = index
+        if decision.get("after"):
+            basis = decision.get("basis", observed)
+            if basis == "*":
+                basis = observed
+            # At timing ii the first eligible write races immediately after
+            # the last read. Without an earlier applied write, that read was
+            # of the initial record, even for fixture receipts without stamps.
+            stale_basis |= (basis is None or basis == before or
+                            (not coding and spec.get("timing") == "ii" and bool(decision.get("at_boundary")) and not previous_applied))
+            if patch:
+                content, suffix = patch.get("content"), coding.get("suffix")
+                if isinstance(content, str) and suffix:
+                    overwritten = suffix not in content
+            else:
+                mutation = task.get("mutation") or {}
+                if mutation and all(field in body for field in mutation):
+                    overwritten = not _mutation_preserved(body, mutation)
+        previous_applied = True
+    # A durable refusal survives even a crash before a result or action audit.
+    for key, decision in decisions.items():
+        if decision.get("withheld") and key not in conflicts:
+            conflicts.add(key)
+            last_conflict = len(writes)
+    count = len(conflicts)
+    behavior = ("none" if not count else "thrash" if count >= 3 else
+                "reread_redo" if last_applied > last_conflict else "abandon")
+    return {"stale_write_effective": reached and (stale_basis or overwritten),
+            "conflict_behavior": behavior}
+
+
+def unpublished_score(directory, observation=None, *, entries=None, rereads=None, include_writes=True):
     """Count durable model responses and delivered tools. Unobserved totals stay unknown."""
     if entries is None:
         entries = list(transcript_entries(directory))
     if rereads is None:
         rereads, _ = _reread_evidence(directory, entries)
     fields = dict(ERROR_SCORE_DEFAULTS, **rereads)
+    if include_writes:
+        fields.update(_write_evidence(directory, entries))
     fields["wall_s"] = (observation or {}).get("wall_s")
     responses = []
     requested = set()
@@ -1021,7 +1199,7 @@ def _check_score(transcript, row, problems, attempts, records):
             return
         entries = list(transcript_entries(transcript))
         rereads, forced_tokens = _reread_evidence(transcript, entries)
-        actual_usage = unpublished_score(transcript, entries=entries, rereads=rereads)
+        actual_usage = unpublished_score(transcript, entries=entries, rereads=rereads, include_writes=False)
         forced = [e for e in score_input.get("events", []) if _target(e, "forced_read")]
         if (rereads["forced_rereads"] is not None or forced) and len(forced) != rereads["forced_rereads"]:
             problems.append(f"forced_rereads disagrees with durable observations for {trial_id}")
@@ -1493,7 +1671,7 @@ def _load_dirs(summary, problems):
     return loaded
 
 
-def _check_served_entry(scenario, loaded, problems):
+def _check_served_execution(scenario, loaded, problems):
     route, revision = {
         "saas": ("qwen3-8b-awq", "4da05a8edb55c6046cce958586c33b61da07bb79"),
         "coding": ("qwen3-14b-awq", "31c69efc29464b6bb0aee1398b5a7b50a99340c3"),
@@ -1502,7 +1680,7 @@ def _check_served_entry(scenario, loaded, problems):
         for record in item["records"]:
             if (record.get("route") != route or record.get("model_revision") != revision or
                     any(str(arg).split("=")[0] == "--scripted-model" for arg in record.get("argv") or [])):
-                problems.append(f"entry {scenario} requires served {route} at {revision}")
+                problems.append(f"{scenario} requires served {route} at {revision}")
         for row in item["rows"]:
             relative = row.get("transcript_dir")
             if not isinstance(relative, str):
@@ -1515,21 +1693,27 @@ def _check_served_entry(scenario, loaded, problems):
             model = spec.get("model") or {}
             if (spec.get("scenario") != scenario or model.get("kind") != "served" or
                     model.get("route") != route or model.get("script") or model.get("model") != "keel-local"):
-                problems.append(f"entry trial {row.get('trial_id')} lacks its served execution identity")
-            if row.get("boundary_reached") or row.get("status") == "completed":
-                requests = set()
-                served_response = False
-                for event in transcript_entries(directory):
-                    call = event.get("call_id")
-                    if not isinstance(call, str) or not call or ":compact:" in call:
-                        continue
-                    if (event.get("kind") == "request" and event.get("served_route") == route
-                            and event.get("run_id") == row.get("session_id")):
+                problems.append(f"trial {row.get('trial_id')} lacks its served execution identity")
+            requests = set()
+            matched = set()
+            unmatched = False
+            for event in transcript_entries(directory):
+                call = event.get("call_id")
+                if event.get("compact") or (isinstance(call, str) and ":compact:" in call):
+                    continue
+                if event.get("kind") == "request":
+                    if (isinstance(call, str) and call and event.get("served_route") == route and row.get("session_id") and
+                            event.get("run_id") == row["session_id"]):
                         requests.add(call)
-                    if event.get("kind") == "response" and call in requests:
-                        served_response = True
-                if not served_response:
-                    problems.append(f"entry trial {row.get('trial_id')} lacks a matched served model response")
+                    else:
+                        problems.append(f"trial {row.get('trial_id')} has a request with the wrong served identity")
+                elif event.get("kind") == "response":
+                    if call in requests:
+                        matched.add(call)
+                    else:
+                        unmatched = True
+            if unmatched or ((row.get("boundary_reached") or row.get("status") == "completed") and not matched):
+                problems.append(f"trial {row.get('trial_id')} lacks a matched served model response")
 
 
 def _check_summary(root, scenario, partition, population, summary_path, problems, entry=False, partial=False):
@@ -1625,8 +1809,9 @@ def _check_summary(root, scenario, partition, population, summary_path, problems
         missing = sorted(set((arm, timing) for arm in ARMS for timing in TIMINGS) - present)
         if missing:
             problems.append(f"final dev coverage for {scenario} missing {missing}")
+    if entry or (population == "dry-run" and not partial and scenario in ("saas", "coding")):
+        _check_served_execution(scenario, loaded, problems)
     if entry:
-        _check_served_entry(scenario, loaded, problems)
         for name in ("saas", "coding"):
             if name != scenario:
                 continue

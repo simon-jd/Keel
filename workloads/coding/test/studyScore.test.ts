@@ -368,6 +368,23 @@ test('counts each executed observation and charges only a delivered result', () 
   expect(events.filter(e => e.kind === 'write')).toHaveLength(1);
 });
 
+test('a withheld target write is one conflict before and after tool-result delivery', () => {
+  const write = calendarMessages()[2]!;
+  const issued = {kind: 'response', call_id: 'a', toolCalls: write.toolCalls, usage: {input: 90, output: 8}};
+  const receipt = {kind: 'request', call_id: 'b', messages: [{role: 'tool', toolCallId: 'w1', content: '{"error":"REREAD_CHANGED"}'}]};
+  const answered = {kind: 'response', call_id: 'b', usage: {input: 110, output: 1}};
+  const race = [{event: 'reread', callId: 'w1', actionKey: 'key', target: resource, observed: 'v2'},
+    {event: 'write_withheld', actionKey: 'key'}];
+  for (const delivered of [false, true]) {
+    const trace = delivered ? [issued, receipt, answered] : [issued];
+    const events = eventsFromTranscript(attachTranscriptUsage([], trace), [], race, resource);
+    expect(events.map(e => e.kind)).toEqual(['forced_read', 'conflict']);
+    const score = scoreTrial({...scoredCalendar([], false).score, events});
+    expect(score.conflict_behavior).toBe('abandon');
+    expect(score.reread_tokens).toBe(delivered ? 12 : 0);
+  }
+});
+
 test('missing usage on a delivered re-read stays unknown', () => {
   const messages = calendarMessages();
   const write = messages[2]!;

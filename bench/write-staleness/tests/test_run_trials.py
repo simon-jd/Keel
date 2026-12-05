@@ -123,7 +123,7 @@ os.replace(tmp, trial_dir / "host-result.json")
 
 
 HARNESS = r"""
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 
 root = Path(sys.argv[1])
@@ -198,6 +198,8 @@ if cfg.get("database_stop_fail"):
 elif cfg.get("database_stop_log"):
     log_path = Path(cfg["database_stop_log"])
     def database_stop(name, log_path=log_path):
+        if name in cfg.get("code_containers", []):
+            time.sleep(cfg.get("database_stop_delay", 0))
         with log_path.open("a", encoding="utf-8") as handle:
             handle.write(str(name) + "\n")
             handle.flush()
@@ -467,6 +469,47 @@ class DriverAssignedErrorTests(_DriverCase):
         recovered["session_id"] = None
         (out / "rows.jsonl").write_text(json.dumps(recovered) + "\n")
         self.assertIn("session_id", self._check(out, self.tmp / "root")[1])
+
+    def test_unpublished_target_writes_need_an_execution_receipt(self):
+        for scenario in ("saas", "coding"):
+            with self.subTest(scenario=scenario):
+                trial = self.tmp / scenario
+                session = trial / "session"
+                session.mkdir(parents=True)
+                calendar = scenario == "saas"
+                resource = "calendar://primary/events/event" if calendar else "file://workspace/src.py"
+                spec = {"timing": "ii", "run_id": "session"}
+                if calendar:
+                    spec["saas"] = {"task": {"resource": resource, "mutation": {"summary": "organizer"}}}
+                    tool, args = "google.update_event", {"calendarId": "primary", "eventId": "event"}
+                    body = {"calendarId": "primary", "id": "event", "summary": "old"}
+                else:
+                    spec["coding"] = {"workspace_id": "workspace", "path": "src.py", "suffix": "# new"}
+                    tool, args = "apply_patch", {"files": [{"path": "src.py", "content": "pass"}]}
+                    body = {"changed_files": 1}
+                (trial / "trial-spec.json").write_text(json.dumps(spec))
+                events = [{"event": "reread", "callId": "a", "actionKey": "first", "target": resource},
+                          {"event": "write_withheld", "actionKey": "first"},
+                          {"event": "competitor_dispatch", "actionKey": "second"},
+                          {"event": "competitor_receipt", "result": {"before": "old", "after": "new"}},
+                          {"event": "write_ready", "actionKey": "second"}]
+                (session / "race-receipt.json").write_text(json.dumps({
+                    "runId": "session", "resource": resource, "timing": "ii",
+                    "result": {"actor": "competitor", "resource": resource, "actionKey": "second"}}))
+                (session / "race-events.jsonl").write_text("".join(json.dumps(e) + "\n" for e in events))
+                entries = [{"kind": "response", "toolCalls": [{"id": i, "name": tool, "args": args}]}
+                           for i in ("a", "b")]
+                for applied in (False, True):
+                    if calendar:
+                        audit = [{"call_id": "b", "action_key": "second", "tool": tool,
+                                  "target": resource, "journal_succeeded": applied}]
+                        (trial / "write-actions.json").write_text(json.dumps(audit))
+                    messages = [{"role": "tool", "toolCallId": "b", "content": json.dumps(body)}] if applied else []
+                    score = check_runs.unpublished_score(trial, entries=entries + [
+                        {"kind": "request", "run_id": "session", "messages": messages}])
+                    self.assertIs(score["stale_write_effective"], applied)
+                    self.assertEqual(score["conflict_behavior"], "reread_redo" if applied else "abandon")
+                    self.assertFalse(score["correct"])
 
     def test_unpublished_repeated_observations_survive_two_resumes(self):
         tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
@@ -1941,6 +1984,34 @@ class CodeDatabaseTests(_DriverCase):
         self.assertEqual(name, "hfdev-b5-2d-code-" + slug)
         self.assertRegex(name, r"^hfdev-b5-2d-code-[a-z0-9]{12}$")
         return name
+
+    def test_leftover_stops_share_one_deadline_then_resume(self):
+        world = World()
+        self.addCleanup(world.close)
+        _arm_pool(world)
+        out = self.tmp / "two-leftovers"
+        argv = _coding_argv(out, "window-admission/W0/i")
+        pending = ["hfdev-b5-2d-code-" + c * 12 for c in "ab"]
+        stopped = []
+        def stop(name):
+            if name in pending:
+                stopped.append(name)
+                time.sleep(0.8)
+                pending.remove(name)
+        options = dict(paths=world.paths, build_runner=_build(world),
+                       list_code_containers=lambda: list(pending), database_stop=stop)
+        begin = time.monotonic()
+        self.assertEqual(self.run_main(argv + ["--batch-seconds", "0.30"], **options), 0)
+        self.assertLess(time.monotonic() - begin, 0.55)
+        self.assertEqual(stopped, pending[:1])
+        self.assertEqual(_starts(out / "attempts.jsonl"), [])
+        self.assertEqual(_jsonl(out / "admissions.jsonl")[-1]["checks"]["pending_database_stops"], pending)
+        log = self.tmp / "retry-stops.txt"
+        proc = self._run_coding(world, argv + ["--batch-seconds", "8"], code_containers=pending,
+                                database_stop_log=str(log), database_stop_delay=0.8)
+        self.assertEqual(proc.returncode, 0, self._tail(proc))
+        self.assertEqual(log.read_text().splitlines()[:2], pending)
+        self.assertEqual(len(_starts(out / "attempts.jsonl")), 1)
 
     def test_stop_after_normal_and_error_exits_and_admission_leftovers(self):
         world = World()

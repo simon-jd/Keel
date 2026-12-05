@@ -656,7 +656,7 @@ def _admit(args, options, out, checks, invocation, setup_deadline):
             # After recover and the locks, before the first trial. A refused admission
             # returns above this line and leaves other containers alone.
             with setup_until(setup_deadline):
-                _stop_leftover_code_databases(options)
+                _stop_leftover_code_databases(options, checks)
         else:
             driver_fd = _lock_driver(out)
         return trials, manifest, checks["frozen_code_sha256"], code == 0, lock_fd, driver_fd, paths
@@ -960,6 +960,8 @@ def _stop_code_database(options, name, log_path):
             return
         stack = _load(REPO / "bench" / "saas-long" / "stack.py", "saas_long_stack")
         stack.Database(name).stop()
+    except SetupDeadline:
+        raise
     except Exception as exc:
         message = f"database stop failed: {name}: {exc}\n"
         print(message, file=sys.stderr, end="", flush=True)
@@ -996,11 +998,14 @@ def _list_code_containers(options):
     return names
 
 
-def _stop_leftover_code_databases(options):
-    for name in _list_code_containers(options):
-        if not isinstance(name, str) or not name.startswith("hfdev-b5-2d-code-"):
-            continue
-        _stop_code_database(options, name, None)
+def _stop_leftover_code_databases(options, checks):
+    names = [name for name in _list_code_containers(options) if _CODE_DATABASE.fullmatch(name)]
+    for index, name in enumerate(names):
+        try:
+            _stop_code_database(options, name, None)
+        except SetupDeadline:
+            checks["pending_database_stops"] = names[index:]
+            raise
 
 
 def study_run_id(scenario: str) -> str:

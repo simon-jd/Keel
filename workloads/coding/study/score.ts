@@ -440,7 +440,15 @@ export function eventsFromTranscript(messages: readonly TranscriptMessage[], row
       for (const call of message.toolCalls ?? []) {
         if (!call.id) continue;
         issuedAt.set(call.id, modelCall);
-        if (!returned.has(call.id) && observedCalls.has(call.id)) flushUntilWrite(modelCall, call.id);
+        if (!returned.has(call.id) && observedCalls.has(call.id)) {
+          const {basis, withheld} = flushUntilWrite(modelCall, call.id);
+          if (withheld && toolResource(call.name ?? '', call.args, resource, filePath) === resource) {
+            const conflict = blank(events.length + 1, 'conflict', modelCall);
+            conflict.basis_version = basis;
+            conflict.applied = false;
+            emit(conflict);
+          }
+        }
       }
       continue;
     }

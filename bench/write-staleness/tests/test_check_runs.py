@@ -274,6 +274,24 @@ def populate_raw(raw, trial_ids, scenario, manifest, profiles, git_sha, frozen, 
     if scenario == "coding" and population == "registered":
         record["partition"] = str(rows[0]["partition"])
     _write_json(raw / "run.json", [record])
+    if population == "dry-run":
+        record["model_revision"] = ("4da05a8edb55c6046cce958586c33b61da07bb79" if scenario == "saas"
+                                    else "31c69efc29464b6bb0aee1398b5a7b50a99340c3")
+        _write_json(raw / "run.json", [record])
+        for row in _read_jsonl(raw / "rows.jsonl"):
+            trial = raw / row["transcript_dir"]
+            path = trial / "trial-spec.json"
+            spec = json.loads(path.read_text()) if path.exists() else {"trial_id": row["trial_id"], "scenario": scenario}
+            spec["model"] = {"kind": "served", "route": record["route"], "model": "keel-local", "script": None}
+            _write_json(path, spec)
+            transcript = trial / "transcript.jsonl"
+            if not transcript.is_file():
+                continue
+            entries = _read_jsonl(transcript)
+            for event in entries:
+                if event["kind"] == "request":
+                    event["served_route"] = record["route"]
+            _write_jsonl(transcript, entries)
     return invocation
 
 
@@ -968,22 +986,6 @@ def _entry_world(reached_iii):
             reached = {trial for trial in ids if trial.endswith("/W3/iii")}
         raw = Path(tmp.name) / "raw" / scenario
         populate_raw(raw, ids, scenario, manifest, profiles, git_sha, "f" * 64, "dry-run", reached_ids=reached)
-        record, = json.loads((raw / "run.json").read_text())
-        record["model_revision"] = ("4da05a8edb55c6046cce958586c33b61da07bb79" if scenario == "saas"
-                                    else "31c69efc29464b6bb0aee1398b5a7b50a99340c3")
-        _write_json(raw / "run.json", [record])
-        for row in _read_jsonl(raw / "rows.jsonl"):
-            trial = raw / row["transcript_dir"]
-            path = trial / "trial-spec.json"
-            spec = json.loads(path.read_text()) if path.exists() else {"trial_id": row["trial_id"], "scenario": scenario}
-            spec["model"] = {"kind": "served", "route": record["route"], "model": "keel-local", "script": None}
-            _write_json(path, spec)
-            transcript = trial / "transcript.jsonl"
-            entries = _read_jsonl(transcript)
-            for event in entries:
-                if event["kind"] == "request":
-                    event["served_route"] = record["route"]
-            _write_jsonl(transcript, entries)
         summarize(scenario, "all", "dry-run", [raw], out=entry / scenario / "summary.json")
     return tmp, entry, root
 
@@ -1132,6 +1134,36 @@ class DevelopmentEvidenceTests(unittest.TestCase):
                 proc = _run_checker(["runs","--scenario","saas","--partition","all","--root",str(root),
                                      "--population","dry-run"])
                 self.assertEqual(proc.returncode == 0, len(ids) == 12, proc.stderr)
+
+    def test_final_dev_checks_each_models_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            profiles = _profiles(root)
+            for scenario, task, manifest in (("saas", "write-02", SAAS_DEV_MANIFEST),
+                                             ("coding", "retry-header", CODING_MANIFEST)):
+                raw = root / ("raw-" + scenario)
+                ids = _ids([task])
+                populate_raw(raw, ids, scenario, manifest, profiles, "a"*40, "f"*64, "dry-run",
+                             error_ids={ids[-1]})
+                summary = root / EVIDENCE / "dry-runs" / scenario / "summary.json"
+                args = ["runs", "--scenario", scenario, "--partition", "all", "--population", "dry-run",
+                        "--root", str(root)]
+                summarize(scenario, "all", "dry-run", [raw], out=summary)
+                self.assertEqual(_run_checker(args).returncode, 0)
+                with restored(raw / "run.json") as path:
+                    records = json.loads(path.read_text())
+                    records[0]["route"] = "scripted"
+                    _write_json(path, records)
+                    with restored(summary):
+                        summarize(scenario, "all", "dry-run", [raw], out=summary)
+                        self.assertIn("requires served", _run_checker(args).stderr)
+                        self.assertEqual(_run_checker(args + ["--partial"]).returncode, 0)
+                trial = raw / "trials" / ids[0]
+                with restored(trial / "transcript.jsonl") as path:
+                    entries = _read_jsonl(path)
+                    entries[0]["served_route"] = "wrong-model"
+                    _write_jsonl(path, entries)
+                    self.assertNotEqual(_run_checker(args).returncode, 0)
 
     def test_entry_cross_checks_trial_model_and_served_requests(self):
         tmp, entry, root = _entry_world(True)
