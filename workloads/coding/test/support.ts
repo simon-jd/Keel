@@ -12,7 +12,7 @@ import { AssignmentCoordinator, AssignmentReceiver, type AssignmentRequest, type
 import { activeEntry, ReconcileStore, type KernelEntry } from '../../../packages/executor/src/reconcileStore.js';
 import { installSessionSchema } from '../../../packages/executor/src/sessionSchema.js';
 import type { Approval } from 'runtime/types';
-import { createCodingWorkload } from '../tools.js';
+import { createCodingWorkload, type FinishReviewer } from '../tools.js';
 
 export async function database() {
   const db = await new PostgreSqlContainer('pgvector/pgvector:0.8.1-pg17')
@@ -63,7 +63,7 @@ export async function assign(db: Awaited<ReturnType<typeof database>>, b: Worksp
 }
 
 export function scripted(db: Awaited<ReturnType<typeof database>>, executor: Executor, b: WorkspaceBinding,
-  turns: ToolCall[][], extra?: HarnessExtension, assignment?: TestAssignment, study?: Study, fixture?: Fixture) {
+  turns: ToolCall[][], extra?: HarnessExtension, assignment?: TestAssignment, study?: Study, fixture?: Fixture, reviewer?: FinishReviewer) {
   const sourceId = fixture?.sourceId ?? 'clamp', profileId = fixture?.profileId ?? 'python-clamp';
   const registry = createEvidenceRegistry(db.pool);
   const policyVersion = study ? 'write-staleness-v1' : 'coding-real-v1';
@@ -78,7 +78,7 @@ export function scripted(db: Awaited<ReturnType<typeof database>>, executor: Exe
   const workload = createCodingWorkload({ reconciliation: { executor, db: db.client, owners, policyVersion },
     sessionId: b.runId, binding: b, sourceId, profileId, ...(fixture?.verifyTarget === undefined ? {} : { verifyTarget: fixture.verifyTarget }),
     registry, mode: 'evaluation', sandbox: { ...(assignment?.limits ?? bounded), binding: b, profileId },
-    ...(study ? { writeStaleness: study } : {}), humanApprovals: () => human });
+    ...(study ? { writeStaleness: study } : {}), ...(reviewer ? { reviewer } : {}), humanApprovals: () => human });
   const extensions: HarnessExtension[] = [workload.extension, ...(extra ? [extra] : []), ...(workload.studyContext ? [workload.studyContext,
     { name: 'test-context', hooks: [...evidenceHooks(registry), { name: 'all-prov', events: ['PreTool'], async run() { return { kind: 'allow' }; } }] } satisfies HarnessExtension] : [])];
   const task = { tenantId: b.tenantId, input: 'Repair the fixture.', model: 'local', capabilities: [] };

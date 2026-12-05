@@ -1,0 +1,36 @@
+{
+  "what": "B4.2 load: Parquet exports of the public SponsorAtlas marts loaded into HOLDFAST_B42.PUBLIC by workloads/data/snowflake/load.py (export, then upload; row counts checked after COPY INTO)",
+  "loaded_at": "2026-12-05T04:04Z",
+  "source": {
+    "file": "fy2025-full.duckdb",
+    "sha256": "58d44539c15d235ae4f6156718bde3da16c5ed9f231d48b4bb9f52a99667e7d9"
+  },
+  "tables": {
+    "LCA_CASE": {
+      "file": "lca_case.parquet",
+      "rows": 713467,
+      "sha256": "a0462286742cc5866e5c5bd344d23fd32d3801b1bbdd39831774b8e61e03c089"
+    },
+    "EMPLOYER": {
+      "file": "employer.parquet",
+      "rows": 98188,
+      "sha256": "f17ff6754b7cfa50b024508d29f8e160c868c5e55ac125aa91142fea7aac2a7e"
+    },
+    "OCCUPATION": {
+      "file": "occupation.parquet",
+      "rows": 1453,
+      "sha256": "8fc03606602b8cd4712087dab4f05684d764a82a9a19c83da11c8d22982dc4c7"
+    },
+    "GEOGRAPHY": {
+      "file": "geography.parquet",
+      "rows": 7042,
+      "sha256": "721c5fe0eb3a163ceb0e7aa40b6e3b7bfd5e8cf41fa0d87f69b154c6138ceef0"
+    },
+    "WAGE_BENCHMARK": {
+      "file": "wage_benchmark.parquet",
+      "rows": 237514,
+      "sha256": "c56c2fb66ecc6c28a5c81fa8b5a71e9143c997483f9e73425a6f384b11c22473"
+    }
+  },
+  "not_loaded": "applicant-side and private models of the source project"
+}

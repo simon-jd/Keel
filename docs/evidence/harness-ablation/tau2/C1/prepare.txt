@@ -1,0 +1,6 @@
++ date -u +%FT%TZ
+2026-12-04T12:35:35Z
++ git rev-parse HEAD
+2af46f8798ad1fffa86951b0863337f66c941bd4
++ make -s matrix-prepare MANIFEST=~/Desktop/holdfast-data/eval/tau2/C1/manifest.json ROUTE_MODEL=qwen3-8b-awq BFCL_COUNT=0 PROFILE=C1
+{"event": "manifest_created", "jobs": 450, "manifest_hash": "c8374a2ec1953a704f1029c3e0c7258a7f4338794146dd99a81f639696d68765"}

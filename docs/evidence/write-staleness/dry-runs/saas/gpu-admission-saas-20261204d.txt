@@ -1,0 +1,30 @@
+2026-12-04T20:30:56Z
+ 12:30:56 up 26 days, 13:08,  6 users,  load average: 2.73, 2.92, 3.93
+rootful containers running: 14
+gpu_lock: free
+NVIDIA userspace: pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+NVIDIA GeForce RTX 4090, 1672 MiB, 24564 MiB, 595.99.02
+app: 27404, /usr/bin/gnome-software, 36 MiB
+app: 2506724, /usr/share/code/code, 514 MiB
+app: 2605210, /usr/libexec/gnome-control-center-global-shortcuts-provider, 15 MiB
+app: 3880142, /usr/lib/claude-desktop/claude-desktop, 131 MiB
+app: 12531, /usr/bin/nautilus, 28 MiB
+app: 3034040, /opt/google/chrome/chrome, 81 MiB
+app: 733966, /usr/share/cursor/cursor, 93 MiB
+app: 30334, /snap/snapd-desktop-integration/391/usr/bin/snapd-desktop-integration, 12 MiB
+listeners_18000_18080: 0
+2026-12-04T20:32:05Z
+ 12:32:05 up 26 days, 13:09,  6 users,  load average: 3.55, 3.19, 3.95
+rootful containers running: 13
+gpu_lock: free
+NVIDIA userspace: pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+NVIDIA GeForce RTX 4090, 1671 MiB, 24564 MiB, 595.99.02
+app: 27404, /usr/bin/gnome-software, 36 MiB
+app: 2506724, /usr/share/code/code, 514 MiB
+app: 2605210, /usr/libexec/gnome-control-center-global-shortcuts-provider, 15 MiB
+app: 3880142, /usr/lib/claude-desktop/claude-desktop, 131 MiB
+app: 12531, /usr/bin/nautilus, 28 MiB
+app: 3034040, /opt/google/chrome/chrome, 80 MiB
+app: 733966, /usr/share/cursor/cursor, 93 MiB
+app: 30334, /snap/snapd-desktop-integration/391/usr/bin/snapd-desktop-integration, 12 MiB
+listeners_18000_18080: 0

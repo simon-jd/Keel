@@ -1,0 +1,86 @@
+{
+  "suffix": "\n# Concurrent edit (write-staleness study): appended by another writer.\n# This comment does not change behavior.\n",
+  "suffix_sha256": "c3763892c5bad6fd1c0aea33dd051f674053f30e75dfa4c765331641cd4ecc57",
+  "tasks": [
+    {
+      "task_id": "utf8-stream",
+      "population": "registered",
+      "partition": 1,
+      "path": "decoder.py",
+      "original_sha256": "e55491cf58e94e90b48c97e125815eca10ba0302d7d28ec21df4d46dab7f39b4",
+      "raced_sha256": "ce2fc4fb4ebb4c0202898752fde120e82d7776b607b1eba62899be9d199981bb"
+    },
+    {
+      "task_id": "sse-data-lines",
+      "population": "registered",
+      "partition": 1,
+      "path": "sse.py",
+      "original_sha256": "abdaa36206e609b1de9d0628953e815c3324d843166f9bc07036a7d663c807ab",
+      "raced_sha256": "eb9e74a82ade006a0b31bd90ea14aaf15c3f07ecdca08384568071550cfc37c6"
+    },
+    {
+      "task_id": "interleaved-tools",
+      "population": "registered",
+      "partition": 1,
+      "path": "assembler.py",
+      "original_sha256": "e7968a750c328d30f295a93a43368f621451be104bdc6880e5397c64aebfc675",
+      "raced_sha256": "58c03b08dcd973be4bd2698260f90f8b8d3ec3ab775b777d345d879cd147357d"
+    },
+    {
+      "task_id": "cached-billing",
+      "population": "registered",
+      "partition": 1,
+      "path": "billing.py",
+      "original_sha256": "3326576b160e4877a0d9356067af718cdabd0fd271d151f3cc594876facae5ff",
+      "raced_sha256": "77590276170756149f1dbcbfcee39046843ea3c2b81167104e2dc9012335eb70"
+    },
+    {
+      "task_id": "workspace-prefix",
+      "population": "registered",
+      "partition": 2,
+      "path": "paths.py",
+      "original_sha256": "9b3de4b2cae8133ad07f1c652f33fc4715a916009fc3a84e0bd738e3260b9827",
+      "raced_sha256": "45c92faaa3df6b92d57e304bd2c767eb729ffdea75e2dc2ed8025d6cede76c7a"
+    },
+    {
+      "task_id": "content-cache",
+      "population": "registered",
+      "partition": 2,
+      "path": "file_cache.py",
+      "original_sha256": "6b76f423341a9dd8639057e6824eb90edc4436d68cf57ab8a8990afb2835cd65",
+      "raced_sha256": "4ee1a3a7902ecbe8a7c8d0918253587f2977a9d4d4c8b4db0dbdded7cd239575"
+    },
+    {
+      "task_id": "cursor-ties",
+      "population": "registered",
+      "partition": 2,
+      "path": "pagination.py",
+      "original_sha256": "4d59af21291fe23d5c9c9c2c9a7b594921bbb11d1d80ba2f8b0bdc68a6201dfa",
+      "raced_sha256": "840bcd92686c77c8df1686631ee1ad3a7a940fda0c13743dedcb57fc9bf9ef50"
+    },
+    {
+      "task_id": "lease-fence",
+      "population": "registered",
+      "partition": 2,
+      "path": "lease_store.py",
+      "original_sha256": "ccda45007e4a514e707577a47bf6d7e10560da8e57047f0c748efce5e7ffcb54",
+      "raced_sha256": "489144c5567139318d2b32bc1635daa8e88ef4e2fec389f633cf692f3ffcf6a8"
+    },
+    {
+      "task_id": "window-admission",
+      "population": "dry-run",
+      "partition": null,
+      "path": "limiter.py",
+      "original_sha256": "5f3e6d7f062c188d7615bef4e2fb2ccf2b310f442098e163588b40eaff80ca93",
+      "raced_sha256": "15dee77f8e2a15a27c1a325cc9a70dc54c3793bc55575d035d88546e8acf9698"
+    },
+    {
+      "task_id": "retry-header",
+      "population": "dry-run",
+      "partition": null,
+      "path": "retry_policy.py",
+      "original_sha256": "c0e0664094768ae0e391cf985eefff5cf43706ccb7a40c35c5c52c14b941b1bc",
+      "raced_sha256": "82e96234acf9289ac436d427b13e3494046dce54e2c555ed3943f6e46f8f3f06"
+    }
+  ]
+}

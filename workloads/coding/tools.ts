@@ -18,6 +18,7 @@ import { rereadBeforeWrite, type Study } from '../common/rereadBeforeWrite.js';
 import { createCommandApproval, type CommandPolicy } from './autoApprove.js';
 import { CodingEvidence, digest, relativePath, rereadPreview } from './evidence.js';
 
+export const UNCHANGED_NEXT = 'The workspace has not changed since this verification. Change the candidate before calling finish again.';
 const empty = z.object({}).strict();
 const read = z.object({ path: relativePath, start_line: z.number().int().positive().optional(), end_line: z.number().int().positive().optional() }).strict();
 const readResult = z.object({ path: relativePath, sha256: digest, content: z.string() });
@@ -63,6 +64,24 @@ export interface CodingConfig extends CommandPolicy {
   refreshEvidence?: boolean;
   verifyTarget?: boolean;
   writeStaleness?: Study;
+  /** Coding-ablation profile E3: a reviewer inspects the candidate before finish is admitted. */
+  reviewer?: FinishReviewer;
+}
+
+/** Read-only workspace access for a finish reviewer. Results use the model-facing rendering. */
+export type ReviewTool = 'list_files' | 'read_file' | 'search_code' | 'get_diff';
+export interface ReviewWorkspace {
+  call(tool: ReviewTool, args: unknown, signal: AbortSignal): Promise<unknown>;
+}
+/**
+ * Runs while a finish intent is pinned, before verification is charged. A null
+ * result admits finish. Any other value is the review: that finish call becomes a
+ * read-only diff observation and returns the review to the coder as its result.
+ */
+export interface FinishReviewer {
+  /** Pinned in the recipe digest: agent definition, budgets and invocation limit. */
+  identity: unknown;
+  review(input: { actionKey: string; workspace: ReviewWorkspace; signal: AbortSignal }): Promise<unknown | null>;
 }
 
 /** One instance belongs to one prepared workspace and kernel run. */
@@ -107,7 +126,7 @@ export function createCodingWorkload(config: CodingConfig) {
     return { ...op, result: await receiptResult(op, signal) };
   }
 
-  async function operation(toolKind: 'read_file' | 'search_code' | 'get_diff' | 'hash_files', args: unknown, signal: AbortSignal,
+  async function operation(toolKind: 'list_files' | 'read_file' | 'search_code' | 'get_diff' | 'hash_files', args: unknown, signal: AbortSignal,
     id: string = randomUUID(), pinnedRevision?: number): Promise<Operation> {
     if (reconciliation.signal) signal = AbortSignal.any([reconciliation.signal, signal]);
     signal.throwIfAborted();
@@ -136,6 +155,24 @@ export function createCodingWorkload(config: CodingConfig) {
   const evidence = new CodingEvidence(registry, sessionId, binding.workspaceId,
     async (paths, signal) => withResult(await operation('hash_files', { paths }, signal), signal),
     async (path, signal) => withResult(await operation('read_file', { path }, signal), signal));
+  // Reviewer reads never enter the session's evidence registry and are not tool
+  // calls of the coding loop. A pending review is kept per finish action key.
+  const reviewArgs: Record<ReviewTool, z.ZodType> = { list_files: empty, read_file: read, search_code: search, get_diff: empty };
+  const reviews = new Map<string, unknown>();
+  // The runner reserves log capacity for every verify and run_command of a run
+  // (at most 32). A finish on a workspace revision that already has a completed
+  // verification repeats that verification through a read-only observation
+  // instead of charging another verify. Kept per finish action key, like reviews.
+  let lastVerification: { revision: number; verification: unknown } | null = null;
+  const repeats = new Map<string, unknown>();
+  const reviewWorkspace: ReviewWorkspace = {
+    async call(tool, args, signal) {
+      const schema = Object.hasOwn(reviewArgs, tool) ? reviewArgs[tool] : undefined;
+      const parsed = schema?.safeParse(args);
+      if (!parsed?.success) return { status: 'FAILED', error: 'invalid_argument' };
+      return render(tool, await withResult(await operation(tool, parsed.data, signal), signal));
+    },
+  };
   async function submitted() {
     const { rowCount } = await reconciliation.db.query(
       "SELECT 1 FROM actions WHERE run_id=$1 AND tool='finish' AND status='SUCCEEDED' " +
@@ -224,8 +261,20 @@ export function createCodingWorkload(config: CodingConfig) {
           if (stale.length) { kind = 'hash_files'; effective = { paths: stale }; }
           else if (study) effective = patchArgs(args);
         }
+        if (name === 'finish' && config.reviewer) {
+          // E3: the reviewer sees the candidate before any verification is charged.
+          // A review turns this finish into a read-only diff observation.
+          const review = await config.reviewer.review({ actionKey: key, workspace: reviewWorkspace, signal });
+          signal.throwIfAborted();
+          if (review !== null && review !== undefined) { reviews.set(key, review); kind = 'get_diff'; effective = {}; }
+        }
         signal.throwIfAborted();
         const { revision } = await executor.prepareWorkspace(binding, sourceId, profileId);
+        if (name === 'finish' && kind === 'verify' && lastVerification !== null && lastVerification.revision === revision) {
+          // Unchanged since the last completed verification: the same tree would be
+          // verified again. Pin a read-only observation and repeat the verdict.
+          repeats.set(key, lastVerification.verification); kind = 'get_diff'; effective = {};
+        }
         return { runId, binding, actionKey: key, expectedRevision: revision, timeoutMs: 60000,
           toolKind: kind, args: effective, toolBinding: { tool: name, argsHash: hash(args), adapterVersion } };
       },
@@ -240,6 +289,8 @@ export function createCodingWorkload(config: CodingConfig) {
           const edits = new Set(patch.parse(args).files.map(f => f.path));
           const { paths } = z.object({ paths: z.array(relativePath).min(1) }).strict().parse(request.args);
           if (!paths.every(path => edits.has(path))) throw Error('patch observation changed');
+        } else if (name === 'finish' && request.toolKind === 'get_diff') {
+          if (!(reviews.has(key) || repeats.has(key)) || hash(request.args) !== hash({})) throw Error('finish review changed');
         } else if (request.toolKind !== expectedKind || hash(request.args) !== hash(expectedArgs)) {
           throw Error('coding operation changed');
         }
@@ -277,8 +328,24 @@ export function createCodingWorkload(config: CodingConfig) {
           }
           return { error: 'PRECONDITION_FAILED', paths: z.object({ paths: z.array(relativePath) }).parse(request.args).paths };
         }
+        if (name === 'finish' && request.toolKind === 'get_diff' && repeats.has(outcome.actionKey)) {
+          if (outcome.operation.status !== 'SUCCEEDED') throw Error('finish repeat observation failed');
+          if (staleView) await refresh(signal);
+          return { error: 'CANDIDATE_UNCHANGED', verification: repeats.get(outcome.actionKey), next: UNCHANGED_NEXT };
+        }
+        if (name === 'finish' && request.toolKind === 'get_diff') {
+          const review = reviews.get(outcome.actionKey);
+          if (review === undefined) throw Error('finish review unavailable');
+          if (outcome.operation.status !== 'SUCCEEDED') throw Error('finish review observation failed');
+          if (staleView) await refresh(signal);
+          return { error: 'REVIEW_REQUIRED', review };
+        }
         if (name === 'finish') {
           const result = await submission(outcome.actionKey, outcome.operation, sourceDigest, signal);
+          const verified = outcome.operation;
+          if ('verification' in result && (verified.status === 'SUCCEEDED' || verified.status === 'FAILED') &&
+            Number.isSafeInteger(verified.afterRevision) && verified.receiptRef)
+            lastVerification = { revision: verified.afterRevision!, verification: result.verification };
           if (staleView) await refresh(signal, Boolean(result.submission));
           return result;
         }

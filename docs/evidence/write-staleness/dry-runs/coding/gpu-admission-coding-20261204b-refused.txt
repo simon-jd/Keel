@@ -1,0 +1,14 @@
+ts: 2026-12-04T17:33:53Z
+gpu_lock: held
+gpu: NVIDIA GeForce RTX 4090, 1624 MiB, 24564 MiB, 595.99.02
+compute_apps (pid, executable, memory):
+  27404, /usr/bin/gnome-software, 36 MiB
+  2506724, /usr/share/code/code, 514 MiB
+  2605210, /usr/libexec/gnome-control-center-global-shortcuts-provider, 15 MiB
+  3880142, /usr/lib/claude-desktop/claude-desktop, 122 MiB
+  12531, /usr/bin/nautilus, 28 MiB
+  3034040, /opt/google/chrome/chrome, 79 MiB
+  733966, /usr/share/cursor/cursor, 84 MiB
+  30334, /snap/snapd-desktop-integration/391/usr/bin/snapd-desktop-integration, 12 MiB
+listeners_18000_18080: 0
+admitted: 0 (free MiB 22940, non-desktop compute apps: none)

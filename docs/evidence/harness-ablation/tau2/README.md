@@ -58,3 +58,67 @@ the registered local route. Failed episodes stay in the denominator. JSON-format
   every daemon; the rootless daemon that serves the Holdfast runner was not counted. That daemon only runs runner and
   pool workloads, and no other Holdfast build, test or worker process ran during any batch (see the monitor above), so
   the omission does not affect any count. Admission records for the later tau2 profiles count both daemons.
+
+## C1 (A5.2b2)
+
+| metric | count (of 450) | rate | Wilson 95% |
+|---|---|---|---|
+| success | 48 | 10.67% | 8.14-13.86% |
+| JSON-format failure | 0 | 0.00% | 0.00-0.85% |
+
+- Success by domain: airline 27 of 150, retail 21 of 150, telecom 0 of 150.
+- Terminal rows: 445 completed with an evaluated reward (termination user_stop 166, max_steps 160,
+  too_many_errors 119) and 5 failed. None of the failed rows is a JSON-format failure: in all five the last model
+  call ended with `MODEL_FAILED` (job 92, airline task 42 seed 1, on its 67th model call; jobs 336 and 436, one
+  telecom task with seeds 0 and 2, on their 85th; jobs 391 and 441, one telecom task with seeds 1 and 2, on their
+  81st, as in C0). The rows do not record the provider's reason, so they are not classified any further.
+- Files in `C1/`: `summary.json` (same fields as C0), `samples.json`, `prepare.txt` and `run-b1.txt` ...
+  `run-b22.txt` (command logs, home directory shown as `~`, local span-file paths replaced by `<span file omitted>`),
+  `gpu-admission.txt`.
+- Raw output: `~/Desktop/holdfast-data/eval/tau2/C1` (`manifest.json`, `results.jsonl`, artifact stores `artifacts`
+  and `artifacts-2`, driver logs). Source `2af46f8`, prepared 2026-12-04 12:35Z with profile C1 (SHA-256
+  `faf1264b...`, the preregistered value), `BFCL_COUNT=0`. The manifest has the same 450 (domain, task id, seed)
+  jobs, in the same order and with the same task hashes, as C0. Run in 22 batches from 2026-12-04 18:42Z to
+  2026-12-05 17:31Z with `bench/eval-driver/run-until-done.sh ... --max-batches 1`.
+
+### How the run was split
+
+- As in C0, each `matrix-run` invocation stops at the per-batch request limit. A full batch finished 15-28 jobs in
+  about 10-18 minutes (the last one had 12 left). 20 attempts were cut by the limit (`BATCH_REQUEST_LIMIT` earlier
+  attempts) and their jobs resumed in the next batch. The product resume validator accepts the stream (471 rows), and the latest
+  attempt of every job is terminal.
+- In batch 17 the first artifact store reached its 64 MB capacity. The driver rotated to `artifacts-2` and resumed
+  the cut job (one `ARTIFACT_CAPACITY` earlier attempt).
+- Gaps between batches (2026-12-04 18:57-20:07Z, 20:19-22:03Z, 22:17Z-2026-12-05 00:21Z, 00:34-02:03Z,
+  02:15-03:42Z, 03:56-08:00Z and 09:52-15:45Z) changed nothing: the model, source and manifest stayed the same, and
+  each batch had its own admission checks. Other Holdfast work ran in the gaps, never during a batch (see below).
+- No batch was interrupted: every batch log ends with the driver's `driver_batch_finished` event.
+
+### Deviations
+
+- NVIDIA user-space library. At 2026-12-04 14:37Z an automatic package upgrade moved the host's NVIDIA user-space
+  libraries to 595.112.07 without a reboot, so the loaded kernel module stayed at 595.99.02 (the version in
+  `env.json`) and `nvidia-smi` failed with a driver/library version mismatch. No Holdfast GPU work ran between the
+  upgrade and the fix below. Every C1 batch and admission check therefore preloaded a pinned copy of the 595.99.02
+  user-space libraries, which matches the kernel module; nothing else about the GPU, vLLM or the model changed. The
+  copy was taken from the host's flatpak NVIDIA 595.99.02 runtime; byte equality with the distribution package used
+  for C0 could not be checked after the upgrade (the old package files are gone). `summary.json` records this under
+  `nvidia_userspace`. The second line of every `run-bN.txt` and item 13 of every admission record show the kernel
+  module, the user-space version used and the hash prefix of the pinned `libcuda`. Before batch 1 one smoke test
+  (2026-12-04 16:08Z) started the server through `scripts/gpu_run.py` and sent one short request; it wrote no rows.
+- Before batch 6, the first admission check (2026-12-05 03:40:52Z) was DENIED because a process of the parallel
+  Holdfast session was present at check time (item 10). It was a short file read. Batch 6 did not start on that
+  record. From then on a process counts only if the same process is seen in three samples 3 s apart; batch 6 was
+  admitted at 03:42:11Z. The GPU conditions were unchanged.
+- An unrelated project on the same host asked for a quiet host twice while a batch was running (its marker appeared
+  at 2026-12-05 02:03:29Z, 28 s into batch 5, and at 03:54:46Z, near the end of batch 6). Both batches ran to the
+  end of their one-batch limit, and their post-batch records are DENIED for that reason only (item 5). No batch
+  started while the marker was present; batch 7 started at 08:00Z after it was gone. The GPU process lists in both
+  post-batch records show only desktop graphics processes, and no tau2 metric is a timing measure, so this does not
+  change any count; the load averages in the records show the extra host load.
+- Exclusivity: the monitor sampled the host every ~15 s during every batch and recorded no build, test or worker
+  process from the parallel Holdfast session or queued worker tasks (22 monitors, maximum 0; see the end of
+  `gpu-admission.txt`). The monitor does not see the commands of the session that started the batches. Those
+  commands were checked from that session's log: during the batches they were file reads and edits only, with no
+  build, test or GPU command. Container counts in the admission records cover both the rootful Docker daemon and the
+  rootless daemon of the Holdfast runner (0 Holdfast test containers in every record).

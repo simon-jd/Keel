@@ -1,0 +1,350 @@
+{
+ "evaluation": "tau2",
+ "benchmark_version": "2.0.0",
+ "dataset_commit": [
+  "cc1df47baa1544a34bb8c8e5c4ca72ad223b96a2"
+ ],
+ "profile": {
+  "name": "C1",
+  "sha256": "faf1264bb7a3a83394c1439cf9df43713a72cfa71af9e506f773089e76231212"
+ },
+ "n": 450,
+ "rows": 450,
+ "complete": true,
+ "raw_output": "~/Desktop/holdfast-data/eval/tau2/C1",
+ "raw_files": {
+  "manifest.json": "5e7c6af5464e84aeec6cc3e665a5311bf82dc182e095e7ab161b2a2db2b5f8c0",
+  "results.jsonl": "534018a39f82eeb087c21f32f8b42b9fe13c914c6cb3442fc44ee83f96f1b95f"
+ },
+ "manifest_hash": "c8374a2ec1953a704f1029c3e0c7258a7f4338794146dd99a81f639696d68765",
+ "git_sha": "2af46f8798ad1fffa86951b0863337f66c941bd4",
+ "execution_git_sha": [
+  "2af46f8798ad1fffa86951b0863337f66c941bd4"
+ ],
+ "population": {
+  "domains": [
+   "airline",
+   "retail",
+   "telecom"
+  ],
+  "tasks_per_domain": 50,
+  "seeds": [
+   0,
+   1,
+   2
+  ],
+  "pairing": "(domain, task_id, seed)"
+ },
+ "model": {
+  "license": "apache-2.0",
+  "max_tokens": 2048,
+  "name": "Qwen/Qwen3-8B-AWQ",
+  "quantization": "AWQ int4",
+  "revision": "4da05a8edb55c6046cce958586c33b61da07bb79",
+  "temperature": 0.0,
+  "thinking": false,
+  "tool_parser": "hermes",
+  "files_sha256": "3c6534f24a318ba042eccbcbb1e06e31c27937c211f29f729cf23084f7b54563",
+  "served_as": "keel-local",
+  "route_model": "qwen3-8b-awq"
+ },
+ "vllm_version": "0.17.1+cu130",
+ "serving": "scripts/gpu_run.py --local-only (registered 8B route), started by make matrix-run",
+ "gpu": "NVIDIA GeForce RTX 4090",
+ "driver": "595.99.02",
+ "host": "home-ubuntu",
+ "nvidia_userspace": {
+  "per_batch_log": [
+   "nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)"
+  ],
+  "how": "the pinned user-space libraries were loaded with LD_PRELOAD (plus LD_LIBRARY_PATH and TRITON_LIBCUDA_PATH) around the batch command; see the README deviations"
+ },
+ "commands": [
+  "make -s matrix-prepare MANIFEST=~/Desktop/holdfast-data/eval/tau2/C1/manifest.json ROUTE_MODEL=qwen3-8b-awq BFCL_COUNT=0 PROFILE=C1",
+  "bash bench/eval-driver/run-until-done.sh matrix-run ~/Desktop/holdfast-data/eval/tau2/C1/manifest.json ~/Desktop/holdfast-data/eval/tau2/C1/results.jsonl --artifacts ~/Desktop/holdfast-data/eval/tau2/C1/artifacts --max-batches 1 -- PROFILE=C1"
+ ],
+ "commands_note": "first: prepare (once); then the batch command, run once per batch listed in batches",
+ "batches": [
+  {
+   "batch_log": "run-b1.txt",
+   "started": "2026-12-04T18:42:43Z",
+   "ended": "2026-12-04T18:57:00Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 20,
+   "remaining": 430,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b2.txt",
+   "started": "2026-12-04T20:07:45Z",
+   "ended": "2026-12-04T20:19:33Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 15,
+   "remaining": 415,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b3.txt",
+   "started": "2026-12-04T22:03:54Z",
+   "ended": "2026-12-04T22:17:36Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 24,
+   "remaining": 391,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b4.txt",
+   "started": "2026-12-05T00:21:31Z",
+   "ended": "2026-12-05T00:34:12Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 18,
+   "remaining": 373,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b5.txt",
+   "started": "2026-12-05T02:03:01Z",
+   "ended": "2026-12-05T02:15:01Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 20,
+   "remaining": 353,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b6.txt",
+   "started": "2026-12-05T03:42:12Z",
+   "ended": "2026-12-05T03:56:42Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 21,
+   "remaining": 332,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b7.txt",
+   "started": "2026-12-05T08:00:16Z",
+   "ended": "2026-12-05T08:15:31Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 16,
+   "remaining": 316,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b8.txt",
+   "started": "2026-12-05T08:15:39Z",
+   "ended": "2026-12-05T08:31:41Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 26,
+   "remaining": 290,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b9.txt",
+   "started": "2026-12-05T08:31:51Z",
+   "ended": "2026-12-05T08:43:05Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 19,
+   "remaining": 271,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b10.txt",
+   "started": "2026-12-05T08:43:13Z",
+   "ended": "2026-12-05T08:56:10Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 16,
+   "remaining": 255,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b11.txt",
+   "started": "2026-12-05T08:56:14Z",
+   "ended": "2026-12-05T09:10:36Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 21,
+   "remaining": 234,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b12.txt",
+   "started": "2026-12-05T09:10:42Z",
+   "ended": "2026-12-05T09:23:21Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 17,
+   "remaining": 217,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b13.txt",
+   "started": "2026-12-05T09:23:39Z",
+   "ended": "2026-12-05T09:37:39Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 18,
+   "remaining": 199,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b14.txt",
+   "started": "2026-12-05T09:37:57Z",
+   "ended": "2026-12-05T09:52:12Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 19,
+   "remaining": 180,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b15.txt",
+   "started": "2026-12-05T15:45:27Z",
+   "ended": "2026-12-05T15:57:37Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 18,
+   "remaining": 162,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b16.txt",
+   "started": "2026-12-05T15:57:50Z",
+   "ended": "2026-12-05T16:10:39Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 21,
+   "remaining": 141,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b17.txt",
+   "started": "2026-12-05T16:10:49Z",
+   "ended": "2026-12-05T16:20:47Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 24,
+   "remaining": 117,
+   "artifact_limits": [
+    "ARTIFACT_CAPACITY"
+   ]
+  },
+  {
+   "batch_log": "run-b18.txt",
+   "started": "2026-12-05T16:21:00Z",
+   "ended": "2026-12-05T16:36:53Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 25,
+   "remaining": 92,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b19.txt",
+   "started": "2026-12-05T16:37:01Z",
+   "ended": "2026-12-05T16:48:34Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 28,
+   "remaining": 64,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b20.txt",
+   "started": "2026-12-05T16:48:54Z",
+   "ended": "2026-12-05T17:06:49Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 26,
+   "remaining": 38,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b21.txt",
+   "started": "2026-12-05T17:06:58Z",
+   "ended": "2026-12-05T17:21:18Z",
+   "driver_exit": 5,
+   "batch_exit": 0,
+   "new_terminal_rows": 26,
+   "remaining": 12,
+   "artifact_limits": []
+  },
+  {
+   "batch_log": "run-b22.txt",
+   "started": "2026-12-05T17:21:30Z",
+   "ended": "2026-12-05T17:31:51Z",
+   "driver_exit": 0,
+   "batch_exit": 0,
+   "new_terminal_rows": 12,
+   "remaining": 0,
+   "artifact_limits": []
+  }
+ ],
+ "attempts": {
+  "rows_in_stream": 471,
+  "earlier_attempts": 21,
+  "earlier_attempts_by_error_code": {
+   "ARTIFACT_CAPACITY": 1,
+   "BATCH_REQUEST_LIMIT": 20
+  },
+  "note": "earlier incomplete attempts (a job cut by the per-batch request limit, by an artifact-store rotation or by an interrupted batch) stay in the stream; the latest attempt of each job is its terminal row"
+ },
+ "metrics": {
+  "success": 48,
+  "json_format_failure": 0,
+  "json_format_unknown": 0
+ },
+ "rates": {
+  "success": 0.106667,
+  "json_format_failure": 0.0
+ },
+ "wilson95": {
+  "success": [
+   0.081402,
+   0.13859
+  ],
+  "json_format_failure": [
+   0.0,
+   0.008464
+  ]
+ },
+ "by_domain": {
+  "airline": {
+   "rows": 150,
+   "success": 27
+  },
+  "retail": {
+   "rows": 150,
+   "success": 21
+  },
+  "telecom": {
+   "rows": 150,
+   "success": 0
+  }
+ },
+ "terminations": {
+  "max_steps": 160,
+  "null (failed, no termination)": 5,
+  "too_many_errors": 119,
+  "user_stop": 166
+ },
+ "failed_episodes": {
+  "count": 5,
+  "by_error_code": {
+   "RuntimeError": 5
+  },
+  "json_format_failure_jobs": [],
+  "json_format_unknown_jobs": [],
+  "note": "failed episodes stay in the denominator (counted as no success)"
+ },
+ "json_format_rule": "preregistration.md 6.3",
+ "host_load": "see gpu-admission.txt (checks before and after every batch, 15 s monitor during each batch)"
+}

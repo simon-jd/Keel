@@ -1,4 +1,4 @@
 {
   "extends": "../../tsconfig.base.json",
-  "include": ["*.ts", "test/**/*.ts", "incident/**/*.ts"]
+  "include": ["*.ts", "test/**/*.ts", "incident/**/*.ts", "snowflake/**/*.ts"]
 }

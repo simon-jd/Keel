@@ -1,0 +1,47 @@
+{
+  "what": "Credits of the B4.2 sample window from SNOWFLAKE.ACCOUNT_USAGE",
+  "read_at": "2026-12-05T05:08:27.276Z",
+  "window": {
+    "start": "2026-12-05T04:13:30.910Z",
+    "end": "2026-12-05T04:15:52.401Z"
+  },
+  "questions": 10,
+  "agent": {
+    "requests": 10,
+    "token_credits": 0.67460354,
+    "first_start": "2026-12-05T04:13:31.465Z",
+    "last_end": "2026-12-05T04:15:51.384Z",
+    "source": "CORTEX_AGENT_USAGE_HISTORY (requests and token credits in the window, agent database filter)"
+  },
+  "warehouse": {
+    "credits": 0.281364167,
+    "metering_hours": 1,
+    "source": "WAREHOUSE_METERING_HISTORY (hourly rows overlapping the window; includes other statements in those hours)"
+  },
+  "account_totals": {
+    "metering_by_service": [
+      {
+        "service": "AUTO_CLUSTERING",
+        "credits": 0
+      },
+      {
+        "service": "CORTEX_AGENTS",
+        "credits": 1.94445043
+      },
+      {
+        "service": "PIPE",
+        "credits": 0
+      },
+      {
+        "service": "TELEMETRY_DATA_INGEST",
+        "credits": 0.000096195
+      },
+      {
+        "service": "WAREHOUSE_METERING",
+        "credits": 0.380848609
+      }
+    ],
+    "agent_token_credits": 1.94445043,
+    "agent_requests": 31
+  }
+}
