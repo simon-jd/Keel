@@ -4,31 +4,32 @@
   "partition": "all",
   "population": "dry-run",
   "raw_output": [
-    "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/coding-20261205a"
+    "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/coding-20261205df"
   ],
   "invocations": [
     {
-      "invocation": "ebb7b34a10ec45d7a7a47d4547e47430",
+      "invocation": "0f9dbf2d9d9a46a2975ff2306dd0d3c4",
       "scenario": "coding",
       "partition": "all",
-      "git_sha": "02cef5142b6cba958042e056aa17549174338ca1",
+      "git_sha": "faf40944b6b580c31a90fa866301e03b38eb999c",
       "argv": [
         "bench/write-staleness/run_trials.py",
         "--scenario",
         "coding",
         "--tasks",
-        "~/Desktop/holdfast-wt/hybrid-B5.2d/bench/write-staleness/coding-tasks.json",
+        "~/Desktop/holdfast-wt/hybrid-B5.2df/bench/write-staleness/coding-tasks.json",
         "--partition",
         "all",
         "--out",
-        "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/coding-20261205a",
+        "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/coding-20261205df",
         "--only",
         "window-admission/W0/i,retry-header/W1/i,window-admission/W2/i,retry-header/W3/i,retry-header/W0/ii,window-admission/W1/ii,retry-header/W2/ii,window-admission/W3/ii,window-admission/W0/iii,retry-header/W1/iii,window-admission/W2/iii,retry-header/W3/iii",
         "--population",
         "dry-run",
         "--summary",
-        "~/Desktop/holdfast-wt/hybrid-B5.2d/docs/evidence/write-staleness/dry-runs/coding/summary.json"
+        "~/Desktop/holdfast-wt/hybrid-B5.2df/docs/evidence/write-staleness/dry-runs/coding/summary.json"
       ],
+      "trial_timeout_s": 1800.0,
       "runner": {
         "tree_binary_sha256": "ecf5c026aa9248e742c22c8867475664ec4adbc6fbb58e4b87869ddce5773a84",
         "modes": [
@@ -63,7 +64,7 @@
   "retried": [],
   "n_rows": 12,
   "git_sha": [
-    "02cef5142b6cba958042e056aa17549174338ca1"
+    "faf40944b6b580c31a90fa866301e03b38eb999c"
   ],
   "profile_sha256": {
     "W0": "610510251f5d206e5b492869c6b809fa645b41f15c56c2da287aeef1127266d7",
@@ -111,8 +112,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 12.409,
-      "wall_s_median": 12.409
+      "wall_s_mean": 12.473,
+      "wall_s_median": 12.473
     },
     "W0/ii": {
       "n": 1,
@@ -141,8 +142,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 17.702,
-      "wall_s_median": 17.702
+      "wall_s_mean": 23.057,
+      "wall_s_median": 23.057
     },
     "W0/iii": {
       "n": 1,
@@ -165,8 +166,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 11.319,
-      "wall_s_median": 11.319
+      "wall_s_mean": 11.465,
+      "wall_s_median": 11.465
     },
     "W1/i": {
       "n": 1,
@@ -195,12 +196,12 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 10.641,
-      "wall_s_median": 10.641
+      "wall_s_mean": 11.065,
+      "wall_s_median": 11.065
     },
     "W1/ii": {
       "n": 1,
-      "errors": 1,
+      "errors": 0,
       "reached": 1,
       "missed": 0,
       "correct": 0,
@@ -225,8 +226,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 54.319,
-      "wall_s_median": 54.319
+      "wall_s_mean": 19.045,
+      "wall_s_median": 19.045
     },
     "W1/iii": {
       "n": 1,
@@ -249,12 +250,12 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 14.418,
-      "wall_s_median": 14.418
+      "wall_s_mean": 14.588,
+      "wall_s_median": 14.588
     },
     "W2/i": {
       "n": 1,
-      "errors": 1,
+      "errors": 0,
       "reached": 1,
       "missed": 0,
       "correct": 0,
@@ -279,12 +280,12 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 46.717,
-      "wall_s_median": 46.717
+      "wall_s_mean": 43.023,
+      "wall_s_median": 43.023
     },
     "W2/ii": {
       "n": 1,
-      "errors": 1,
+      "errors": 0,
       "reached": 1,
       "missed": 0,
       "correct": 0,
@@ -309,8 +310,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 57.21,
-      "wall_s_median": 57.21
+      "wall_s_mean": 24.393,
+      "wall_s_median": 24.393
     },
     "W2/iii": {
       "n": 1,
@@ -333,12 +334,12 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 11.748,
-      "wall_s_median": 11.748
+      "wall_s_mean": 11.977,
+      "wall_s_median": 11.977
     },
     "W3/i": {
       "n": 1,
-      "errors": 1,
+      "errors": 0,
       "reached": 1,
       "missed": 0,
       "correct": 0,
@@ -363,12 +364,12 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 65.978,
-      "wall_s_median": 65.978
+      "wall_s_mean": 26.192,
+      "wall_s_median": 26.192
     },
     "W3/ii": {
       "n": 1,
-      "errors": 1,
+      "errors": 0,
       "reached": 1,
       "missed": 0,
       "correct": 0,
@@ -393,8 +394,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 26.513,
-      "wall_s_median": 26.513
+      "wall_s_mean": 22.919,
+      "wall_s_median": 22.919
     },
     "W3/iii": {
       "n": 1,
@@ -417,8 +418,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 14.512,
-      "wall_s_median": 14.512
+      "wall_s_mean": 15.644,
+      "wall_s_median": 15.644
     }
   },
   "boundary_reach_rate": {
