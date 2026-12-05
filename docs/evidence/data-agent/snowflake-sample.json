@@ -1,0 +1,160 @@
+{
+  "what": "B4.2 10-question sample: Cortex Agent background runs through the Snowflake-managed MCP server, polled to completion",
+  "git_head": "69fb37e8dff0bc2e9812ed88cd8f0a8e64a97dc3",
+  "workloads_data_sha256": "d5c380fa46e8af2090b5ee64cbbf01a75d0ff22f95f6a7326cd0731d80444a9f",
+  "provenance_note": "git_head is the commit the working tree started from; workloads_data_sha256 hashes every file under workloads/data (excluding node_modules) by path and content",
+  "versions": {
+    "node": "v20.20.2"
+  },
+  "argv": [
+    "HOLDFAST_REAL_SNOWFLAKE=1",
+    "HOLDFAST_WRITE_DATA_EVIDENCE=1",
+    "pnpm",
+    "--filter",
+    "data",
+    "exec",
+    "vitest",
+    "run",
+    "test/snowflake.real.test.ts"
+  ],
+  "protocol_version": "2026-07-28",
+  "database": "HOLDFAST_B42",
+  "schema": "PUBLIC",
+  "mcp_server": "HOLDFAST_LCA_MCP",
+  "agent_tool": "lca_agent",
+  "window": {
+    "start": "2026-12-05T04:13:30.910Z",
+    "end": "2026-12-05T04:15:52.401Z"
+  },
+  "latency_ms": {
+    "min": 10488,
+    "median": 12419.5,
+    "max": 20868
+  },
+  "completed": 10,
+  "questions": 10,
+  "warehouse_state_after": "SUSPENDED",
+  "credits": "filled in by snowflake/credits.ts once ACCOUNT_USAGE has caught up (up to 1 h for agents, 3 h for metering)",
+  "rows": [
+    {
+      "n": 1,
+      "question": "How many LCA cases are there in fiscal year 2025?",
+      "status": "completed",
+      "latency_ms": 10488,
+      "polls": 8,
+      "vendor_run_id": "331886160-84962838545",
+      "issued": 1,
+      "duplicate_runs": 0,
+      "orchestration_model": "claude-opus-5-5",
+      "answer": "There are **594,821 LCA cases** in fiscal year 2025. This count includes every case status, not just certified ones, and fiscal year is based on the federal fiscal year of each case's decision date."
+    },
+    {
+      "n": 2,
+      "question": "What share of fiscal year 2025 cases were certified?",
+      "status": "completed",
+      "latency_ms": 10695,
+      "polls": 8,
+      "vendor_run_id": "331886164-84962839569",
+      "issued": 1,
+      "duplicate_runs": 0,
+      "orchestration_model": "claude-opus-5-5",
+      "answer": "In fiscal year 2025, about 97.7% of cases were certified: 581,389 out of 594,821. Fiscal year here means the federal fiscal year in which each case was decided."
+    },
+    {
+      "n": 3,
+      "question": "Which five employers filed the most certified cases in fiscal year 2025?",
+      "status": "completed",
+      "latency_ms": 19636,
+      "polls": 15,
+      "vendor_run_id": "331886168-84962839573",
+      "issued": 1,
+      "duplicate_runs": 0,
+      "orchestration_model": "claude-opus-5-5",
+      "answer": "In fiscal year 2025, the five employers with the most certified cases were Amazon (15,482), Cognizant Technology Solutions US Corp (11,092), Ernst & Young U.S. LLP (10,011), Microsoft Corporation (9,301) and Google LLC (8,847).\n\nThe data lists Amazon as \"Amazon Fulfillment Center (BF14)\", which is the employer's current name on record, not a single warehouse. Tata Consultancy Services was next with 7,837.\n\n"
+    },
+    {
+      "n": 4,
+      "question": "Which five worksite states have the most cases?",
+      "status": "completed",
+      "latency_ms": 10669,
+      "polls": 8,
+      "vendor_run_id": "331886172-84962839577",
+      "issued": 1,
+      "duplicate_runs": 0,
+      "orchestration_model": "claude-opus-5-5",
+      "answer": "California has the most cases at 132,209, followed by Texas with 108,250, New York with 59,189, Washington with 44,362 and New Jersey with 34,946; these counts cover every fiscal year and case status in the data.\n\n"
+    },
+    {
+      "n": 5,
+      "question": "What is the median annualized offered wage for software developers (SOC 15-1252)?",
+      "status": "completed",
+      "latency_ms": 11770,
+      "polls": 8,
+      "vendor_run_id": "331886176-84962839581",
+      "issued": 1,
+      "duplicate_runs": 0,
+      "orchestration_model": "claude-opus-5-5",
+      "answer": "For software developers (SOC 15-1252), the median annualized offered wage is **$135,200**. That comes from 219,604 labor condition applications decided between July 1, 2024 and September 30, 2025, counting every case status (certified, withdrawn and denied)."
+    },
+    {
+      "n": 6,
+      "question": "Which ten occupations have the most requested worker positions?",
+      "status": "completed",
+      "latency_ms": 20868,
+      "polls": 16,
+      "vendor_run_id": "331886180-84962842129",
+      "issued": 1,
+      "duplicate_runs": 0,
+      "orchestration_model": "claude-opus-5-5",
+      "answer": "Software Developers have by far the most requested worker positions at 343,563. Next come Computer Occupations, All Other (90,935) and Data Scientists (55,872), and the top ten ends with Computer Programmers (19,555). Physical Therapists (34,060 positions from 2,289 applications) and Occupational Therapists (27,148 from 905) make the list because their applications ask for many more workers each than the tech roles do.\n\n"
+    },
+    {
+      "n": 7,
+      "question": "How does the median offered wage compare between California and Texas?",
+      "status": "completed",
+      "latency_ms": 14328,
+      "polls": 10,
+      "vendor_run_id": "331886184-84962842133",
+      "issued": 1,
+      "duplicate_runs": 0,
+      "orchestration_model": "claude-opus-5-5",
+      "answer": "The median offered wage in California is $155,948 (from 132,209 cases), which is $46,062 (about 42%) higher than Texas at $109,886 (from 108,250 cases), based on decisions from July 1, 2024 to September 30, 2025. These figures cover all occupations together, so part of the gap may come from the different mix of jobs in each state, not just pay for the same work."
+    },
+    {
+      "n": 8,
+      "question": "How many cases list a worksite in Washington state, by fiscal year?",
+      "status": "completed",
+      "latency_ms": 17836,
+      "polls": 12,
+      "vendor_run_id": "331886188-84962843141",
+      "issued": 1,
+      "duplicate_runs": 0,
+      "orchestration_model": "claude-opus-5-5",
+      "answer": "FY2025 had 36,185 cases with a Washington (WA) worksite, and FY2024 had 8,177. The FY2024 number is low because the data for that year only covers decisions from July 1 to September 30, 2024, so it's one quarter rather than a full year. Also, each case has only one worksite state recorded, so a case that lists a Washington worksite among several others won't be counted.\n\n"
+    },
+    {
+      "n": 9,
+      "question": "For SOC 15-1252, what is the median BLS benchmark wage in the San Jose metro area?",
+      "status": "completed",
+      "latency_ms": 12860,
+      "polls": 10,
+      "vendor_run_id": "331886192-84962842641",
+      "issued": 1,
+      "duplicate_runs": 0,
+      "orchestration_model": "claude-opus-5-5",
+      "answer": "For SOC 15-1252 (Software Developers), the median BLS benchmark wage in the San Jose-Sunnyvale-Santa Clara, CA metro area is **$213,110 a year**. This comes from the 2025 survey, which is the only year the data has for this occupation and area."
+    },
+    {
+      "n": 10,
+      "question": "Which visa classes appear in the data and how many cases does each have?",
+      "status": "completed",
+      "latency_ms": 11979,
+      "polls": 9,
+      "vendor_run_id": "331886196-84962843145",
+      "issued": 1,
+      "duplicate_runs": 0,
+      "orchestration_model": "claude-opus-5-5",
+      "answer": "The data has four visa classes, and H-1B accounts for almost all of the 713,467 cases: H-1B has 695,825 (about 97.5%), E-3 Australian has 12,840, H-1B1 Chile has 2,820 and H-1B1 Singapore has 1,982.\n\n"
+    }
+  ]
+}

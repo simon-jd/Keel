@@ -18,7 +18,7 @@ export function writeJson(path: string, value: unknown): void {
 }
 
 const sha = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
-function sourceDigest(dir: string): string {
+export function sourceDigest(dir: string): string {
   const files: string[] = [];
   const walk = (d: string) => { for (const e of readdirSync(d)) { if (e === 'node_modules') continue; const p = join(d, e); if (statSync(p).isDirectory()) walk(p); else files.push(p); } };
   walk(dir);
