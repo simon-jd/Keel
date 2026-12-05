@@ -42,6 +42,11 @@ PROFILE_DIR = REPO / "bench" / "coding" / "profiles"
 FROZEN_CODE = REPO / "docs" / "evidence" / "coding-ablation" / "frozen-code.txt"
 TENANT = "coding-ablation"
 DATABASE_PREFIX = "hfdev-b3-3d-code-"
+# One fixed timeout for every episode of every profile, recorded in run.json and preregistered by
+# B3.3p (review r1 R1-2). phase-b5.md section 3 projects at most ~23 min for an E3 episode. An episode
+# starts only when the batch still has this much time plus the host's SIGTERM grace and cleanup left,
+# so the batch limit never shortens an episode.
+EPISODE_TIMEOUT_S = 1800.0
 
 
 def _load(path, name):
@@ -83,7 +88,9 @@ class Options:
         self.frozen_script = None
         self.model_info = None
         self.out_roots = None
-        self.trial_timeout_s = 3600.0
+        self.trial_timeout_s = EPISODE_TIMEOUT_S
+        # Deployed runner binary the held-out partitions require. None reads check_runs.py.
+        self.measurement_deployed_sha256 = None
         self.host_term_grace_s = 30.0
         self.readiness_s = 30.0
         self.stop_term_s = 10.0
@@ -108,6 +115,38 @@ class Episode:
 
 def _population(args):
     return "dry-run" if args.split == "dev" else "registered"
+
+
+def episode_window(options, batch_s):
+    """(timeout, grace, cleanup, need): need = the batch time one episode may use from its start."""
+    timeout = float(options.trial_timeout_s)
+    grace = min(options.host_term_grace_s, batch_s * 0.1)
+    cleanup = min(45.0, batch_s * 0.15)
+    return timeout, grace, cleanup, timeout + grace + cleanup
+
+
+def public_argv(argv):
+    """argv as published: paths in this checkout repository-relative, other paths under HOME as ~/..."""
+    home = Path.home().resolve()
+    repo = REPO.resolve()
+    published = []
+    for arg in argv:
+        text = str(arg)
+        prefix, value = "", text
+        if text.startswith("--") and "=" in text:
+            prefix, value = text.split("=", 1)
+            prefix += "="
+        if value.startswith("/"):
+            path = Path(value).resolve()
+            for base, shown in ((repo, None), (home, "~")):
+                try:
+                    relative = path.relative_to(base).as_posix()
+                except ValueError:
+                    continue
+                value = relative if shown is None else f"{shown}/{relative}"
+                break
+        published.append(prefix + value)
+    return published
 
 
 def _fixtures():
@@ -348,15 +387,28 @@ def _admit(args, options, out, checks, invocation, setup_deadline):
         if not any(slot != "slot-001" for slot in free):
             raise Refusal("no free pool slot besides slot-001")
         _reconcile_unreleased(out, paths.runner_db, invocation)
+        checks["lease_set"] = leases
+        if args.split == "heldout":
+            # phase-b5.md section 4.1: measurement packages need the recorded deployed binary and only slot-001.
+            deployed = STUDY.sha256_file(paths.deployed_binary)
+            want = options.measurement_deployed_sha256 or CHECKS.MEASUREMENT_DEPLOYED_SHA256
+            checks["deployed_binary_sha256"] = deployed
+            if deployed != want:
+                raise Refusal(f"deployed runner binary {deployed} != {want}")
+            if sorted(str(lease[0]) for lease in leases) != CHECKS.MEASUREMENT_LEASE_SLOTS:
+                raise Refusal(f"unreleased lease set {leases} is not only slot-001")
         baseline = out / "lease-baseline.json"
-        shared = paths.marker.parent / "coding-ablation" / _population(args) / "lease-baseline.json"
+        # The cross-directory baseline only ties the registered partitions together. A dry run (and the real
+        # SIGKILL test, which runs --split dev) uses its own --out baseline only (review r1 R1-8).
+        shared = (paths.marker.parent / "coding-ablation" / "registered" / "lease-baseline.json"
+                  if args.split == "heldout" else None)
         for path in (baseline, shared):
-            if path.is_file() and json.loads(path.read_text()) != leases:
+            if path is not None and path.is_file() and json.loads(path.read_text()) != leases:
                 checks["leases"] = "differ"
                 raise Refusal("lease set differs from lease-baseline.json")
-        checks["leases"] = "match" if shared.exists() else "recorded"
+        checks["leases"] = "match" if (shared or baseline).exists() else "recorded"
         for path in (shared, baseline):
-            if not path.exists():
+            if path is not None and not path.exists():
                 path.parent.mkdir(parents=True, exist_ok=True)
                 STUDY.atomic_write(path, (json.dumps(leases) + "\n").encode())
         with setup_until(setup_deadline):
@@ -538,9 +590,12 @@ def _note(out, invocation, kind, detail):
 
 def _run_pending(pending, args, options, state, paths, profiles, invocation, attempts, rows, route, batch_s, started, manifest, on_first):
     deadline = started + batch_s
+    timeout, grace, cleanup, need = episode_window(options, batch_s)
     for episode in pending:
-        if time.monotonic() - started >= batch_s:
-            _note(state.out, invocation, "batch_limit", "batch-seconds elapsed; remaining episodes were not started")
+        if deadline - time.monotonic() < need:
+            _note(state.out, invocation, "batch_limit",
+                  f"less than one full episode window ({need:.1f} s = timeout {timeout:.1f} + grace {grace:.1f} + cleanup "
+                  f"{cleanup:.1f}) left in the batch; remaining episodes were not started")
             return
         rows_now = RT._read_jsonl(state.out / "rows.jsonl")
         attempts_now = RT._read_jsonl(state.out / "attempts.jsonl")
@@ -551,12 +606,9 @@ def _run_pending(pending, args, options, state, paths, profiles, invocation, att
             _note(state.out, invocation, "batch_yield", marker)
             return
         on_first()
-        remaining = deadline - time.monotonic()
-        cleanup = min(45.0, batch_s * 0.15)
-        grace = min(options.host_term_grace_s, batch_s * 0.1)
-        timeout = min(options.trial_timeout_s, remaining - grace - cleanup)
-        if timeout <= 0:
-            _note(state.out, invocation, "batch_limit", "batch-seconds elapsed; remaining episodes were not started")
+        if deadline - time.monotonic() < need:
+            _note(state.out, invocation, "batch_limit",
+                  f"less than one full episode window ({need:.1f} s) left after starting the runner; remaining episodes were not started")
             return
         _run_episode(episode, args, options, state.out, paths, profiles, invocation, attempts, rows, route, timeout, grace, manifest)
 
@@ -618,7 +670,7 @@ def _execute(args, stored_argv, options, state, started):
         "started_at": STUDY.utc_now(),
         "ended_at": None,
         "git_sha": git_sha,
-        "argv": [str(part) for part in stored_argv],
+        "argv": public_argv(stored_argv),
         "split": args.split,
         "partition": args.partition,
         "population": _population(args),
@@ -635,6 +687,7 @@ def _execute(args, stored_argv, options, state, started):
         "frozen_code_sha256": checks["frozen_code_sha256"],
         "frozen_code_clean": frozen_clean,
         "checker_sha256": CHECKS.checker_sha256(),
+        "episode_timeout_s": float(options.trial_timeout_s),
         "host_load": {"uptime": checks.get("uptime"), "containers": checks.get("containers")},
         "runner": None,
     }
@@ -649,6 +702,7 @@ def _execute(args, stored_argv, options, state, started):
         "config_copy_sha256": {},
         "shared_runner_json_sha256": STUDY.sha256_file(paths.runner_json),
         "deployed_binary_sha256": STUDY.sha256_file(paths.deployed_binary),
+        "unreleased_leases": checks.get("lease_set"),
         "image": options.image or _fixtures()["image"]["reference"],
     }
     records.append(record)
@@ -808,6 +862,9 @@ def main(argv=None, options=None):
     args = parser.parse_args(argv)
     if not 0 < args.batch_seconds <= 3500:
         parser.error("--batch-seconds must be positive and at most 3500")
+    need = episode_window(options, args.batch_seconds)[3]
+    if args.batch_seconds < need:
+        parser.error(f"--batch-seconds {args.batch_seconds:g} is shorter than one episode window ({need:.1f} s)")
     return _drive(args, sys.argv if argv is None else argv, options, started)
 
 

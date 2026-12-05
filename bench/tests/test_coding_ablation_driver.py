@@ -60,6 +60,8 @@ if os.environ.get("KILL_EPISODE") == episode:
     time.sleep(300)
     raise SystemExit(0)
 run = spec["run_id"]
+if spec["profile"] == "E3" and os.environ.get("E3_SLEEP"):
+    time.sleep(float(os.environ["E3_SLEEP"]))
 
 def jsonl(path, rows):
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -71,7 +73,8 @@ jsonl(directory / "transcript.jsonl", [
 ])
 (directory / "checkpoint-usage.json").write_text(json.dumps({"used": {"modelCalls": 1, "toolCalls": 2}}))
 verdict = "failed" if spec["profile"] == "E0" else "passed"
-(directory / "verification.json").write_text(json.dumps({"verdict": verdict, "receipt": "r-" + run, "operation_id": "op-" + run, "reasons": []}))
+receipt = json.dumps({"kind": "operation_receipt", "runId": run, "tenantId": "coding-ablation", "sha256": "1" * 64})
+(directory / "verification.json").write_text(json.dumps({"verdict": verdict, "receipt": receipt, "operation_id": "op-" + run, "reasons": []}))
 (directory / "unknown-actions.json").write_text("[]")
 if spec["profile"] == "E3":
     jsonl(directory / "reviewer" / "transcript.jsonl", [{"kind": "response", "call_id": run + ":review:1:1", "usage": {"input": 9, "output": 3}}])
@@ -118,7 +121,17 @@ opts.paths = study.StudyPaths(deploy=item["deploy"], runner_json=item["runner_js
                               deployed_binary=item["deployed_binary"], pool_lock=item["pool_lock"], marker=item["marker"],
                               runner_sh=item["runner_sh"], socket=item["socket"], use_rootlesskit=False)
 binary = Path(cfg["build_binary"])
-opts.build_runner = lambda tree, out_dir: (binary, study.sha256_file(binary))
+if cfg.get("measurement_deployed_sha256"):
+    opts.measurement_deployed_sha256 = cfg["measurement_deployed_sha256"]
+
+def build_runner(tree, out_dir):
+    # Like study_runner.build_tree_runner: the binary lands in <out>/runner/holdfast-runner.
+    import shutil
+    Path(out_dir).mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(binary, Path(out_dir) / "holdfast-runner")
+    return binary, study.sha256_file(binary)
+
+opts.build_runner = build_runner
 opts.release_fn = lambda workspace: {"epoch": int(workspace.get("epoch") or 1)}
 raise SystemExit(driver.main(cfg["argv"], opts))
 """
@@ -203,11 +216,12 @@ class _Case(unittest.TestCase):
             setattr(opts, key, value)
         return opts
 
-    def spawn(self, world, argv, recover=None, env_extra=None, trial_timeout_s=30):
+    def spawn(self, world, argv, recover=None, env_extra=None, trial_timeout_s=30, measurement_deployed_sha256=None):
         cfg = {"argv": argv, "host": str(self.host), "out_root": str(self.tmp), "frozen_script": str(self.frozen),
                "host_measuring": str(self.measuring), "a5_exclusive": str(self.exclusive), "manifest": str(self.manifest),
                "manifest_sha256": self.manifest_sha, "private_tests": str(self.tmp / "private"), "paths": _paths(world),
-               "build_binary": str(world.listener), "trial_timeout_s": trial_timeout_s}
+               "build_binary": str(world.listener), "trial_timeout_s": trial_timeout_s,
+               "measurement_deployed_sha256": measurement_deployed_sha256}
         if recover:
             cfg["recover"] = recover
         cfg_path = self.tmp / f"cfg-{time.monotonic_ns()}.json"
@@ -268,6 +282,9 @@ class _Case(unittest.TestCase):
             summary = check_runs.summarize("all", "dry-run", [raw], out=check_runs.summary_path(root, "all", "dry-run"))
             with contextlib.redirect_stdout(io.StringIO()):
                 problems = check_runs.check_runs(root, "all", "dry-run")
+            # These runs use E0 and E3 only; the checker's coverage rule (all 8 dry-run episodes) is
+            # tested in test_coding_ablation_checker.py, every other check applies here.
+            problems = [problem for problem in problems if not problem.startswith("dry-run population ")]
         finally:
             if old is None:
                 os.environ.pop("HOME", None)
@@ -309,6 +326,12 @@ class CycleTests(_Case):
         self.assertEqual(record["reviewer"], check_runs.reviewer_block(REPO))
         self.assertEqual(record["frozen_code_sha256"], hashlib.sha256(b"frozen-listing\n").hexdigest())
         self.assertEqual(json.loads((out / "lease-baseline.json").read_text()), [["slot-001", "baseline-ws"]])
+        # Review r1 R1-8: a dev run never reads or writes a lease baseline outside its --out.
+        self.assertEqual(list((world.marker_path.parent / "coding-ablation").glob("**/lease-baseline.json"))
+                         if (world.marker_path.parent / "coding-ablation").exists() else [], [])
+        self.assertEqual(record["episode_timeout_s"], 30.0)
+        self.assertEqual(record["runner"]["unreleased_leases"], [["slot-001", "baseline-ws"]])
+        self.assertEqual(record["argv"], driver.public_argv(DEV_ARGV + ["--out", str(out)]))
         spec = json.loads((out / "episodes" / "window-admission" / "E3" / "episode-spec.json").read_text())
         self.assertEqual((spec["profile"], spec["split"], spec["model"]["route"]), ("E3", "dev", "qwen3-14b-awq"))
         self.assertTrue(spec["forge"]["database_name"].startswith("hfdev-b3-3d-code-"))
@@ -351,7 +374,7 @@ class CycleTests(_Case):
         self.assertEqual(code, 0, buf.getvalue())
         self.assertFalse(world.marker_path.exists())
         self.assertTrue((world.state / "running").is_file())
-        self.run_child(world, argv, recover="real")
+        self.run_child(world, argv, recover="real", trial_timeout_s=600)
         attempts = _jsonl(out / "attempts.jsonl")
         starts = [row["episode_id"] for row in attempts if row["event"] == "start"]
         self.assertEqual(sorted(starts), sorted(["window-admission/E0", killed, "retry-header/E0", "retry-header/E3"]))
@@ -392,6 +415,53 @@ class CycleTests(_Case):
         self.assertFalse(world.marker_path.exists())
         self.assertNotIn("cmd:stop", world.log_text())
 
+    def test_batch_never_shortens_an_episode(self):
+        # Review r1 R1-2: E3 episodes take 14 s, the fixed timeout is 16 s and a batch is 40 s. The
+        # second E3 episode would only get a shortened timeout, so it is not started in that batch.
+        world = World()
+        self.addCleanup(world.close)
+        _arm_pool(world)
+        out = self.out_root / "window"
+        argv = ["--split", "dev", "--profile", "E3", "--partition", "all", "--out", str(out), "--batch-seconds", "40"]
+        self.run_child(world, argv, env_extra={"E3_SLEEP": "14"}, trial_timeout_s=16)
+        rows = _jsonl(out / "rows.jsonl")
+        self.assertEqual([(row["episode_id"], row["status"]) for row in rows], [("window-admission/E3", "completed")])
+        limits = [row for row in _jsonl(out / "attempts.jsonl") if row.get("event") == "deviation" and row.get("kind") == "batch_limit"]
+        self.assertEqual(len(limits), 1)
+        self.assertIn("less than one full episode window", limits[0]["detail"])
+        self.assertEqual(json.loads((out / "run.json").read_text())[0]["episode_timeout_s"], 16.0)
+        self.run_child(world, argv, env_extra={"E3_SLEEP": "14"}, trial_timeout_s=16)
+        rows = _jsonl(out / "rows.jsonl")
+        self.assertEqual([(row["episode_id"], row["status"], row["terminal"]) for row in rows],
+                         [("window-admission/E3", "completed", "finish"), ("retry-header/E3", "completed", "finish")])
+        self.assertFalse(any("timed out" in str(row["cause"]) for row in rows))
+
+    def test_held_out_admission_requires_the_measurement_runner_identity(self):
+        # Review r1 R1-6 (phase-b5.md section 4.1): deployed binary eb9c79a8... and only slot-001 leased.
+        world = World()
+        self.addCleanup(world.close)
+        _arm_pool(world)
+        listing = self.tmp / "frozen-code.txt"
+        listing.write_bytes(b"frozen-listing\n")
+        argv = ["--split", "heldout", "--profile", "E0", "--partition", "1", "--frozen-code", str(listing)]
+
+        def refused(out, **kwargs):
+            proc = self.spawn(world, argv + ["--out", str(out)], **kwargs)
+            try:
+                proc.wait(timeout=30)
+            finally:
+                self.stop(proc)
+            self.assertEqual(proc.returncode, 2, self.tail(proc))
+            return _jsonl(out / "admissions.jsonl")[-1]["reason"]
+
+        self.assertIn("deployed runner binary", refused(self.out_root / "h1"))
+        deployed = check_runs.sha256_file(world.binary)
+        world.add_workspace("slot-002", "other-ws", tenant="other", run_id="r")
+        self.assertIn("is not only slot-001", refused(self.out_root / "h2", measurement_deployed_sha256=deployed))
+        self.assertNotIn("cmd:stop", world.log_text())
+        self.assertFalse(world.marker_path.exists())
+
+
 
 class AdmissionTests(_Case):
     def refused(self, argv, **overrides):
@@ -431,6 +501,23 @@ class AdmissionTests(_Case):
 
     def test_forge_manifest_must_match_the_pinned_sha256(self):
         self.assertIn("forge manifest sha256", self.refused(DEV_ARGV, forge_manifest_sha256="0" * 64))
+
+    def test_batch_shorter_than_one_episode_window_is_refused(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            driver.main(DEV_ARGV + ["--out", str(self.tmp / "short"), "--batch-seconds", "20"], self.options(trial_timeout_s=16))
+        self.assertEqual(raised.exception.code, 2)
+        self.assertFalse((self.tmp / "short").exists())
+
+    def test_published_argv(self):
+        home = Path.home()
+        argv = ["bench/coding/run_forge_tasks.py", "--out", str(home / "Desktop" / "holdfast-data" / "eval" / "coding-ablation" / "x"),
+                "--summary", str(REPO / "docs" / "evidence" / "coding-ablation" / "dry-runs" / "summary.json"),
+                f"--frozen-code={REPO / 'docs' / 'evidence' / 'coding-ablation' / 'frozen-code.txt'}", "--profile", "E0"]
+        published = driver.public_argv(argv)
+        self.assertEqual(published[2], "~/Desktop/holdfast-data/eval/coding-ablation/x")
+        self.assertEqual(published[4], "docs/evidence/coding-ablation/dry-runs/summary.json")
+        self.assertEqual(published[5], "--frozen-code=docs/evidence/coding-ablation/frozen-code.txt")
+        self.assertEqual(published[6:], ["--profile", "E0"])
 
     def test_out_outside_the_study_directory_is_refused(self):
         opts = self.options(out_roots=[])

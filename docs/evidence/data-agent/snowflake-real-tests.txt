@@ -1,0 +1,33 @@
+
+ RUN  v3.2.6 <worktree>/workloads/data
+
+snowflake pool negotiated 2026-07-28
+ ✓ test/snowflake.real.test.ts > Snowflake managed MCP: background runs (real account) > protocol negotiates 2025-11-25 1902ms
+ ✓ test/snowflake.real.test.ts > Snowflake managed MCP: background runs (real account) > a background run handle is persisted, then polled to completion 22789ms
+ ✓ test/snowflake.real.test.ts > Snowflake managed MCP: background runs (real account) > SIGKILL while polling resumes without a second agent run 25656ms
+ ✓ test/snowflake.real.test.ts > Snowflake managed MCP: background runs (real account) > reply lost before the handle is persisted: the run is re-issued once and counted as a duplicate run 28046ms
+ ✓ test/snowflake.real.test.ts > Snowflake managed MCP: background runs (real account) > a 10-question sample records latency per question and suspends the warehouse 153812ms
+
+ Test Files  1 passed (1)
+      Tests  5 passed (5)
+   Start at  20:12:08
+   Duration  237.20s (transform 628ms, setup 0ms, collect 1.04s, tests 236.05s, environment 0ms, prepare 38ms)
+
+# 2026-12-05, after review round 1: the 2025-11-25 pool-session case alone
+# vitest run test/snowflake.real.test.ts -t '2025-11-25 pool session'
+
+ RUN  v3.2.6 <worktree>/workloads/data
+
+ ↓ test/snowflake.real.test.ts > Snowflake managed MCP: background runs (real account) > protocol negotiates 2025-11-25
+ ↓ test/snowflake.real.test.ts > Snowflake managed MCP: background runs (real account) > a background run handle is persisted, then polled to completion
+snowflake legacy session 2025-11-25: completed after 5 polls
+ ✓ test/snowflake.real.test.ts > Snowflake managed MCP: background runs (real account) > a background run on a 2025-11-25 pool session (plan A fallback) is polled to completion 26454ms
+ ↓ test/snowflake.real.test.ts > Snowflake managed MCP: background runs (real account) > SIGKILL while polling resumes without a second agent run
+ ↓ test/snowflake.real.test.ts > Snowflake managed MCP: background runs (real account) > reply lost before the handle is persisted: the run is re-issued once and counted as a duplicate run
+ ↓ test/snowflake.real.test.ts > Snowflake managed MCP: background runs (real account) > a 10-question sample records latency per question and suspends the warehouse
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 5 skipped (6)
+   Start at  22:15:12
+   Duration  30.27s (transform 424ms, setup 0ms, collect 729ms, tests 29.43s, environment 0ms, prepare 30ms)
+

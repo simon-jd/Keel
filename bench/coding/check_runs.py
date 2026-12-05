@@ -43,6 +43,12 @@ WRITE_STALENESS_TASKS = (
     "workspace-prefix", "content-cache", "cursor-ties", "lease-fence",
 )
 ROUTE = "qwen3-14b-awq"
+TENANT = "coding-ablation"
+# phase-b5.md section 4.1: the measurement packages run against this deployed binary (HANDOFF 3.3)
+# with a lease set of only slot-001. A redeployment of the shared runner amends this value in a fix
+# package before the measurement starts (bench/ is outside the measurement packages' paths).
+MEASUREMENT_DEPLOYED_SHA256 = "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527"
+MEASUREMENT_LEASE_SLOTS = ["slot-001"]
 BUDGET = {"model_calls": 60, "tool_calls": 120}
 SAMPLING = {"temperature": 0, "seed": 0}
 VERIFIED = ("passed", "failed", "unverified")
@@ -71,11 +77,11 @@ ROW_KEYS = (
     "episode_id", "task", "profile", "split", "partition", "status", "cause", "terminal", "session_id",
     "episode_dir", "profile_sha256", "invocation", "started_at", "ended_at", "wall_s", "host_status",
     "verified", "verification_receipt", "verification_operation", "unknown_outcomes",
-    "model_calls", "tool_calls", "tokens", "reviewer_invocations",
+    "model_calls", "tool_calls", "tokens", "reviewer_invocations", "reviewer_unreviewed_admits",
 )
 SCORED_KEYS = (
     "verified", "verification_receipt", "verification_operation", "unknown_outcomes",
-    "model_calls", "tool_calls", "tokens", "reviewer_invocations",
+    "model_calls", "tool_calls", "tokens", "reviewer_invocations", "reviewer_unreviewed_admits",
 )
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
 
@@ -307,7 +313,16 @@ def score_episode(directory):
         "tool_calls": tool_calls,
         "tokens": tokens,
         "reviewer_invocations": len(invocations),
+        # Distinct candidates admitted without a review after maxInvocations reviews (E3.json).
+        "reviewer_unreviewed_admits": sum(1 for entry in journal
+                                          if entry.get("kind") == "admit" and entry.get("reason") == "invocation_limit"),
     }
+
+
+def counts_as_pass(row):
+    """k of k/n: a completed episode whose target verification passed. An ERROR or timeout row is a
+    failure whatever its verification.json says (phase-b5.md section 5.1)."""
+    return row.get("status") == "completed" and row.get("verified") == "passed"
 
 
 def driver_outcome(kind, code, host):
@@ -391,22 +406,14 @@ def load_raw(path):
     return rows, attempts, records
 
 
-def _public_arg(arg):
-    if isinstance(arg, str) and Path(arg).is_absolute():
-        try:
-            return "~/" + Path(arg).relative_to(Path.home()).as_posix()
-        except ValueError:
-            pass
-    return arg
-
-
 def invocation_identity(record):
+    # argv is published as the driver recorded it (repository-relative or ~/ paths; review r1 R1-7, R1-13).
     return {
         "invocation": record.get("invocation"), "partition": record.get("partition"),
         "population": record.get("population"), "git_sha": record.get("git_sha"),
-        "argv": [_public_arg(arg) for arg in (record.get("argv") or [])],
+        "argv": [str(arg) for arg in (record.get("argv") or [])],
         "runner": record.get("runner"), "started_at": record.get("started_at"), "ended_at": record.get("ended_at"),
-        "host_load": record.get("host_load"),
+        "host_load": record.get("host_load"), "episode_timeout_s": record.get("episode_timeout_s"),
     }
 
 
@@ -416,7 +423,7 @@ def _values(records, key):
 
 def _profile_cell(rows):
     n = len(rows)
-    passed = sum(1 for row in rows if row.get("verified") == "passed")
+    passed = sum(1 for row in rows if counts_as_pass(row))
     walls = [row.get("wall_s") for row in rows]
     known_walls = [value for value in walls if isinstance(value, (int, float)) and not isinstance(value, bool)]
 
@@ -435,9 +442,11 @@ def _profile_cell(rows):
         "failed": sum(1 for row in rows if row.get("verified") == "failed"),
         "unverified": sum(1 for row in rows if row.get("verified") == "unverified"),
         "errors": sum(1 for row in rows if row.get("status") == "error"),
+        "errors_with_passed_verdict": sum(1 for row in rows if row.get("status") == "error" and row.get("verified") == "passed"),
         "passed_wilson95": wilson(passed, n),
         "unknown_outcomes": total(("unknown_outcomes",)),
         "reviewer_invocations": total(("reviewer_invocations",)),
+        "reviewer_unreviewed_admits": total(("reviewer_unreviewed_admits",)),
         "model_calls": {key: total(("model_calls", key)) for key in ("root", "compaction", "reviewer", "total")},
         "tool_calls": {key: total(("tool_calls", key)) for key in ("root", "reviewer", "total")},
         "tokens": {part: {key: total(("tokens", part, key)) for key in ("prompt", "completion")}
@@ -457,7 +466,7 @@ def _mcnemar(rows):
     for row in rows:
         parsed = parse_episode(row.get("episode_id"))
         if parsed:
-            passed[parsed] = row.get("verified") == "passed"
+            passed[parsed] = counts_as_pass(row)
     tables = []
     for left, right in PAIRS:
         tasks = sorted({task for task, profile in passed if profile == left} & {task for task, profile in passed if profile == right})
@@ -610,6 +619,64 @@ def _load_dirs(summary, problems):
     return loaded
 
 
+def _receipt_run_id(receipt):
+    try:
+        body = json.loads(receipt)
+    except (TypeError, ValueError):
+        return None, None
+    if not isinstance(body, dict):
+        return None, None
+    return body.get("runId"), body.get("tenantId")
+
+
+def _check_bindings(episode, row, episode_dir, attempts, problems):
+    """A row binds to its own receipt and host result (review r1 R1-10) and closes only with its deviation (R1-11a)."""
+    session = row["session_id"]
+    verification = _read_json_optional(episode_dir / "verification.json")
+    receipt = verification.get("receipt") if isinstance(verification, dict) else None
+    if isinstance(receipt, str):
+        run_id, tenant = _receipt_run_id(receipt)
+        if run_id != session or tenant != TENANT:
+            problems.append(f"{episode}: verification receipt runId {run_id!r} / tenant {tenant!r} is not this row's session")
+    host = _read_json_optional(episode_dir / "host-result.json")
+    if isinstance(host, dict) and host.get("session_id") != session:
+        problems.append(f"{episode}: host-result.json session_id {host.get('session_id')!r} != row session id")
+    if row["terminal"] == "closed_unfinished" and not any(
+            isinstance(record, dict) and record.get("event") == "deviation" and record.get("kind") == "closed_unfinished"
+            and record.get("episode_id") == episode for record in attempts):
+        problems.append(f"{episode}: closed_unfinished without a closed_unfinished deviation in attempts.jsonl")
+
+
+def _check_attempts(loaded, population, by_id, mode, problems):
+    """Every prepared or started id belongs to the population and every started id has a terminal row (review r1 R1-4)."""
+    pop = set(population)
+    reported = set()
+    for item in loaded:
+        for record in item["attempts"]:
+            if not isinstance(record, dict) or record.get("event") not in ("prepare", "start"):
+                continue
+            episode = record.get("episode_id")
+            event = record["event"]
+            parsed = parse_episode(episode)
+            if parsed is None:
+                key = (episode, event, "invalid")
+                if key not in reported:
+                    reported.add(key)
+                    problems.append(f"{item['text']}: {event} record names an invalid episode {episode!r}")
+                continue
+            if episode not in pop and (episode, event, "population") not in reported:
+                reported.add((episode, event, "population"))
+                problems.append(f"{episode}: {event} record outside the population")
+            if mode == "dry-run" and (episode, "refusal") not in reported:
+                refusal = dry_run_refusal(parsed[0])
+                if refusal:
+                    reported.add((episode, "refusal"))
+                    problems.append(f"{episode}: {refusal}")
+            if event == "start" and episode not in by_id and (episode, "row") not in reported:
+                reported.add((episode, "row"))
+                problems.append(f"{episode}: start record without a terminal row")
+
+
 def _check_rows(loaded, population, partition, mode, problems):
     pop = set(population)
     by_id = {}
@@ -673,11 +740,17 @@ def _check_rows(loaded, population, partition, mode, problems):
                     problems.append(f"{episode}: session id != episode-spec.json run_id")
                 if spec.get("profile_sha256") != row["profile_sha256"]:
                     problems.append(f"{episode}: profile sha256 != episode-spec.json")
+            _check_bindings(episode, row, episode_dir, item["attempts"], problems)
             record = record_ids.get(row["invocation"])
             if record is None:
                 problems.append(f"{episode}: invocation {row['invocation']!r} has no run record in its raw directory")
-            elif not isinstance(record.get("profile_sha256"), dict) or record["profile_sha256"].get(profile) != row["profile_sha256"]:
-                problems.append(f"{episode}: profile sha256 differs from its run record")
+            else:
+                if not isinstance(record.get("profile_sha256"), dict) or record["profile_sha256"].get(profile) != row["profile_sha256"]:
+                    problems.append(f"{episode}: profile sha256 differs from its run record")
+                want_record_partition = "all" if mode == "dry-run" else (str(want_partition) if want_partition else None)
+                if record.get("partition") != want_record_partition:
+                    problems.append(f"{episode}: row partition {row['partition']!r} != its run record's partition "
+                                    f"{record.get('partition')!r}")
             expected = expected_row_fields(item["path"], row, item["attempts"])
             for key, value in expected.items():
                 if not _equal(row.get(key), value):
@@ -690,10 +763,35 @@ def _check_rows(loaded, population, partition, mode, problems):
     for episode in population:
         if episode not in by_id:
             problems.append(f"{episode}: missing terminal row")
+    _check_attempts(loaded, population, by_id, mode, problems)
     if mode == "registered" and partition == "all":
         for number, tasks in (("1", PARTITION_1), ("2", PARTITION_2)):
             if not any(parse_episode(episode) and parse_episode(episode)[0] in tasks for episode in by_id):
                 problems.append(f"--partition all: partition {number} rows missing")
+
+
+def _check_raw_runner(item, records, problems):
+    """The runner identity in run.json against the files in the raw directory (review r1 R1-11b)."""
+    binary = item["path"] / "runner" / "holdfast-runner"
+    copy = item["path"] / "runner" / "runner.plain.json"
+    binary_sha = sha256_file(binary) if binary.is_file() else None
+    copy_sha = sha256_file(copy) if copy.is_file() else None
+    for record in records:
+        runner = record.get("runner")
+        if not isinstance(runner, dict):
+            continue
+        label = f"run record {record.get('invocation')}"
+        if runner.get("tree_binary_sha256") != binary_sha:
+            problems.append(f"{label}: tree_binary_sha256 differs from runner/holdfast-runner in {item['text']}")
+        copies = runner.get("config_copy_sha256")
+        if not isinstance(copies, dict) or set(copies) - {"plain"}:
+            problems.append(f"{label}: config_copy_sha256 {copies!r} (E0-E3 use plain)")
+            continue
+        if "plain" in copies:
+            if copies["plain"] != copy_sha:
+                problems.append(f"{label}: runner/runner.plain.json differs from config_copy_sha256 in {item['text']}")
+            if copies["plain"] != runner.get("shared_runner_json_sha256"):
+                problems.append(f"{label}: plain config copy differs from the shared runner.json")
 
 
 def _check_records(loaded, root, mode, partition, prereg, problems):
@@ -705,11 +803,21 @@ def _check_records(loaded, root, mode, partition, prereg, problems):
         shas = {record.get("git_sha") for record in records}
         if len(shas) > 1:
             problems.append(f"{item['text']}: run records carry different git SHAs {sorted(map(str, shas))}")
+        _check_raw_runner(item, records, problems)
         all_records.extend(records)
     if mode == "dry-run":
         shas = {record.get("git_sha") for record in all_records}
         if len(shas) > 1:
             problems.append(f"dry run: run records carry different git SHAs {sorted(map(str, shas))}")
+    else:
+        # One measurement package = one partition, possibly over several raw directories (review r1 R1-3).
+        for number in ("1", "2"):
+            shas = {record.get("git_sha") for record in all_records if record.get("partition") == number}
+            if len(shas) > 1:
+                problems.append(f"partition {number}: run records carry different git SHAs {sorted(map(str, shas))}")
+    timeouts = set()
+    want_timeout = prereg.get("episode_timeout_s") if (mode == "registered" and prereg) else None
+    if mode == "dry-run":
         want_profiles = current_profiles(root)
         want_reviewer = reviewer_block(root)
     else:
@@ -745,6 +853,15 @@ def _check_records(loaded, root, mode, partition, prereg, problems):
             problems.append(f"{label}: reviewer budget {record.get('reviewer')!r} != {want_reviewer!r}")
         if record.get("forge_manifest_sha256") != want_manifest:
             problems.append(f"{label}: forge manifest sha256 differs from runner/configs/forge-fixtures.json")
+        elif mode == "registered" and prereg and record.get("forge_manifest_sha256") != prereg.get("forge_manifest_sha256"):
+            problems.append(f"{label}: forge manifest sha256 differs from preregistration.json")
+        timeout = record.get("episode_timeout_s")
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not timeout > 0:
+            problems.append(f"{label}: episode timeout {timeout!r} is not a positive number of seconds")
+        else:
+            timeouts.add(float(timeout))
+            if mode == "registered" and prereg and not _equal(float(timeout), want_timeout):
+                problems.append(f"{label}: episode_timeout_s {timeout!r} != preregistration.json {want_timeout!r}")
         if record.get("checker_sha256") != checker_sha256():
             problems.append(f"{label}: checker sha256 differs from this checker")
         frozen = record.get("frozen_code_sha256")
@@ -761,6 +878,16 @@ def _check_records(loaded, root, mode, partition, prereg, problems):
         configs.add(runner.get("shared_runner_json_sha256"))
         if runner.get("modes") not in ([], ["plain"]):
             problems.append(f"{label}: runner modes {runner.get('modes')!r} (E0-E3 use plain)")
+        if mode == "registered":
+            if runner.get("deployed_binary_sha256") != MEASUREMENT_DEPLOYED_SHA256:
+                problems.append(f"{label}: deployed runner binary {runner.get('deployed_binary_sha256')!r} != "
+                                f"{MEASUREMENT_DEPLOYED_SHA256} (phase-b5.md section 4.1)")
+            leases = runner.get("unreleased_leases")
+            slots = sorted(str(lease[0]) for lease in leases if isinstance(lease, list) and lease) if isinstance(leases, list) else None
+            if slots != MEASUREMENT_LEASE_SLOTS or len(slots) != len(leases):
+                problems.append(f"{label}: unreleased lease set {leases!r} is not only slot-001 (phase-b5.md section 4.1)")
+    if len(timeouts) > 1:
+        problems.append(f"run records differ in episode timeout: {sorted(timeouts)}")
     if len(revisions) > 1:
         problems.append(f"run records name different model revisions {sorted(map(str, revisions))}")
     for name, values in (("runner binary sha256", binaries), ("image", images), ("shared runner.json sha256", configs)):
@@ -835,6 +962,13 @@ def check_prereg(directory, root, problems):
         problems.append("preregistration budget must be 60 model / 120 tool calls")
     if prereg.get("reviewer") != reviewer_block(root):
         problems.append("preregistration reviewer budget differs from E3.json")
+    manifest = forge_manifest_sha256(root)
+    if not (isinstance(prereg.get("forge_manifest_sha256"), str) and prereg["forge_manifest_sha256"] == manifest):
+        problems.append(f"preregistration forge_manifest_sha256 {prereg.get('forge_manifest_sha256')!r} != "
+                        f"runner/configs/forge-fixtures.json {manifest!r}")
+    timeout = prereg.get("episode_timeout_s")
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not timeout > 0:
+        problems.append(f"preregistration episode_timeout_s {timeout!r}: a positive number of seconds is required")
     metrics = prereg.get("metrics")
     for name in ("verified", "tokens", "model_calls", "tool_calls", "wall_s", "unknown_outcomes"):
         if not isinstance(metrics, dict) or not (isinstance(metrics.get(name), str) and metrics[name].strip()):
@@ -885,6 +1019,10 @@ def check_runs(root, partition, mode):
         population = list(declared) if isinstance(declared, list) else []
         if not population:
             problems.append("dry-run summary declares no episode ids")
+        elif sorted(population) != sorted(episode_ids_for(DRY_TASKS)):
+            # Contract item 5: every profile on both dry-run tasks, nothing else.
+            problems.append(f"dry-run population {sorted(map(str, population))} != the 8 dry-run episodes "
+                            f"{sorted(episode_ids_for(DRY_TASKS))}")
         for episode in population:
             parsed = parse_episode(episode)
             if parsed is None:
