@@ -915,6 +915,35 @@ class DryRunTests(unittest.TestCase):
         ])
         self.assertEqual(proc.returncode, 0, proc.stderr)
 
+    def test_dry_run_needs_a_positive_trial_timeout_and_publishes_it(self):
+        # B5.2df: without a preregistration the per-record check alone rejects a missing or invalid timeout, and the
+        # summary's invocations show the value each invocation ran with (amendment 15:50:00Z item 3).
+        _tmp, root, profiles, raw, _home = self._world()
+        populate_raw(
+            raw, _ids(["write-02"]), "saas", SAAS_DEV_MANIFEST, profiles,
+            "a" * 40, "f" * 64, "dry-run")
+        out = root / EVIDENCE / "dry-runs" / "saas" / "summary.json"
+        runs = ["runs", "--scenario", "saas", "--partition", "all", "--population", "dry-run", "--root", str(root)]
+        summarize("saas", "all", "dry-run", [raw], out=out)
+        summary = json.loads(out.read_text(encoding="utf-8"))
+        self.assertTrue(summary["invocations"])
+        self.assertEqual({item["trial_timeout_s"] for item in summary["invocations"]}, {TRIAL_TIMEOUT})
+        proc = _run_checker(runs)
+        self.assertEqual((proc.returncode, proc.stderr), (0, ""))
+        path = raw / "run.json"
+        for value in (None, 0, True):
+            with self.subTest(value=value), restored(path):
+                records = json.loads(path.read_text(encoding="utf-8"))
+                if value is None:
+                    del records[0]["trial_timeout_s"]
+                else:
+                    records[0]["trial_timeout_s"] = value
+                _write_json(path, records)
+                summarize("saas", "all", "dry-run", [raw], out=out)
+                proc = _run_checker(runs)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(f"trial_timeout_s {value!r} is not a positive number of seconds", proc.stderr)
+
     def test_dry_run_rejects_registered_saas_manifest(self):
         _tmp, root, profiles, raw, _home = self._world()
         populate_raw(

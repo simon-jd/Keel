@@ -1940,6 +1940,44 @@ class FixedTimeoutTests(_DriverCase):
             ])
         self.assertEqual((code, buf.getvalue()), (0, ""))
 
+    def test_window_is_checked_again_after_a_mode_switch(self):
+        # Coding batches start the runner for a new mode before a trial. Window = 1.0 timeout + 0.3 grace + 0.45
+        # cleanup = 1.75 s of a 3.0 s batch. The first trial (0.5 s) leaves ~2.5 s, enough for a window; the switch to
+        # the second trial's mode takes 1.0 s and leaves ~1.5 s, so the second trial is not started.
+        import types
+        from unittest.mock import patch
+
+        import run_trials
+
+        run_trials._modules()
+        out = self.tmp / "out"
+        out.mkdir()
+        options = self.options(trial_timeout_s=1.0)
+        state = types.SimpleNamespace(out=out)
+        trials = [types.SimpleNamespace(trial_id="window-admission/W0/i"),
+                  types.SimpleNamespace(trial_id="window-admission/W3/i")]
+        modes, ran = [], []
+
+        def on_mode(trial):
+            modes.append(trial.trial_id)
+            if len(modes) == 2:
+                time.sleep(1.0)
+
+        def fake_trial(trial, *args):
+            ran.append((trial.trial_id, args[-2]))
+            time.sleep(0.5)
+
+        with patch.object(run_trials, "_run_trial", fake_trial):
+            limited = run_trials._run_pending(
+                trials, None, options, state, None, None, None, "inv-mode", [], [], "route", None, 3.0,
+                time.monotonic(), on_mode)
+        self.assertTrue(limited)
+        self.assertEqual(modes, ["window-admission/W0/i", "window-admission/W3/i"])
+        self.assertEqual(ran, [("window-admission/W0/i", 1.0)])
+        limits = [e for e in _events(out / "attempts.jsonl", "deviation") if e.get("kind") == "batch_limit"]
+        self.assertEqual(len(limits), 1)
+        self.assertIn("full trial window", limits[0]["detail"])
+
     def test_batch_shorter_than_one_window_is_refused(self):
         tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
         out = self.tmp / "out"
