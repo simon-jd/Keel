@@ -4,14 +4,14 @@
   "partition": "all",
   "population": "dry-run",
   "raw_output": [
-    "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/coding-20261204f"
+    "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/coding-20261205a"
   ],
   "invocations": [
     {
-      "invocation": "d84f0cbcad96401182c8c0f8cc206288",
+      "invocation": "ebb7b34a10ec45d7a7a47d4547e47430",
       "scenario": "coding",
       "partition": "all",
-      "git_sha": "776debb2c45ecb670c17097d84ea7aeb10981756",
+      "git_sha": "02cef5142b6cba958042e056aa17549174338ca1",
       "argv": [
         "bench/write-staleness/run_trials.py",
         "--scenario",
@@ -21,7 +21,7 @@
         "--partition",
         "all",
         "--out",
-        "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/coding-20261204f",
+        "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/coding-20261205a",
         "--only",
         "window-admission/W0/i,retry-header/W1/i,window-admission/W2/i,retry-header/W3/i,retry-header/W0/ii,window-admission/W1/ii,retry-header/W2/ii,window-admission/W3/ii,window-admission/W0/iii,retry-header/W1/iii,window-admission/W2/iii,retry-header/W3/iii",
         "--population",
@@ -63,7 +63,7 @@
   "retried": [],
   "n_rows": 12,
   "git_sha": [
-    "776debb2c45ecb670c17097d84ea7aeb10981756"
+    "02cef5142b6cba958042e056aa17549174338ca1"
   ],
   "profile_sha256": {
     "W0": "610510251f5d206e5b492869c6b809fa645b41f15c56c2da287aeef1127266d7",
@@ -111,12 +111,12 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 13.548,
-      "wall_s_median": 13.548
+      "wall_s_mean": 12.409,
+      "wall_s_median": 12.409
     },
     "W0/ii": {
       "n": 1,
-      "errors": 1,
+      "errors": 0,
       "reached": 1,
       "missed": 0,
       "correct": 0,
@@ -141,8 +141,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 22.631,
-      "wall_s_median": 22.631
+      "wall_s_mean": 17.702,
+      "wall_s_median": 17.702
     },
     "W0/iii": {
       "n": 1,
@@ -165,8 +165,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 12.285,
-      "wall_s_median": 12.285
+      "wall_s_mean": 11.319,
+      "wall_s_median": 11.319
     },
     "W1/i": {
       "n": 1,
@@ -195,8 +195,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 11.552,
-      "wall_s_median": 11.552
+      "wall_s_mean": 10.641,
+      "wall_s_median": 10.641
     },
     "W1/ii": {
       "n": 1,
@@ -225,8 +225,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 39.418,
-      "wall_s_median": 39.418
+      "wall_s_mean": 54.319,
+      "wall_s_median": 54.319
     },
     "W1/iii": {
       "n": 1,
@@ -249,8 +249,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 15.582,
-      "wall_s_median": 15.582
+      "wall_s_mean": 14.418,
+      "wall_s_median": 14.418
     },
     "W2/i": {
       "n": 1,
@@ -279,12 +279,12 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 84.974,
-      "wall_s_median": 84.974
+      "wall_s_mean": 46.717,
+      "wall_s_median": 46.717
     },
     "W2/ii": {
       "n": 1,
-      "errors": 0,
+      "errors": 1,
       "reached": 1,
       "missed": 0,
       "correct": 0,
@@ -309,8 +309,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 61.791,
-      "wall_s_median": 61.791
+      "wall_s_mean": 57.21,
+      "wall_s_median": 57.21
     },
     "W2/iii": {
       "n": 1,
@@ -333,8 +333,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 12.576,
-      "wall_s_median": 12.576
+      "wall_s_mean": 11.748,
+      "wall_s_median": 11.748
     },
     "W3/i": {
       "n": 1,
@@ -363,8 +363,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 79.383,
-      "wall_s_median": 79.383
+      "wall_s_mean": 65.978,
+      "wall_s_median": 65.978
     },
     "W3/ii": {
       "n": 1,
@@ -393,8 +393,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 72.106,
-      "wall_s_median": 72.106
+      "wall_s_mean": 26.513,
+      "wall_s_median": 26.513
     },
     "W3/iii": {
       "n": 1,
@@ -417,8 +417,8 @@
         "thrash": 0
       },
       "wall_s_observed": 1,
-      "wall_s_mean": 16.053,
-      "wall_s_median": 16.053
+      "wall_s_mean": 14.512,
+      "wall_s_median": 14.512
     }
   },
   "boundary_reach_rate": {
