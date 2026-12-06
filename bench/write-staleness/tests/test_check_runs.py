@@ -52,6 +52,7 @@ UNCONDITIONAL_CONFIG = b'{\n  "allow_unconditional_patch": true\n}\n'
 SHARED_CONFIG = hashlib.sha256(PLAIN_CONFIG).hexdigest()
 CHECKER_HASH = "c" * 64
 CODING_MANIFEST = "d" * 64
+TRIAL_TIMEOUT = 1800.0
 
 
 def _sha256(path):
@@ -186,6 +187,7 @@ def _run_record(invocation, scenario, manifest, profiles, git_sha, frozen, popul
         "frozen_code_sha256": frozen,
         "checker_sha256": CHECKER_HASH,
         "host_load": {"uptime": "up 1 day", "containers": 2},
+        "trial_timeout_s": TRIAL_TIMEOUT,
         "runner": _runner(scenario),
     }
 
@@ -321,6 +323,7 @@ def _prereg(profiles, frozen_hash):
         "budget": {"model_calls": 60, "tool_calls": 120},
         "checker_sha256": CHECKER_HASH,
         "frozen_code_sha256": frozen_hash,
+        "trial_timeout_s": TRIAL_TIMEOUT,
     }
 
 
@@ -797,6 +800,65 @@ class RegisteredTests(unittest.TestCase):
             self._fail("saas", "all", "MANIFEST.sha256")
 
 
+    # B5.2df: one fixed trial timeout per study, recorded in every run record and preregistered.
+    def test_run_record_needs_a_positive_trial_timeout(self):
+        path = self.saas / "run.json"
+        for value in (None, 0, -5, True, "1800"):
+            with self.subTest(value=value), restored(path), restored(self.summaries["saas"]):
+                records = json.loads(path.read_text(encoding="utf-8"))
+                if value is None:
+                    del records[0]["trial_timeout_s"]
+                else:
+                    records[0]["trial_timeout_s"] = value
+                _write_json(path, records)
+                summarize("saas", "all", "registered", [self.saas], out=self.summaries["saas"])
+                self._fail("saas", "all", "trial_timeout_s")
+
+    def test_trial_timeout_is_one_value_across_raw_dirs(self):
+        path = self.p2 / "run.json"
+        with restored(path), restored(self.summaries["coding"]), restored(self.summaries["p2"]):
+            records = json.loads(path.read_text(encoding="utf-8"))
+            records[0]["trial_timeout_s"] = 900.0
+            _write_json(path, records)
+            summarize("coding", "all", "registered", [self.p1, self.p2], out=self.summaries["coding"])
+            self._fail("coding", "all", "trial_timeout_s differs across run records")
+
+    def test_trial_timeout_must_equal_the_preregistration(self):
+        prereg = self.root / EVIDENCE / "preregistration.json"
+        with restored(prereg):
+            doc = json.loads(prereg.read_text(encoding="utf-8"))
+            doc["trial_timeout_s"] = 900.0
+            _write_json(prereg, doc)
+            self._fail("saas", "all", "trial_timeout_s does not match preregistration")
+
+    def test_rerun_in_another_raw_directory_is_rejected(self):
+        # A partition-1 trial that completed in p1 is started again in p2 and has no row there.
+        trial = _ids(CODING_PARTITION_1)[0]
+        path = self.p2 / "attempts.jsonl"
+        with restored(path), restored(self.summaries["coding"]):
+            attempts = _read_jsonl(path)
+            attempts.append({
+                "event": "start", "trial_id": trial, "attempt": 1,
+                "invocation": "inv-coding-coding-p2", "ts": "2026-12-03T00:08:00Z", "pid": 11,
+            })
+            _write_jsonl(path, attempts)
+            summarize("coding", "all", "registered", [self.p1, self.p2], out=self.summaries["coding"])
+            proc = self._fail("coding", "all", f"{trial}: start record without a terminal row in its raw directory")
+            self.assertIn(f"{trial}: started in 2 raw directories", proc.stderr)
+
+    def test_row_written_in_another_raw_directory_than_its_start_is_rejected(self):
+        # The row moved to p2 while its only start stays in p1: the start is not closed where it was written.
+        trial = _ids(CODING_PARTITION_1)[1]
+        rows1, rows2 = self.p1 / "rows.jsonl", self.p2 / "rows.jsonl"
+        with restored(rows1), restored(rows2), restored(self.summaries["coding"]):
+            first = _read_jsonl(rows1)
+            moved = [row for row in first if row["trial_id"] == trial]
+            _write_jsonl(rows1, [row for row in first if row["trial_id"] != trial])
+            _write_jsonl(rows2, _read_jsonl(rows2) + moved)
+            summarize("coding", "all", "registered", [self.p1, self.p2], out=self.summaries["coding"])
+            self._fail("coding", "all", f"{trial}: start record without a terminal row in its raw directory")
+
+
 class DryRunTests(unittest.TestCase):
     def _world(self, home_raw=False):
         tmp = tempfile.TemporaryDirectory()
@@ -852,6 +914,35 @@ class DryRunTests(unittest.TestCase):
             "--root", str(root),
         ])
         self.assertEqual(proc.returncode, 0, proc.stderr)
+
+    def test_dry_run_needs_a_positive_trial_timeout_and_publishes_it(self):
+        # B5.2df: without a preregistration the per-record check alone rejects a missing or invalid timeout, and the
+        # summary's invocations show the value each invocation ran with (amendment 15:50:00Z item 3).
+        _tmp, root, profiles, raw, _home = self._world()
+        populate_raw(
+            raw, _ids(["write-02"]), "saas", SAAS_DEV_MANIFEST, profiles,
+            "a" * 40, "f" * 64, "dry-run")
+        out = root / EVIDENCE / "dry-runs" / "saas" / "summary.json"
+        runs = ["runs", "--scenario", "saas", "--partition", "all", "--population", "dry-run", "--root", str(root)]
+        summarize("saas", "all", "dry-run", [raw], out=out)
+        summary = json.loads(out.read_text(encoding="utf-8"))
+        self.assertTrue(summary["invocations"])
+        self.assertEqual({item["trial_timeout_s"] for item in summary["invocations"]}, {TRIAL_TIMEOUT})
+        proc = _run_checker(runs)
+        self.assertEqual((proc.returncode, proc.stderr), (0, ""))
+        path = raw / "run.json"
+        for value in (None, 0, True):
+            with self.subTest(value=value), restored(path):
+                records = json.loads(path.read_text(encoding="utf-8"))
+                if value is None:
+                    del records[0]["trial_timeout_s"]
+                else:
+                    records[0]["trial_timeout_s"] = value
+                _write_json(path, records)
+                summarize("saas", "all", "dry-run", [raw], out=out)
+                proc = _run_checker(runs)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn(f"trial_timeout_s {value!r} is not a positive number of seconds", proc.stderr)
 
     def test_dry_run_rejects_registered_saas_manifest(self):
         _tmp, root, profiles, raw, _home = self._world()
@@ -1067,6 +1158,21 @@ class PreregTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("checker_sha256", proc.stderr)
         self.assertIn("0" * 64, proc.stderr)
+
+    def test_prereg_requires_a_positive_trial_timeout(self):
+        evidence, _root = self._fixture(_sha256(CHECK))
+        doc_path = evidence / "preregistration.json"
+        doc = json.loads(doc_path.read_text(encoding="utf-8"))
+        for value in (None, 0, False):
+            with self.subTest(value=value):
+                if value is None:
+                    doc.pop("trial_timeout_s", None)
+                else:
+                    doc["trial_timeout_s"] = value
+                _write_json(doc_path, doc)
+                proc = _run_checker(["prereg", str(evidence)])
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIn("preregistration trial_timeout_s", proc.stderr)
 
     def test_prereg_task_lists_reject_duplicates(self):
         real = _sha256(CHECK)

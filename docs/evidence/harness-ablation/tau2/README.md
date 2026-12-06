@@ -122,3 +122,70 @@ the registered local route. Failed episodes stay in the denominator. JSON-format
   commands were checked from that session's log: during the batches they were file reads and edits only, with no
   build, test or GPU command. Container counts in the admission records cover both the rootful Docker daemon and the
   rootless daemon of the Holdfast runner (0 Holdfast test containers in every record).
+
+## C1j (A5.2b3)
+
+| metric | count (of 450) | rate | Wilson 95% |
+|---|---|---|---|
+| success | 49 | 10.89% | 8.34-14.10% |
+| JSON-format failure | 0 | 0.00% | 0.00-0.85% |
+
+- Success by domain: airline 27 of 150, retail 21 of 150, telecom 1 of 150.
+- Terminal rows: 446 completed with an evaluated reward (termination user_stop 160, max_steps 164,
+  too_many_errors 122) and 4 failed. None of the failed rows is a JSON-format failure: in all four the last model
+  call ended with `MODEL_FAILED` (job 92, airline task 42 seed 1, on its 67th model call; job 341, the telecom task of
+  C0/C1 jobs 391 and 441 with seed 0, on its 81st; jobs 386 and 436, one telecom task with seeds 1 and 2, on their
+  85th). The rows do not record the provider's reason, so they are not classified any further.
+- The tau2 user simulator calls the model through the same step route and arm profile as the agent (one client per
+  job; the model boundary replaces upstream's generate call for every consumer, the simulator included). So in C1j
+  the JSON repair also applies to the simulator's tool calls, and a row whose last exchange is a simulator turn ending
+  in `INVALID_MODEL_RESPONSE`/`malformed_json` counts under preregistration.md 6.3. This is a property of the frozen,
+  registered setup; the primary metric, the 6.3 rule, the population and the scoring are as registered. As
+  descriptive numbers only (they take no part in any decision), `summary.json` reports under
+  `json_format_failure_last_exchange_side` which side made the last exchange of each 6.3 member, read from the
+  archived request's system prompt: C0 3 members (agent 3, simulator 0), C1 0, C1j 0.
+- Files in `C1j/`: `summary.json` (same fields as C0 and C1, plus the side counts above), `samples.json`,
+  `prepare.txt` and `run-b1.txt` ... `run-b22.txt` (command logs, home directory shown as `~`, local span-file paths
+  replaced by `<span file omitted>`), `gpu-admission.txt`.
+- Raw output: `~/Desktop/holdfast-data/eval/tau2/C1j` (`manifest.json`, `results.jsonl`, artifact stores `artifacts`
+  and `artifacts-2`, driver logs). Source `6105a3a`, prepared 2026-12-05 20:52Z with profile C1j (SHA-256
+  `86983a6a...`, the preregistered value), `BFCL_COUNT=0`. The manifest has the same 450 (domain, task id, seed)
+  jobs, in the same order and with the same task hashes, as C0 and C1. Run in 22 batches from 2026-12-05 22:21Z to
+  2026-12-06 10:53Z with `bench/eval-driver/run-until-done.sh ... --max-batches 1`.
+
+### How the run was split
+
+- As in C0 and C1, each `matrix-run` invocation stops at the per-batch request limit. A full batch finished 15-26 jobs
+  in about 9-17 minutes (the last one had 19 left). 19 attempts were cut by the limit (`BATCH_REQUEST_LIMIT` earlier
+  attempts) and their jobs resumed in the next batch. The product resume validator accepts the stream (471 rows), and
+  the latest attempt of every job is terminal.
+- In batch 17 the first artifact store reached its 64 MB capacity. The driver rotated to `artifacts-2` and resumed
+  the cut job (one `ARTIFACT_CAPACITY` earlier attempt).
+- Gaps between batches (2026-12-06 02:28-07:26Z and 07:38-10:09Z; the others were at most about 2 minutes) changed nothing:
+  the model, source and manifest stayed the same, and each batch had its own admission checks. Other Holdfast work ran
+  in the gaps, never during a batch (see below).
+
+### Deviations
+
+- NVIDIA user-space library: as for C1 (see the C1 deviations), every batch and admission check preloaded the pinned
+  595.99.02 user-space libraries that match the loaded kernel module; `summary.json` records this under
+  `nvidia_userspace`, and the second line of every `run-bN.txt` shows it.
+- Batch 18 (started 2026-12-06 02:11:14Z) ended early. About 16 minutes in, a periodic resource check of the batch
+  adapter (`docker image ls`, 10 s timeout) timed out; the adapter stopped the benchmark process with one job in flight
+  and the driver exited 2 after 25 terminal rows. The in-flight job (355) was written as an `ATTEMPT_INTERRUPTED`
+  earlier attempt when batch 19 resumed the stream, and its next attempt completed (as in C0 batch 21). Nothing was
+  rerun selectively: the resume path is the driver's ordinary one, and the earlier attempt stays in the stream.
+- An unrelated project on the same host asked for a quiet host twice while a batch was running (its marker appeared at
+  2026-12-06 02:14Z, about 3 minutes into batch 18, and at 07:37:31Z, near the end of batch 19). The post-batch
+  records of both batches are DENIED for that reason only (item 5). No batch started while the marker was present;
+  batches 19 and 20 were admitted at 07:25:49Z and 10:08:50Z, after it was gone. The GPU process lists in both post-batch
+  records show only desktop graphics processes, and no tau2 metric is a timing measure, so this does not change any
+  count.
+- Exclusivity: the monitor sampled the host every ~15 s during every batch and recorded no build, test or worker
+  process from other Holdfast work (22 monitors, maximum 0; see the end of `gpu-admission.txt`). Two kinds of
+  process lines are reported there as what they were. In batches 1 and 16 the session that started the batches
+  followed the block log with `tail -F` and a line filter (22 samples each); these are read-only and did no build,
+  test or GPU work. In batch 20 the first sample listed the batch's own benchmark process (`local_batch.py` on the C1j
+  manifest): it started inside the monitor's ~6 s confirmation window, after the monitor's snapshot of the batch's
+  process tree. Container counts in the admission records cover both the rootful Docker daemon and the rootless
+  daemon of the Holdfast runner.
