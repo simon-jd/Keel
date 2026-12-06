@@ -1,0 +1,71 @@
+start 2026-12-06T02:11:14Z head 6105a3afb808a807de9ce49245c50ec336441ad6
+nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
++ bash bench/eval-driver/run-until-done.sh matrix-run ~/Desktop/holdfast-data/eval/tau2/C1j/manifest.json ~/Desktop/holdfast-data/eval/tau2/C1j/results.jsonl --artifacts ~/Desktop/holdfast-data/eval/tau2/C1j/artifacts --max-batches 1 -- PROFILE=C1j
+{"event": "driver_batch_started", "batch": 1, "artifacts": "~/Desktop/holdfast-data/eval/tau2/C1j/artifacts-2", "log": "~/Desktop/holdfast-data/eval/tau2/C1j/driver-logs/batch-20261206T021114Z-1.txt", "command": ["make", "-s", "matrix-run", "MANIFEST=~/Desktop/holdfast-data/eval/tau2/C1j/manifest.json", "RESULTS=~/Desktop/holdfast-data/eval/tau2/C1j/results.jsonl", "ARTIFACTS=~/Desktop/holdfast-data/eval/tau2/C1j/artifacts-2", "PROFILE=C1j"]}
+{"event": "vllm_ready", "elapsed_seconds": 31, "project_and_images_bytes": 274288640, "rss_bytes": 4246274048}
+{"event": "job_finished", "job_id": 330, "status": "completed", "reward": 0.0, "calls": 45, "latency_ms": 23510}
+{"event": "job_finished", "job_id": 331, "status": "completed", "reward": 1.0, "calls": 44, "latency_ms": 50272}
+{"event": "job_finished", "job_id": 332, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 10956}
+{"event": "job_finished", "job_id": 333, "status": "completed", "reward": 0.0, "calls": 45, "latency_ms": 22728}
+{"event": "job_finished", "job_id": 334, "status": "completed", "reward": 0.0, "calls": 44, "latency_ms": 21369}
+{"event": "job_finished", "job_id": 335, "status": "completed", "reward": 0.0, "calls": 45, "latency_ms": 22889}
+{"event": "job_finished", "job_id": 336, "status": "completed", "reward": 0.0, "calls": 32, "latency_ms": 16881}
+{"event": "job_finished", "job_id": 337, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 10178}
+{"event": "job_finished", "job_id": 338, "status": "completed", "reward": 0.0, "calls": 16, "latency_ms": 10245}
+{"event": "job_finished", "job_id": 339, "status": "completed", "reward": 0.0, "calls": 24, "latency_ms": 10949}
+{"event": "job_finished", "job_id": 340, "status": "completed", "reward": 0.0, "calls": 16, "latency_ms": 9793}
+{"event": "job_finished", "job_id": 341, "status": "failed", "reward": null, "calls": 81, "latency_ms": 266311}
+{"event": "job_finished", "job_id": 342, "status": "completed", "reward": 0.0, "calls": 25, "latency_ms": 19298}
+{"event": "job_finished", "job_id": 343, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 9954}
+{"event": "job_finished", "job_id": 344, "status": "completed", "reward": 0.0, "calls": 78, "latency_ms": 63168}
+{"event": "job_finished", "job_id": 345, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 9292}
+{"event": "job_finished", "job_id": 346, "status": "completed", "reward": 0.0, "calls": 92, "latency_ms": 55956}
+{"event": "job_finished", "job_id": 347, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 9286}
+{"event": "job_finished", "job_id": 348, "status": "completed", "reward": 0.0, "calls": 38, "latency_ms": 21262}
+{"event": "job_finished", "job_id": 349, "status": "completed", "reward": 0.0, "calls": 53, "latency_ms": 23258}
+{"event": "job_finished", "job_id": 350, "status": "completed", "reward": 0.0, "calls": 59, "latency_ms": 29100}
+{"event": "job_finished", "job_id": 351, "status": "completed", "reward": 0.0, "calls": 14, "latency_ms": 7525}
+{"event": "job_finished", "job_id": 352, "status": "completed", "reward": 0.0, "calls": 36, "latency_ms": 20303}
+{"event": "job_finished", "job_id": 353, "status": "completed", "reward": 0.0, "calls": 17, "latency_ms": 7923}
+{"event": "job_finished", "job_id": 354, "status": "completed", "reward": 0.0, "calls": 18, "latency_ms": 7983}
+{"event": "batch_cleanup", "peak_rss_bytes": 4246274048, "peak_scoped_disk_bytes": 275070976, "last_resource_snapshot": {"disk": {"project": "holdfast", "project_bytes": 275070976, "image_bytes": 6368013710, "volume_bytes": null, "container_writable_bytes": 24576, "planned_bytes": 0, "docker_root": "/var/lib/docker", "docker_bytes_counted": false, "total_bytes": 275070976, "limit_bytes": 16000000000, "admitted": true, "missing_images_not_pulled": [], "note": "Docker images/volumes/layers count at full size only when Docker data is on the project filesystem (volume_bytes is null when they do not count and were not sized); shared HF cache excluded."}, "memory": {"batch_rss_bytes": 4033839104, "other_native_rss_bytes": 12214272, "other_container_reserved_bytes": 536870912, "auxiliary_rss_bytes": 259309568, "processes": [{"pid": 741739, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 4136960}, {"pid": 747706, "name": "bash", "classification": "native_project_process", "rss_bytes": 4120576}, {"pid": 747707, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 2527232}, {"pid": 747714, "name": "python3", "classification": "inspection_auxiliary", "rss_bytes": 68399104}, {"pid": 747726, "name": "make", "classification": "inspection_auxiliary", "rss_bytes": 54218752}, {"pid": 747727, "name": "sh", "classification": "inspection_auxiliary", "rss_bytes": 53399552}, {"pid": 747731, "name": "python3", "classification": "inspection_auxiliary", "rss_bytes": 76627968}, {"pid": 1131805, "name": "sleep", "classification": "native_project_process", "rss_bytes": 8093696}], "other_reserved_bytes": 808394752}}, "seconds": 1003, "owned_processes_stopped": true, "span_file": "<span file omitted>"}
+Traceback (most recent call last):
+  File "~/Desktop/holdfast-wt/hybrid-A5.2b3/services/bench-adapters/local_batch.py", line 183, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.2b3/services/bench-adapters/local_batch.py", line 163, in main
+    check()
+  File "~/Desktop/holdfast-wt/hybrid-A5.2b3/services/bench-adapters/local_batch.py", line 114, in check
+    snapshot=admit_resources(args.memory_limit)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.2b3/services/bench-adapters/resources.py", line 96, in admit_resources
+    disk=disk_snapshot()
+         ^^^^^^^^^^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.2b3/services/bench-adapters/resources.py", line 19, in disk_snapshot
+    return resource_check.disk_report(ROOT,resource_check.PROJECT_BYTES)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.2b3/scripts/resource_check.py", line 132, in disk_report
+    images = set(owned_ids('image', 'ls', '--no-trunc'))
+                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.2b3/scripts/resource_check.py", line 116, in owned_ids
+    for identity in docker(*prefix, '--quiet', '--filter', f'label={label}=holdfast')})
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/Desktop/holdfast-wt/hybrid-A5.2b3/scripts/resource_check.py", line 31, in docker
+    result = DOCKER_RUNNER.get()([DOCKER_EXECUTABLE, *args], capture_output=True, text=True, timeout=10)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/subprocess.py", line 550, in run
+    stdout, stderr = process.communicate(input, timeout=timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/subprocess.py", line 1209, in communicate
+    stdout, stderr = self._communicate(input, endtime, timeout)
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "~/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/subprocess.py", line 2116, in _communicate
+    self._check_timeout(endtime, orig_timeout, stdout, stderr)
+  File "~/.local/share/uv/python/cpython-3.12.15-linux-x86_64-gnu/lib/python3.12/subprocess.py", line 1253, in _check_timeout
+    raise TimeoutExpired(
+subprocess.TimeoutExpired: Command '['docker', 'image', 'ls', '--no-trunc', '--quiet', '--filter', 'label=com.holdfast.project=holdfast']' timed out after 10 seconds
+make: *** [Makefile:148: matrix-run] Error 1
+{"event": "driver_batch_finished", "batch": 1, "exit_code": 2, "remaining": null, "new_terminal_rows": 25, "artifact_limits": []}
+{"event": "driver_stopped", "reason": "max_batches", "max_batches": 1}
+exit 5 end 2026-12-06T02:27:57Z
+gpu-lock wait before post-admit: 0 s
