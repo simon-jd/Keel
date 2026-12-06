@@ -1,0 +1,147 @@
+{
+ "evaluation": "bfcl",
+ "benchmark_version": "BFCL v4 (gorilla 6ea57973c7a6097fd7c5915698c54c17c5b1b6c8)",
+ "dataset_commit": [
+  "6ea57973c7a6097fd7c5915698c54c17c5b1b6c8"
+ ],
+ "profile": {
+  "name": "C0",
+  "sha256": "c0d54f203aac28662128eebb0513cfcf4f034dd43145a47c3f2ea7293bde84a7"
+ },
+ "role": "ablation arm (Keel-compatible baseline)",
+ "n": 400,
+ "rows": 400,
+ "complete": true,
+ "raw_output": "~/Desktop/holdfast-data/eval/bfcl/C0",
+ "raw_files": {
+  "manifest.json": "0a94c41a5e402b90dfb3812a915beb5f78e4a3de7d7398f02cb857bdc568d778",
+  "results.jsonl": "154418506b8d0c443a4aa385612052cdcfc6fcf277d035554b362d369d99c203",
+  "spans-b1.jsonl": "f87b87275b0b55460d382cd7ca9acfdb09a48b833c4b87bc18076ee10668f2b6"
+ },
+ "manifest_hash": "ee80cf4525585c97567338dc693ae8b3d0eda5aae841d51cccc1793118621f94",
+ "git_sha": "febbb51cc41c69d361dc37633684e39d350f709e",
+ "execution_git_sha": [
+  "febbb51cc41c69d361dc37633684e39d350f709e"
+ ],
+ "population": {
+  "category": "simple_python",
+  "tasks": 400,
+  "seed": 0,
+  "prompt_variant": "original",
+  "pairing": "(task_id, task_hash)"
+ },
+ "model": {
+  "license": "apache-2.0",
+  "max_tokens": 2048,
+  "name": "Qwen/Qwen3-8B-AWQ",
+  "quantization": "AWQ int4",
+  "revision": "4da05a8edb55c6046cce958586c33b61da07bb79",
+  "temperature": 0.0,
+  "thinking": false,
+  "tool_parser": "hermes",
+  "files_sha256": "3c6534f24a318ba042eccbcbb1e06e31c27937c211f29f729cf23084f7b54563",
+  "served_as": "keel-local",
+  "route_model": "qwen3-8b-awq"
+ },
+ "vllm_version": "0.17.1+cu130",
+ "serving": "scripts/gpu_run.py --local-only (registered 8B route), started by make bfcl-run",
+ "vllm_startup_args": {
+  "retained": false,
+  "note": "local_batch.py rewrites .tools/vllm-startup.log at every batch; this batch's copy was overwritten by the next arm's batch before it was saved. Same Makefile target, wrapper and frozen code as C1, whose retained arguments match the registered serving settings"
+ },
+ "gpu": "NVIDIA GeForce RTX 4090",
+ "driver": "595.99.02",
+ "host": "home-ubuntu",
+ "nvidia_userspace": {
+  "per_batch_log": [
+   "nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)"
+  ],
+  "how": "the pinned user-space libraries were loaded with LD_PRELOAD (plus LD_LIBRARY_PATH and TRITON_LIBCUDA_PATH) around the batch command; see the tau2 README deviations"
+ },
+ "commands": [
+  "make -s bfcl-prepare MANIFEST=~/Desktop/holdfast-data/eval/bfcl/C0/manifest.json ROUTE_MODEL=qwen3-8b-awq PROFILE=C0",
+  "bash bench/eval-driver/run-until-done.sh bfcl-run ~/Desktop/holdfast-data/eval/bfcl/C0/manifest.json ~/Desktop/holdfast-data/eval/bfcl/C0/results.jsonl --artifacts ~/Desktop/holdfast-data/eval/bfcl/C0/artifacts --max-batches 1 -- PROFILE=C0"
+ ],
+ "commands_note": "first: prepare (once); then the batch command, run once per batch listed in batches",
+ "batches": [
+  {
+   "batch_log": "run-b1.txt",
+   "started": "2026-12-06T14:29:34Z",
+   "ended": "2026-12-06T14:34:17Z",
+   "driver_exit": 0,
+   "batch_exit": 0,
+   "new_terminal_rows": 400,
+   "remaining": 0,
+   "artifact_limits": []
+  }
+ ],
+ "attempts": {
+  "rows_in_stream": 400,
+  "earlier_attempts": 0,
+  "earlier_attempts_by_error_type": {},
+  "note": "earlier incomplete attempts stay in the stream; the latest attempt of each job is its terminal row"
+ },
+ "metrics": {
+  "success": 381
+ },
+ "rates": {
+  "success": 0.9525
+ },
+ "wilson95": {
+  "success": [
+   0.927008,
+   0.969383
+  ]
+ },
+ "outcome": "AST success (BFCL simple_python scorer at the pinned gorilla commit)",
+ "failed_episodes": {
+  "count": 0,
+  "by_error_code": {},
+  "jobs": [],
+  "detail": [],
+  "note": "failed episodes stay in the denominator (counted as no success). For each, row_calls is what the step response returned and llm_spans what the span file recorded for the same run id. A failed step whose provider call succeeded failed inside the harness after the model returned; the API maps internal error codes it does not handle to the generic MODEL_FAILED with null accounting, so the internal error code is not retained and the row's cost_status is unknown although the call's own cost was recorded"
+ },
+ "spans": {
+  "file": "spans-b1.jsonl",
+  "sha256": "f87b87275b0b55460d382cd7ca9acfdb09a48b833c4b87bc18076ee10668f2b6",
+  "source": "the batch's span file (OpenTelemetry JSON lines written by the API under the worktree's .tools/), copied byte for byte into the raw-output directory after the run",
+  "spans": {
+   "llm": 400
+  },
+  "non_ok_spans": 0,
+  "llm_calls_per_row": {
+   "1": 400
+  },
+  "input_tokens_per_row": {
+   "row_accounting": {
+    "sum": 104025,
+    "median": 255.0,
+    "min": 171,
+    "max": 409
+   },
+   "llm_spans": {
+    "sum": 104025,
+    "median": 255.0,
+    "min": 171,
+    "max": 409
+   }
+  },
+  "output_tokens_per_row_llm_spans": {
+   "sum": 15825,
+   "median": 38.0
+  },
+  "note": "descriptive. A row's calls[].accounting is what the step response returned; in step mode it covers only the last internal model call of the step, so for a profile that makes several internal calls per step the llm-span totals are the complete per-task usage. tool spans (internal tool executions) carry their own run id and are not attributed to rows."
+ },
+ "completed_without_success": {
+  "count": 19,
+  "by_scorer_error_type": {
+   "type_error:nested": 4,
+   "value_error:dict_value": 1,
+   "value_error:list/tuple": 3,
+   "value_error:others": 5,
+   "value_error:string": 6
+  },
+  "note": "descriptive: the BFCL AST checker's error type of each completed row without success (ast_decoder:decoder_failed = the response had no decodable function call)"
+ },
+ "host_load": "see gpu-admission.txt (checks before and after every batch, 15 s monitor during each batch)"
+}

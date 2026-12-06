@@ -1,0 +1,68 @@
+[
+ {
+  "job_id": 0,
+  "task_id": "simple_python_0",
+  "task_hash": "167fa4687fad0439d209928c655411b262235c1f045f75348a9f3c3aab8cba1d",
+  "attempt": 1,
+  "status": "completed",
+  "success": true,
+  "reward": 1.0,
+  "error_type": null,
+  "response_hash": "f8e284463eebb9b1671147b833737e762dc2c6ade517191580c34ef29cdb1b41"
+ },
+ {
+  "job_id": 1,
+  "task_id": "simple_python_1",
+  "task_hash": "7a7282448f61f64d27e4b361fb63be5f4b3b9272e2a0fb2e8fd43f0462a81431",
+  "attempt": 1,
+  "status": "completed",
+  "success": true,
+  "reward": 1.0,
+  "error_type": "simple_function_checker:unclear",
+  "response_hash": "93e7f3f24f450dde39360b7f7681ad7e06bc07cad77c06dfe613d6e84c981416"
+ },
+ {
+  "job_id": 2,
+  "task_id": "simple_python_2",
+  "task_hash": "709b7be5f05760ed07046055493e309676b44589ad382f105f4833e2d0c36fbe",
+  "attempt": 1,
+  "status": "completed",
+  "success": true,
+  "reward": 1.0,
+  "error_type": "simple_function_checker:unclear",
+  "response_hash": "95c5319544bc9b8cb59f4dc267c15e7fa3747d978ca33cc7d646f32e8b1f53af"
+ },
+ {
+  "job_id": 13,
+  "task_id": "simple_python_13",
+  "task_hash": "48badda1dbfb8ae17b6162435aa88da922ea8835b9c536d4b2051b36fa922ae4",
+  "attempt": 1,
+  "status": "completed",
+  "success": false,
+  "reward": 0.0,
+  "error_type": "type_error:nested",
+  "response_hash": "4832fc2b3747a031ecdce3077cfa139aaf4bdb813c64cd424e45f851e83347b5"
+ },
+ {
+  "job_id": 35,
+  "task_id": "simple_python_35",
+  "task_hash": "f787117694d73d0fa3a1c24d869512d0510ca2dba29b7a2f9baa2463f6649e72",
+  "attempt": 1,
+  "status": "completed",
+  "success": false,
+  "reward": 0.0,
+  "error_type": "value_error:others",
+  "response_hash": "e48c0f1015b31b65f2534bd96fcaec4243d01dd22b62e48b5738d05591b10ac6"
+ },
+ {
+  "job_id": 42,
+  "task_id": "simple_python_42",
+  "task_hash": "8958253ac8a1b43a94c5714196185025f4682aba119382832c0dcfa7c35c564f",
+  "attempt": 1,
+  "status": "completed",
+  "success": false,
+  "reward": 0.0,
+  "error_type": "value_error:others",
+  "response_hash": "d6717d671eaeab0c9f54d30dc6d8c5cbb1fb0bd4a555e52d076b3240efb7b768"
+ }
+]

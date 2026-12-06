@@ -1,0 +1,6 @@
++ date -u +%FT%TZ
+2026-12-06T14:28:38Z
++ git rev-parse HEAD
+febbb51cc41c69d361dc37633684e39d350f709e
++ make -s bfcl-prepare MANIFEST=~/Desktop/holdfast-data/eval/bfcl/C1/manifest.json ROUTE_MODEL=qwen3-8b-awq PROFILE=C1
+{"event": "manifest_created", "jobs": 400, "manifest_hash": "5efd28d37484432413616443e0629b3f0f8edf9bd7dde5f90989b23b7019bb2f"}

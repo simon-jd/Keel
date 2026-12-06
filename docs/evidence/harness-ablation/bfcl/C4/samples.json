@@ -1,0 +1,79 @@
+[
+ {
+  "job_id": 5,
+  "task_id": "simple_python_5",
+  "task_hash": "a9d2de2a459674de73ff3edd4dc9d03075170b2a587032291b104041c0a24e63",
+  "attempt": 1,
+  "status": "completed",
+  "success": true,
+  "reward": 1.0,
+  "error_type": null,
+  "response_hash": "6e675496d5311c7b74755e7d3a0d75da8364737ad01107de59ee9fba66c123ad"
+ },
+ {
+  "job_id": 15,
+  "task_id": "simple_python_15",
+  "task_hash": "66a7390cb527f59a64d0daebfd71e132d901bd850b5046a0b4f1234d5b5c2f23",
+  "attempt": 1,
+  "status": "completed",
+  "success": true,
+  "reward": 1.0,
+  "error_type": null,
+  "response_hash": "a9ed8b8863d95ca74ab4694db0ae197e9280db0330c6927ef9d9863d285d61e1"
+ },
+ {
+  "job_id": 17,
+  "task_id": "simple_python_17",
+  "task_hash": "2436a31f2a06598a0641ebd4a713af7ed509277bf4a71f12dc574607eb84d468",
+  "attempt": 1,
+  "status": "completed",
+  "success": true,
+  "reward": 1.0,
+  "error_type": "simple_function_checker:unclear",
+  "response_hash": "4059d2a73249c561a30efd360bf598c271e4d925d815a5f32fd0176a80e54429"
+ },
+ {
+  "job_id": 0,
+  "task_id": "simple_python_0",
+  "task_hash": "167fa4687fad0439d209928c655411b262235c1f045f75348a9f3c3aab8cba1d",
+  "attempt": 1,
+  "status": "completed",
+  "success": false,
+  "reward": 0.0,
+  "error_type": "ast_decoder:decoder_failed",
+  "response_hash": "0999c2b2320db131987c4b39ba82b2ea101fdd30280555e6be7a70cefc96f7c2"
+ },
+ {
+  "job_id": 1,
+  "task_id": "simple_python_1",
+  "task_hash": "7a7282448f61f64d27e4b361fb63be5f4b3b9272e2a0fb2e8fd43f0462a81431",
+  "attempt": 1,
+  "status": "completed",
+  "success": false,
+  "reward": 0.0,
+  "error_type": "ast_decoder:decoder_failed",
+  "response_hash": "e4e4d924801c37138f97f8ff6dc0062fe5550936b051b5122252bc0c35e47558"
+ },
+ {
+  "job_id": 2,
+  "task_id": "simple_python_2",
+  "task_hash": "709b7be5f05760ed07046055493e309676b44589ad382f105f4833e2d0c36fbe",
+  "attempt": 1,
+  "status": "completed",
+  "success": false,
+  "reward": 0.0,
+  "error_type": "ast_decoder:decoder_failed",
+  "response_hash": "5f44045e6a17d175370dad78d4280b3fc76b671e8e7c6894d89b91e15314bd4d"
+ },
+ {
+  "job_id": 53,
+  "task_id": "simple_python_53",
+  "task_hash": "b41242188a90d06b937bbed9722723198dd48281d3d11770fd7ef03a27d322bf",
+  "attempt": 1,
+  "status": "failed",
+  "success": false,
+  "reward": null,
+  "error_type": null,
+  "response_hash": null
+ }
+]
