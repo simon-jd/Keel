@@ -1,0 +1,72 @@
+# GPU admission records for saas-long C4-compact (HANDOFF 5.12: GPU lock free, only desktop graphics processes on the GPU,
+# >= 19661 MiB free, ports 18000/18080 free; plus point-in-time host checks before and after each batch (one
+# batch = one wrapper invocation) and a during-batch monitor sampled every ~15 s; see README.md). Desktop
+# graphics processes are listed without names
+# or arguments. A DENIED record means that batch did not start at that time.
+
+===== C4-compact-b1-20261206T183649Z.txt
+utc 2026-12-06T18:36:49.464107+00:00
+host [hostname omitted; env.json host] head 7c19ec6f8e5cc1744b483a4edf29e91e91c02b0c
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 195 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 128 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1823 free_mib 22741
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.2e2
+batch=C2r:1 C3-compact:1 C4-compact:1
+start=2026-12-06T17:31:21Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  10:36:56 up 28 days, 11:14,  6 users,  load average: 9.04, 7.97, 7.52
+12 docker ps containers: 12 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+===== C4-compact-b1-post-20261206T184505Z.txt
+utc 2026-12-06T18:45:05.282943+00:00
+host [hostname omitted; env.json host] head 7c19ec6f8e5cc1744b483a4edf29e91e91c02b0c
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 195 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 128 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1823 free_mib 22741
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.2e2
+batch=C2r:1 C3-compact:1 C4-compact:1
+start=2026-12-06T17:31:21Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  10:45:14 up 28 days, 11:23,  6 users,  load average: 3.60, 4.68, 6.10
+12 docker ps containers: 11 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+gpu-lock wait before this check: 0 s
+
+===== during-batch monitors
+monitor C4-compact-b1: 22 samples every ~15 s, 2026-12-06T18:37:04Z .. 2026-12-06T18:44:50Z, other Holdfast build/test processes max 0, 1-minute load 3.20-9.03
