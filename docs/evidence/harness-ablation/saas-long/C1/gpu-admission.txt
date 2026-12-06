@@ -1,0 +1,72 @@
+# GPU admission records for saas-long C1 (HANDOFF 5.12: GPU lock free, only desktop graphics processes on the GPU,
+# >= 19661 MiB free, ports 18000/18080 free; plus point-in-time host checks before and after each batch (one
+# batch = one wrapper invocation) and a during-batch monitor sampled every ~15 s; see README.md). Desktop
+# graphics processes are listed without names
+# or arguments. A DENIED record means that batch did not start at that time.
+
+===== C1-b1-20261206T162142Z.txt
+utc 2026-12-06T16:21:42.909160+00:00
+host [hostname omitted; env.json host] head abaf41ecea4d78e84f213edd8da34e8127e36ffb
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 195 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 126 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1820 free_mib 22744
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.2e1
+batch=C0:1 C1:1 C2:1
+start=2026-12-06T16:17:31Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  08:21:51 up 28 days,  8:59,  6 users,  load average: 3.30, 3.55, 4.30
+12 docker ps containers: 10 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+===== C1-b1-post-20261206T162532Z.txt
+utc 2026-12-06T16:25:32.645800+00:00
+host [hostname omitted; env.json host] head abaf41ecea4d78e84f213edd8da34e8127e36ffb
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 195 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 128 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1821 free_mib 22743
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.2e1
+batch=C0:1 C1:1 C2:1
+start=2026-12-06T16:17:31Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  08:25:44 up 28 days,  9:03,  6 users,  load average: 3.07, 3.40, 4.07
+12 docker ps containers: 8 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+gpu-lock wait before this check: 0 s
+
+===== during-batch monitors
+monitor C1-b1: 10 samples every ~15 s, 2026-12-06T16:21:58Z .. 2026-12-06T16:25:17Z, other Holdfast build/test processes max 0, 1-minute load 3.02-3.73
