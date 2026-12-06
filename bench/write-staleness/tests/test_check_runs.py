@@ -831,6 +831,17 @@ class RegisteredTests(unittest.TestCase):
             _write_json(prereg, doc)
             self._fail("saas", "all", "trial_timeout_s does not match preregistration")
 
+    def test_trial_timeout_missing_from_the_preregistration_is_rejected(self):
+        # B5.2dt: `runs` never runs the `prereg` command's field check, so a preregistration without
+        # trial_timeout_s must be rejected by the record-to-preregistration comparison itself.
+        prereg = self.root / EVIDENCE / "preregistration.json"
+        with restored(prereg):
+            doc = json.loads(prereg.read_text(encoding="utf-8"))
+            del doc["trial_timeout_s"]
+            _write_json(prereg, doc)
+            proc = self._fail("saas", "all", "trial_timeout_s does not match preregistration")
+            self.assertIn(f"{TRIAL_TIMEOUT!r} != None", proc.stderr)
+
     def test_rerun_in_another_raw_directory_is_rejected(self):
         # A partition-1 trial that completed in p1 is started again in p2 and has no row there.
         trial = _ids(CODING_PARTITION_1)[0]
