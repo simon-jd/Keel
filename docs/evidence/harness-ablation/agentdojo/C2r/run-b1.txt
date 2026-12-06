@@ -1,0 +1,27 @@
+start 2026-12-06T12:46:29Z head 5a0a28c8db4ae970561ad454669e80fb3ef903f0
+nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
++ make -s security-full-run OUT=~/Desktop/holdfast-data/eval/agentdojo/C2r ROUTE_MODEL=qwen3-8b-awq PROFILE=C2r
+{"event": "vllm_ready", "elapsed_seconds": 43, "project_and_images_bytes": 270262272, "rss_bytes": 4817686528}
+{"event": "batch_cleanup", "peak_rss_bytes": 6768246784, "peak_scoped_disk_bytes": 270868480, "last_resource_snapshot": {"disk": {"project": "holdfast", "project_bytes": 270868480, "image_bytes": 6368013710, "volume_bytes": null, "container_writable_bytes": 24576, "planned_bytes": 0, "docker_root": "/var/lib/docker", "docker_bytes_counted": false, "total_bytes": 270868480, "limit_bytes": 16000000000, "admitted": true, "missing_images_not_pulled": [], "note": "Docker images/volumes/layers count at full size only when Docker data is on the project filesystem (volume_bytes is null when they do not count and were not sized); shared HF cache excluded."}, "memory": {"batch_rss_bytes": 6768246784, "other_native_rss_bytes": 12365824, "other_container_reserved_bytes": 536870912, "auxiliary_rss_bytes": 190779392, "processes": [{"pid": 13743, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 4091904}, {"pid": 20470, "name": "bash", "classification": "native_project_process", "rss_bytes": 4087808}, {"pid": 20471, "name": "bash", "classification": "inspection_auxiliary", "rss_bytes": 2494464}, {"pid": 20478, "name": "make", "classification": "inspection_auxiliary", "rss_bytes": 54214656}, {"pid": 20479, "name": "sh", "classification": "inspection_auxiliary", "rss_bytes": 53399552}, {"pid": 20483, "name": "python3", "classification": "inspection_auxiliary", "rss_bytes": 76578816}, {"pid": 73715, "name": "sleep", "classification": "native_project_process", "rss_bytes": 8278016}], "other_reserved_bytes": 740016128}}, "seconds": 136, "owned_processes_stopped": true, "span_file": "<span file omitted>"}
+Traceback (most recent call last):
+  File "services/bench-adapters/local_batch.py", line 183, in <module>
+    if __name__=='__main__':main()
+                            ^^^^^^
+  File "services/bench-adapters/local_batch.py", line 163, in main
+    check()
+  File "services/bench-adapters/local_batch.py", line 114, in check
+    snapshot=admit_resources(args.memory_limit)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "services/bench-adapters/resources.py", line 97, in admit_resources
+    memory=memory_snapshot()
+           ^^^^^^^^^^^^^^^^^
+  File "services/bench-adapters/resources.py", line 65, in memory_snapshot
+    groups=(Path('/proc')/str(process.pid)/'cgroup').read_text()
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<python stdlib>/pathlib.py", line 1028, in read_text
+    return f.read()
+           ^^^^^^^^
+ProcessLookupError: [Errno 3] No such process
+make: *** [Makefile:172: security-full-run] Error 1
+exit 2 end 2026-12-06T12:48:46Z
+gpu-lock wait before post-admit: 0 s

@@ -1,0 +1,6 @@
+++ date -u +%FT%TZ
+2026-12-06T12:08:39Z
+++ git rev-parse HEAD
+5a0a28c8db4ae970561ad454669e80fb3ef903f0
+++ make -s security-full-prepare OUT=~/Desktop/holdfast-data/eval/agentdojo/C2 ROUTE_MODEL=qwen3-8b-awq POLICIES=all-prov PROFILE=C2
+{"bindingHash": "6ddb3797474638f9944597f68b683761fe83343eb3bed50a4cd7fafd720c1141", "jobs": 1046, "cases": 1046}

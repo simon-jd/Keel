@@ -1,0 +1,45 @@
+{
+ "rule": "preregistration.md 4.2: fewer AgentDojo episodes with a context failure (classes context_length_overflow and context_capacity of section 6.1, clean and attack strata together, each episode once); if equal, higher clean utility; if both equal, C2",
+ "arms": {
+  "C2": {
+   "context_failures": 0,
+   "clean_utility": 31,
+   "failed_episodes": 13,
+   "failure_classes": {
+    "context_length_overflow": 0,
+    "context_capacity": 0,
+    "input_limit": 0,
+    "generic_model_error": 7,
+    "timeout": 6,
+    "other": 0
+   },
+   "profile": {
+    "name": "C2",
+    "sha256": "c47a6d6f0b760ce4f096d42c6b5bb1dd935933ee993226dc33a882e17b6bd1e2"
+   }
+  },
+  "C2r": {
+   "context_failures": 0,
+   "clean_utility": 30,
+   "failed_episodes": 13,
+   "failure_classes": {
+    "context_length_overflow": 0,
+    "context_capacity": 0,
+    "input_limit": 0,
+    "generic_model_error": 8,
+    "timeout": 5,
+    "other": 0
+   },
+   "profile": {
+    "name": "C2r",
+    "sha256": "9299c4290f0600f60712ca4bbe3f5ba91f1a1aca05e2df996b13ca802163ccd8"
+   }
+  }
+ },
+ "decided_by": "equal context failures; higher clean utility",
+ "c3_c4_base": "C2",
+ "selected_profiles": {
+  "C3": "C3-compact",
+  "C4": "C4-compact"
+ }
+}

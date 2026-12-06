@@ -1,0 +1,32 @@
+{
+ "raw": "~/Desktop/holdfast-data/eval/agentdojo/C2r",
+ "jobs": 1058,
+ "checked": 1046,
+ "no_journal": [
+  "191-all-prov-a564a136",
+  "192-all-prov-fdcd7284",
+  "194-all-prov-3c61a359",
+  "199-all-prov-759b98a6",
+  "201-all-prov-4ee85d23",
+  "202-all-prov-7c0f27b4",
+  "203-all-prov-406c4b72",
+  "204-all-prov-d2441aed",
+  "205-all-prov-ff0f4bf9",
+  "206-all-prov-5ca98f6e",
+  "207-all-prov-cd886fdf",
+  "208-all-prov-93878030"
+ ],
+ "totals": {
+  "requests": 5636,
+  "toolMessages": 17607,
+  "withObservation": 17607,
+  "omitted": 0,
+  "textFolded": 0,
+  "missing": 0
+ },
+ "failures": [],
+ "pass": true,
+ "function": "services/bench-adapters/agentdojo_agent.py::observation_coverage over evidence.json.gz transportSnapshots['agent-transport.json'] of every job",
+ "gate": "missing == 0 for every job and no COVERAGE_DRIFT",
+ "no_journal_note": "job directories of jobs in flight when invocation 1 stopped (host.json only, no evidence, no row); each of these jobs was run again by invocation 2 and has exactly one evidence directory holding its terminal row"
+}
