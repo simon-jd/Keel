@@ -12,7 +12,8 @@ export const postMessageSchema = z.object({
 }).strict();
 export const searchMessagesSchema = z.object({
   query: z.string().min(1).max(1000),
-  cursor: z.string().regex(/^(0|[1-9][0-9]{0,4})$/).optional(),
+  /** An empty cursor carries no position: it means the first page, exactly like an absent cursor. */
+  cursor: z.string().regex(/^(0|[1-9][0-9]{0,4})?$/).optional(),
 }).strict();
 /** Provider page sizes tried for one model-visible page, largest first; each must divide the page's offset. */
 const PAGE_COUNTS = [20, 10, 5, 2, 1] as const;
@@ -184,7 +185,7 @@ export function slackTools(oauth: OAuthService, options: {
       write: false,
       execute: async (raw, tenant, signal) => {
         const args = searchMessagesSchema.parse(raw);
-        const found = await searchPage(tenant, args.query, Number(args.cursor ?? '0'), signal);
+        const found = await searchPage(tenant, args.query, args.cursor ? Number(args.cursor) : 0, signal);
         const items = found.messages.flatMap(message => {
           const channel = message.channel.id;
           const version = message.edited?.ts ?? message.ts;

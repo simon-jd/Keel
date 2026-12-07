@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { expect } from 'vitest';
 
 export type ChildResult = { code: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string; killedBy?: 'marker' | 'timeout' };
-export function spawnHarness(opts: { url: string; runId: string; scenario: string; failpoint?: string; killOn?: 'EFFECT_COMMITTED' | 'PRETOOL_RUNNING' }): Promise<ChildResult> {
+export function spawnHarness(opts: { url: string; runId: string; scenario: string; failpoint?: string; killOn?: 'EFFECT_COMMITTED' | 'PRETOOL_RUNNING' | 'PREMODEL_RUNNING' }): Promise<ChildResult> {
   const env: NodeJS.ProcessEnv = { ...process.env, HARNESS_SCENARIO: opts.scenario, TEST_DATABASE_URL: opts.url, TEST_RUN_ID: opts.runId };
   if (opts.failpoint) env.HARNESS_FAILPOINT = opts.failpoint;
   else delete env.HARNESS_FAILPOINT;

@@ -1,0 +1,520 @@
+# GPU admission records for the SaaS-Long follow-up dev trial (HANDOFF 5.12: GPU lock free, only desktop
+# graphics processes on the GPU, >= 19661 MiB free, ports 18000/18080 free; plus point-in-time host checks
+# before and after each run (one run = one wrapper invocation) and a during-run monitor sampled every ~15 s).
+# Desktop graphics processes are listed without names or arguments. A DENIED record means that run did not
+# start at that time.
+
+===== qwen3-8b-awq-C2-b1-20261207T135515Z.txt
+utc 2026-12-07T13:55:15.224119+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 129 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1768 free_mib 22796
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C2:1 qwen3-8b-awq/C3-compact:1
+start=2026-12-07T13:55:15Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  05:55:27 up 29 days,  6:33,  6 users,  load average: 3.51, 4.35, 4.28
+12 docker ps containers: 14 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+===== qwen3-8b-awq-C2-b1-post-20261207T135655Z.txt
+utc 2026-12-07T13:56:55.697288+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 127 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1767 free_mib 22797
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C2:1 qwen3-8b-awq/C3-compact:1
+start=2026-12-07T13:55:15Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  05:57:05 up 29 days,  6:34,  6 users,  load average: 3.80, 4.17, 4.22
+12 docker ps containers: 11 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+gpu-lock wait before this check: 0 s
+===== qwen3-8b-awq-C3-compact-b1-20261207T135705Z.txt
+utc 2026-12-07T13:57:05.666681+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 127 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1766 free_mib 22798
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C2:1 qwen3-8b-awq/C3-compact:1
+start=2026-12-07T13:55:15Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  05:57:17 up 29 days,  6:35,  6 users,  load average: 3.45, 4.08, 4.19
+12 docker ps containers: 11 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+===== qwen3-8b-awq-C3-compact-b1-post-20261207T140037Z.txt
+utc 2026-12-07T14:00:37.633084+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 126 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1766 free_mib 22798
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C2:1 qwen3-8b-awq/C3-compact:1
+start=2026-12-07T13:55:15Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:00:50 up 29 days,  6:38,  6 users,  load average: 2.32, 3.50, 3.96
+12 docker ps containers: 11 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+gpu-lock wait before this check: 0 s
+===== qwen3-8b-awq-C4-compact-b1-20261207T140112Z.txt
+utc 2026-12-07T14:01:12.514886+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 128 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1767 free_mib 22797
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:01:24 up 29 days,  6:39,  6 users,  load average: 2.42, 3.37, 3.90
+12 docker ps containers: 11 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+===== qwen3-8b-awq-C4-compact-b1-post-20261207T140651Z.txt
+utc 2026-12-07T14:06:51.748079+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 127 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1767 free_mib 22797
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:07:04 up 29 days,  6:44,  6 users,  load average: 2.16, 2.84, 3.52
+12 docker ps containers: 11 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+gpu-lock wait before this check: 0 s
+===== qwen3-8b-awq-deepagents-b1-20261207T140705Z.txt
+utc 2026-12-07T14:07:05.436937+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 129 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1768 free_mib 22796
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:07:14 up 29 days,  6:45,  6 users,  load average: 2.66, 2.93, 3.54
+12 docker ps containers: 12 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+===== qwen3-8b-awq-deepagents-b1-post-20261207T141719Z.txt
+utc 2026-12-07T14:17:19.745741+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 128 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1767 free_mib 22797
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:17:31 up 29 days,  6:55,  6 users,  load average: 2.43, 3.00, 3.37
+12 docker ps containers: 10 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+gpu-lock wait before this check: 0 s
+===== qwen3-14b-awq-C2-b1-20261207T141732Z.txt
+utc 2026-12-07T14:17:32.102970+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 127 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1766 free_mib 22798
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:17:43 up 29 days,  6:55,  6 users,  load average: 2.37, 2.97, 3.36
+12 docker ps containers: 10 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+===== qwen3-14b-awq-C2-b1-post-20261207T142016Z.txt
+utc 2026-12-07T14:20:16.589778+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 129 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1768 free_mib 22796
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:20:23 up 29 days,  6:58,  6 users,  load average: 4.06, 3.81, 3.65
+12 docker ps containers: 11 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+gpu-lock wait before this check: 0 s
+===== qwen3-14b-awq-C3-compact-b1-20261207T142023Z.txt
+utc 2026-12-07T14:20:23.975743+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 129 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1768 free_mib 22796
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:20:30 up 29 days,  6:58,  6 users,  load average: 4.04, 3.81, 3.65
+12 docker ps containers: 9 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+===== qwen3-14b-awq-C3-compact-b1-post-20261207T143042Z.txt
+utc 2026-12-07T14:30:42.514509+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 127 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1766 free_mib 22798
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:30:49 up 29 days,  7:08,  6 users,  load average: 7.40, 5.46, 4.44
+12 docker ps containers: 18 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+gpu-lock wait before this check: 0 s
+===== qwen3-14b-awq-C4-compact-b1-20261207T143050Z.txt
+utc 2026-12-07T14:30:50.094887+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 127 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1766 free_mib 22798
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:30:57 up 29 days,  7:08,  6 users,  load average: 7.29, 5.47, 4.45
+12 docker ps containers: 18 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+===== qwen3-14b-awq-C4-compact-b1-post-20261207T143628Z.txt
+utc 2026-12-07T14:36:28.352410+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 127 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1766 free_mib 22798
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:36:37 up 29 days,  7:14,  6 users,  load average: 4.12, 5.45, 4.84
+12 docker ps containers: 12 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+gpu-lock wait before this check: 0 s
+===== qwen3-14b-awq-deepagents-b1-20261207T143637Z.txt
+utc 2026-12-07T14:36:37.791541+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 127 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1766 free_mib 22798
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  06:36:46 up 29 days,  7:14,  6 users,  load average: 4.03, 5.39, 4.82
+12 docker ps containers: 14 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+===== qwen3-14b-awq-deepagents-b1-post-20261207T152521Z.txt
+utc 2026-12-07T15:25:21.495486+00:00
+host [hostname omitted; env.json host] head 82b4671e61dbe12d2e954a763a283e3de5440599
+1 gpu-lock free
+2 compute-apps:
+desktop graphics process, 36 MiB
+desktop graphics process, 514 MiB
+desktop graphics process, 15 MiB
+desktop graphics process, 179 MiB
+desktop graphics process, 46 MiB
+desktop graphics process, 128 MiB
+desktop graphics process, 81 MiB
+desktop graphics process, 12 MiB
+3 gpu NVIDIA GeForce RTX 4090, 595.99.02, 24564, 1768 free_mib 22796
+4 ports:
+State Recv-Q Send-Q Local Address:Port Peer Address:Port
+ADMITTED
+5 HOST-MEASURING: absent
+6 exclusivity marker:
+wp=A5.7d
+batch=qwen3-8b-awq/C4-compact:1 qwen3-8b-awq/deepagents:1 qwen3-14b-awq/C2:1 qwen3-14b-awq/C3-compact:1 qwen3-14b-awq/C4-compact:1 qwen3-14b-awq/deepagents:1
+start=2026-12-07T14:01:12Z
+note=[marker note omitted: no other builds, tests or task dispatch while present]
+7 other Holdfast work queued: none
+8 accept.lock free
+9 parallel Holdfast session: not under review
+10 build/test processes of other Holdfast sessions (parallel or main, outside this batch) or queued worker tasks at check time: 0
+11 uptime:  07:25:29 up 29 days,  8:03,  6 users,  load average: 3.40, 4.39, 5.08
+12 docker ps containers: 12 (rootful); hfdev: 0; 0 (rootless runner daemon)
+13 nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)
+VERDICT ADMITTED
+gpu-lock wait before this check: 0 s
+
+===== during-run monitors
+monitor qwen3-8b-awq-C2-b1: 4 samples every ~15 s, 2026-12-07T13:55:34Z .. 2026-12-07T13:56:40Z, other Holdfast build/test processes max 0, 1-minute load 3.23-3.75
+monitor qwen3-8b-awq-C3-compact-b1: 9 samples every ~15 s, 2026-12-07T13:57:23Z .. 2026-12-07T14:00:22Z, other Holdfast build/test processes max 0, 1-minute load 2.88-4.80
+monitor qwen3-8b-awq-C4-compact-b1: 15 samples every ~15 s, 2026-12-07T14:01:30Z .. 2026-12-07T14:06:36Z, other Holdfast build/test processes max 0, 1-minute load 2.31-3.36
+monitor qwen3-8b-awq-deepagents-b1: 28 samples every ~15 s, 2026-12-07T14:07:21Z .. 2026-12-07T14:17:04Z, other Holdfast build/test processes max 0, 1-minute load 2.53-5.75
+monitor qwen3-14b-awq-C2-b1: 7 samples every ~15 s, 2026-12-07T14:17:50Z .. 2026-12-07T14:20:01Z, other Holdfast build/test processes max 0, 1-minute load 3.37-6.44
+monitor qwen3-14b-awq-C3-compact-b1: 28 samples every ~15 s, 2026-12-07T14:20:37Z .. 2026-12-07T14:30:27Z, other Holdfast build/test processes max 0, 1-minute load 3.33-6.70
+monitor qwen3-14b-awq-C4-compact-b1: 15 samples every ~15 s, 2026-12-07T14:31:04Z .. 2026-12-07T14:36:13Z, other Holdfast build/test processes max 0, 1-minute load 5.30-8.78
+monitor qwen3-14b-awq-deepagents-b1: 133 samples every ~15 s, 2026-12-07T14:36:53Z .. 2026-12-07T15:25:06Z, other Holdfast build/test processes max 0, 1-minute load 3.05-10.14

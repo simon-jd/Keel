@@ -88,11 +88,11 @@ test('a parser unknown_tool call gets the hint; a malformed_json sibling keeps t
   expect(stored.find(message => message.toolCallId === 'broken')!.content).toBe('{"error":"UNKNOWN_TOOL"}');
 });
 
-test('invalid arguments of a known tool keep the bare INVALID_TOOL_ARGS message', async () => {
+test('invalid arguments of a known tool keep INVALID_TOOL_ARGS and name the argument, not the unknown-tool text (A5.6-fix2)', async () => {
   const id = randomUUID();
   await createHarness({
     profile: crashProfile('invalid-args', []), store: db.store, tools: [tool('counter.get')], extensions: [hinting],
     model: model([{ toolCalls: [{ id: 'bad', name: 'counter.get', args: { value: 'x' } }] }, { text: 'done' }]),
   }).run(id, task);
-  expect((await messages(id)).find(message => message.toolCallId === 'bad')!.content).toBe('{"error":"INVALID_TOOL_ARGS"}');
+  expect((await messages(id)).find(message => message.toolCallId === 'bad')!.content).toBe('{"error":"INVALID_TOOL_ARGS","problems":[{"argument":"value","problem":"expected number, got string"}]}');
 });

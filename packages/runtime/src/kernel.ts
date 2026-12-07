@@ -173,6 +173,180 @@ function unknownToolContent(name: string, offered: readonly Tool[], extensions: 
   const listed = names.length ? names.join(', ') : 'none';
   return JSON.stringify({ error: 'UNKNOWN_TOOL', message: `${head}${listed}${more > 0 ? `, and ${more} more` : ''}${tail}` });
 }
+const PROBLEMS_MAX = 5;
+const PROBLEM_CHARS = 120;
+const ARGUMENT_CHARS = 80;
+const SCHEMA_DEPTH = 4;
+/** Entries the schema walker collects before ordering and the cap, so a deep problem cannot hide an unaccepted name. */
+const WALK_MAX = 32;
+/** `note` of a valid call that a turn rejected for another call's invalid arguments did not execute (A5.6-fix2 item 2). */
+export const NOT_EXECUTED_NOTE = 'not executed: another call in the same turn had invalid arguments; call it again';
+const SCHEMA_MISMATCH = "the arguments do not match this tool's input schema";
+/** One entry of an invalid-argument correction: where the arguments failed and which kind of rule. Never a value. */
+export type ArgumentProblem = { argument: string; problem: string };
+type Issue = Record<string, unknown>;
+
+function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  let out = '';
+  for (const char of text) {
+    if (out.length + char.length > max - 3) break;
+    out += char;
+  }
+  return out + '...';
+}
+function argumentName(path: readonly PropertyKey[]): string {
+  return path.length ? clip(path.map(part => String(part)).join('.'), ARGUMENT_CHARS) : '(root)';
+}
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+const owns = (value: object, key: PropertyKey): boolean => Object.prototype.hasOwnProperty.call(value, key);
+/** The JSON kind of a value; never the value itself. */
+function kindOf(value: unknown): string {
+  if (value === null) return 'null';
+  if (Array.isArray(value)) return 'array';
+  return typeof value;
+}
+function valueAt(args: unknown, path: readonly PropertyKey[]): { present: boolean; value: unknown } {
+  let value = args;
+  for (const part of path) {
+    if (typeof value !== 'object' || value === null || typeof part === 'symbol' || !owns(value, part)) return { present: false, value: undefined };
+    value = (value as Record<string | number, unknown>)[part];
+  }
+  return { present: true, value };
+}
+const NOT_ACCEPTED_PROPERTY = 'not an accepted property';
+const NOT_AN_ARGUMENT = 'not an argument of this tool';
+const unrecognized = (parent: readonly PropertyKey[]): string => parent.length ? NOT_ACCEPTED_PROPERTY : NOT_AN_ARGUMENT;
+const isUnrecognized = (entry: ArgumentProblem): boolean => entry.problem === NOT_AN_ARGUMENT || entry.problem === NOT_ACCEPTED_PROPERTY;
+const missing = (parent: readonly PropertyKey[]): string => parent.length ? 'required property is missing' : 'required argument is missing';
+const count = (n: unknown, unit: string): string => `${String(n)} ${unit}${String(n) === '1' ? '' : 's'}`;
+function bound(origin: unknown, limit: unknown, inclusive: unknown, least: boolean): string {
+  const word = least ? 'at least' : 'at most';
+  if (origin === 'string') return `must have ${word} ${count(limit, 'character')}`;
+  if (origin === 'array' || origin === 'set') return `must have ${word} ${count(limit, 'item')}`;
+  return inclusive === false ? `must be ${least ? 'greater' : 'less'} than ${String(limit)}` : `must be ${word} ${String(limit)}`;
+}
+/** Problems for one structured validation issue; undefined when the issue says nothing about where (an opaque custom issue). */
+function issueProblems(issue: Issue, args: unknown): ArgumentProblem[] | undefined {
+  const path = Array.isArray(issue.path) ? issue.path.filter((part): part is string | number => typeof part === 'string' || typeof part === 'number') : [];
+  const at = (problem: string): ArgumentProblem[] => [{ argument: argumentName(path), problem: clip(problem, PROBLEM_CHARS) }];
+  switch (issue.code) {
+    case 'unrecognized_keys':
+      return Array.isArray(issue.keys) && issue.keys.length ? issue.keys.map(key => ({ argument: argumentName([...path, String(key)]), problem: unrecognized(path) })) : undefined;
+    case 'invalid_type': {
+      const found = valueAt(args, path);
+      return found.present ? at(`expected ${String(issue.expected)}, got ${kindOf(found.value)}`) : at(missing(path.slice(0, -1)));
+    }
+    case 'invalid_format':
+      return at(issue.format === 'regex' && typeof issue.pattern === 'string' ? `does not match the pattern ${issue.pattern}` : `is not a valid ${String(issue.format)}`);
+    case 'too_small': return at(bound(issue.origin, issue.minimum, issue.inclusive, true));
+    case 'too_big': return at(bound(issue.origin, issue.maximum, issue.inclusive, false));
+    case 'invalid_value':
+      return at(Array.isArray(issue.values) ? `must be one of ${issue.values.map(option => String(JSON.stringify(option))).join(', ')}` : 'is not an allowed value');
+    case 'not_multiple_of': return at(`must be a multiple of ${String(issue.divisor)}`);
+    case 'invalid_union': return at('does not match any allowed form');
+    case 'invalid_key': return at('has an invalid key');
+    case 'invalid_element': return at('has an invalid element');
+    default: return path.length ? at('is not valid') : undefined;
+  }
+}
+function typeMatches(type: string, value: unknown): boolean {
+  switch (type) {
+    case 'string': return typeof value === 'string';
+    case 'number': return typeof value === 'number' && Number.isFinite(value);
+    case 'integer': return typeof value === 'number' && Number.isInteger(value);
+    case 'boolean': return typeof value === 'boolean';
+    case 'null': return value === null;
+    case 'array': return Array.isArray(value);
+    case 'object': return isPlainObject(value);
+    default: return true;
+  }
+}
+/**
+ * Problems found by checking the arguments against the tool's published JSON Schema (`definition.parameters`), the
+ * schema the rejecting validator enforces. Used when the validator's issue carries no location, as for MCP tools,
+ * whose validator reports one message. Covers type, enum, string length and pattern, number range, array size, and
+ * object properties, required and additionalProperties: false, to a bounded depth. Other keywords add nothing.
+ */
+function schemaProblems(schema: unknown, value: unknown, path: readonly string[], depth: number, out: ArgumentProblem[]): void {
+  if (out.length >= WALK_MAX || !isPlainObject(schema)) return;
+  const push = (at: readonly string[], problem: string): void => {
+    if (out.length < WALK_MAX) out.push({ argument: argumentName(at), problem: clip(problem, PROBLEM_CHARS) });
+  };
+  const types = typeof schema.type === 'string' ? [schema.type] : Array.isArray(schema.type) ? schema.type.filter((type): type is string => typeof type === 'string') : [];
+  if (types.length && !types.some(type => typeMatches(type, value))) {
+    push(path, `expected ${types.join(' or ')}, got ${kindOf(value)}`);
+    return;
+  }
+  const options = schema.enum;
+  if (Array.isArray(options) && options.every(option => option === null || typeof option !== 'object') && !options.some(option => option === value)) {
+    push(path, `must be one of ${options.map(option => String(JSON.stringify(option))).join(', ')}`);
+    return;
+  }
+  if (typeof value === 'string') {
+    const length = [...value].length;
+    if (typeof schema.minLength === 'number' && length < schema.minLength) push(path, `must have at least ${count(schema.minLength, 'character')}`);
+    if (typeof schema.maxLength === 'number' && length > schema.maxLength) push(path, `must have at most ${count(schema.maxLength, 'character')}`);
+    if (typeof schema.pattern === 'string') {
+      let pattern: RegExp | undefined;
+      try { pattern = new RegExp(schema.pattern, 'u'); } catch { pattern = undefined; }
+      if (pattern && !pattern.test(value)) push(path, `does not match the pattern ${schema.pattern}`);
+    }
+  }
+  if (typeof value === 'number') {
+    if (typeof schema.minimum === 'number' && value < schema.minimum) push(path, `must be at least ${schema.minimum}`);
+    if (typeof schema.maximum === 'number' && value > schema.maximum) push(path, `must be at most ${schema.maximum}`);
+    if (typeof schema.exclusiveMinimum === 'number' && value <= schema.exclusiveMinimum) push(path, `must be greater than ${schema.exclusiveMinimum}`);
+    if (typeof schema.exclusiveMaximum === 'number' && value >= schema.exclusiveMaximum) push(path, `must be less than ${schema.exclusiveMaximum}`);
+  }
+  if (Array.isArray(value)) {
+    if (typeof schema.minItems === 'number' && value.length < schema.minItems) push(path, `must have at least ${count(schema.minItems, 'item')}`);
+    if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) push(path, `must have at most ${count(schema.maxItems, 'item')}`);
+    if (depth < SCHEMA_DEPTH && isPlainObject(schema.items)) value.forEach((item, index) => schemaProblems(schema.items, item, [...path, String(index)], depth + 1, out));
+  }
+  if (isPlainObject(value)) {
+    const properties = isPlainObject(schema.properties) ? schema.properties : {};
+    if (schema.additionalProperties === false) for (const key of Object.keys(value)) if (!owns(properties, key)) push([...path, key], unrecognized(path));
+    if (Array.isArray(schema.required)) for (const key of schema.required) if (typeof key === 'string' && !owns(value, key)) push([...path, key], missing(path));
+    if (depth < SCHEMA_DEPTH) for (const [key, property] of Object.entries(properties)) if (owns(value, key)) schemaProblems(property, value[key], [...path, key], depth + 1, out);
+  }
+}
+/**
+ * The `problems` of an invalid-argument correction (A5.6-fix2 item 2): at most five entries derived from the schema
+ * validation, each naming an argument path (or "(root)") and the kind of rule it failed, with no argument value.
+ * Unaccepted argument and property names are listed before other problems.
+ */
+export function argumentProblems(tool: { definition: { parameters: Record<string, unknown> } }, args: unknown, error: unknown): ArgumentProblem[] {
+  const fallback = [{ argument: '(root)', problem: SCHEMA_MISMATCH }];
+  try {
+    const raw = typeof error === 'object' && error !== null ? (error as { issues?: unknown }).issues : undefined;
+    const issues = Array.isArray(raw) ? raw : [];
+    const found: ArgumentProblem[] = [];
+    let opaque = issues.length === 0;
+    for (const issue of issues) {
+      const problems = isPlainObject(issue) ? issueProblems(issue, args) : undefined;
+      if (problems) found.push(...problems);
+      else opaque = true;
+    }
+    if (opaque) schemaProblems(tool.definition.parameters, args, [], 0, found);
+    // Names the tool does not accept come first, so the cap never hides an argument the model has to drop.
+    const ordered = [...found.filter(isUnrecognized), ...found.filter(entry => !isUnrecognized(entry))];
+    const seen = new Set<string>();
+    const unique = ordered.filter(entry => {
+      const key = `${entry.argument}\u0000${entry.problem}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, PROBLEMS_MAX);
+    return unique.length ? unique : fallback;
+  } catch { return fallback; }
+}
+/** Tool message for a call of a rejected turn whose own arguments failed the tool's schema. */
+function invalidArgumentsContent(code: ErrorCode, problems: readonly ArgumentProblem[] | undefined): string {
+  return JSON.stringify(problems?.length ? { error: code, problems } : { error: code });
+}
 type Gate = { stop: true } | { stop: false; decision: HookDecision };
 type Outcome = { decision: HookDecision; trail: HookTrailEntry[] };
 
@@ -635,20 +809,31 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
         const invalid = response.invalidToolCalls!;
         if (new Set([...calls, ...invalid].map(call => call.id)).size !== calls.length + invalid.length) return finish('FAILED', 'INVALID_MODEL_RESPONSE');
         const parsed: ToolCall[] = [];
+        // Calls whose own arguments were rejected, with the schema problems when the schema rejected them (A5.6-fix2).
+        const rejected = new Map<string, ArgumentProblem[] | undefined>();
         let invalidCode: ErrorCode | undefined = invalid.some(call => call.error === 'unknown_tool') ? 'UNKNOWN_TOOL' : invalid.length ? 'INVALID_TOOL_ARGS' : undefined;
         for (const call of calls) {
           const known = offered.find(tool => tool.name === call.name);
           if (!known) { invalidCode = 'UNKNOWN_TOOL'; continue; }
+          let args: unknown;
+          try { args = known.schema.parse(call.args); } catch (error) {
+            invalidCode ??= 'INVALID_TOOL_ARGS';
+            rejected.set(call.id, argumentProblems(known, call.args, error));
+            continue;
+          }
           try {
-            const args: unknown = known.schema.parse(call.args);
             canonical(args); parsed.push({ ...call, args });
-          } catch { invalidCode ??= 'INVALID_TOOL_ARGS'; }
+          } catch { invalidCode ??= 'INVALID_TOOL_ARGS'; rejected.set(call.id, undefined); }
         }
         if (invalidCode) {
+          const argumentsRejected = rejected.size > 0 || invalid.some(call => call.error !== 'unknown_tool');
           checkpoint.messages.push({ role: 'assistant', content: response.text ?? '', toolCalls: [...calls.map(call => ({ ...call, args: {} })), ...invalid.map(call => ({ id: call.id, name: call.name, args: {} }))] });
           for (const call of calls) {
             const unknown = !offered.some(tool => tool.name === call.name);
-            checkpoint.messages.push({ role: 'tool', content: unknown ? unknownToolContent(call.name, offered, extensions) : JSON.stringify({ error: invalidCode }), toolCallId: call.id });
+            const content = unknown ? unknownToolContent(call.name, offered, extensions)
+              : rejected.has(call.id) ? invalidArgumentsContent(invalidCode, rejected.get(call.id))
+              : JSON.stringify(argumentsRejected ? { error: invalidCode, note: NOT_EXECUTED_NOTE } : { error: invalidCode });
+            checkpoint.messages.push({ role: 'tool', content, toolCallId: call.id });
           }
           for (const call of invalid) {
             checkpoint.messages.push({ role: 'tool', content: call.error === 'unknown_tool' ? unknownToolContent(call.name, offered, extensions) : JSON.stringify({ error: invalidCode }), toolCallId: call.id });
