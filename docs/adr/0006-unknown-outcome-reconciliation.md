@@ -42,7 +42,7 @@ The executor interface (`packages/executor`, mirroring the runner's `RunnerServi
 of the rule: a `startOperation` that times out or disconnects is never retried; the caller calls
 `inspectOperation` once, and if that still finds nothing the operation is `UNKNOWN` until the next
 reconciliation. Each workspace has at most one operation in flight and requires the expected revision. The
-reconciler's outcomes are `receipt`, resend, `pending` (wait, with a reason such as `start_uncertain` or
+reconciler's outcomes are `receipt`, `resent`, `pending` (wait, with a reason such as `start_uncertain` or
 `missing_terminal_receipt`) and `manual` (with a reason such as `runner_record_lost` or
 `reconciliation_required`).
 
@@ -56,7 +56,8 @@ MCP and Bridge records and says whether the effect happened and whether anyone s
   automatically, manual reviews by reason, and recovery time p50 and p95. Results:
   [compaction crashes](../evidence/compaction-crash/README.md) 0 duplicates, 12 of 12 automatic;
   [MCP Tasks](../evidence/mcp-tasks/faults.md) 0 duplicates, 6 of 8 automatic;
-  [sub-agent recovery](../evidence/subagent-recovery/README.md) 0 duplicates;
+  [sub-agent recovery](../evidence/subagent-recovery/README.md) 0 duplicates, 8 of 9 automatic, 1 sent to
+  review (`ACTION_UNKNOWN` after an ambiguous effect);
   [cross-plane faults](../evidence/cross-plane-faults/README.md) 0 duplicates, 25 of 30 automatic, 5 sent to
   review as `reconciliation_required`; the [lost-reply incident](../evidence/incidents/lost-reply/README.md)
   0 duplicates and no manual review.

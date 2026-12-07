@@ -16,7 +16,8 @@ Deep Agents keeps its own default prompt and middleware (planning, filesystem, s
 summarisation). The model profile declares the endpoint's real input limit, 28,672 tokens (the
 32,768-token window less the 4,096 output tokens, the same denominator Holdfast meters), so Deep
 Agents' own summarisation can trigger; without it the default trigger is 170,000 tokens.
-The installed packages must match deepagents.lock exactly. Output files are those of
+The installed packages must match deepagents.lock exactly. `--route`, `--split-dir` and the default
+output directory (`<profile>` = deepagents) work as in run_holdfast.py. Output files are those of
 run_holdfast.py: every attempted task keeps a row (an error of this client or the stack writes a
 failed ERROR row and stops the run), and attempts.jsonl records each start.
 """
@@ -201,22 +202,19 @@ def run_and_record(api, gateway, task, directory, timeout, out, extra):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--split', choices=('dev', 'test'), default='test')
+    shared.add_split_arguments(parser)
     parser.add_argument('--tasks')
     parser.add_argument('--limit', type=int)
-    parser.add_argument('--dry-run', action='store_true', help='--split dev --limit 2')
     parser.add_argument('--out')
     parser.add_argument('--task-timeout', type=int, default=3600)
-    args = parser.parse_args(argv)
-    if args.dry_run:
-        args.split, args.limit = 'dev', 2 if args.limit is None else args.limit
-    if os.environ.get('OPENAI_BASE_URL') != 'http://127.0.0.1:18000/v1' or not os.environ.get('HOLDFAST_VLLM_TOKEN_FILE'):
-        raise SystemExit('GPU_WRAPPER_REQUIRED: run under scripts/gpu_run.py --local-only --serve-model qwen3-8b-awq')
+    args = shared.parse_split_arguments(parser, argv)
+    served_root = shared.check_wrapper_and_model(args.route)
     problems = lock_problems()
     if problems:
         raise SystemExit(f'DEEPAGENTS_LOCK_MISMATCH {json.dumps(problems)}')
-    split_dir, tasks = shared.load_tasks(args.split, args.tasks.split(',') if args.tasks else None, args.limit)
-    out = Path(args.out or Path.home() / 'Desktop/holdfast-data/eval/saas-long' / args.split / PROFILE).resolve()
+    split_dir, tasks = shared.split_tasks(args)
+    out = Path(args.out or shared.default_out(args.split, args.route, PROFILE)).resolve()
+    shared.check_out_identity(out, args.route, shared.sha256_file(split_dir / 'MANIFEST.sha256'))
     out.mkdir(parents=True, exist_ok=True)
     results = out / 'results.jsonl'
     done = {json.loads(line)['task_id'] for line in results.read_text().splitlines() if line.strip()} if results.exists() else set()
@@ -227,8 +225,10 @@ def main(argv=None):
            'git_sha': git_sha, 'profile': {'name': PROFILE, 'sha256': lock_sha}, 'python': sys.version,
            'split_manifest_sha256': shared.sha256_file(split_dir / 'MANIFEST.sha256'),
            'runner_sha256': {name: shared.sha256_file(HERE / name) for name in ('run_deepagents.py', 'run_holdfast.py', 'stack.py', 'checkers.py')},
-           'model': {'served_name': 'keel-local', 'temperature': 0, 'seed': 0, 'max_tokens': 4096, 'max_input_tokens': MAX_INPUT_TOKENS},
-           'budget': {'modelCalls': MODEL_CALLS, 'toolCalls': TOOL_CALLS}}
+           'model': {'served_name': 'keel-local', 'temperature': 0, 'seed': 0, 'max_tokens': 4096, 'max_input_tokens': MAX_INPUT_TOKENS,
+                     'route': args.route, **shared.route_model(args.route), 'served_root': served_root},
+           'budget': {'modelCalls': MODEL_CALLS, 'toolCalls': TOOL_CALLS},
+           **({'split_dir': str(split_dir)} if args.split_dir else {})}
     with (out / 'run.json').open('a') as stream:
         stream.write(json.dumps(run) + '\n')
     print(json.dumps({'event': 'saas_long_start', 'profile': PROFILE, 'split': args.split, 'tasks': len(tasks), 'todo': len(todo), 'out': str(out)}), flush=True)
@@ -250,9 +250,11 @@ def main(argv=None):
         database.stop()
     rows = [json.loads(line) for line in results.read_text().splitlines() if line.strip()] if results.exists() else []
     rows = [row for row in rows if row['task_id'] in {t['id'] for t in tasks}]
-    summary = {'evaluation': 'saas-long', 'split': args.split, 'profile': run['profile'], 'n': len(tasks), 'rows': len(rows),
+    summary = {'evaluation': 'saas-long', 'split': args.split or 'external', 'profile': run['profile'], 'n': len(tasks), 'rows': len(rows),
                'complete': len(rows) == len(tasks), 'score': shared.scoring.score(rows),
-               'retried': shared.retried_tasks(out, {t['id'] for t in tasks}), 'raw_output': str(out), 'git_sha': git_sha, 'command': sys.argv}
+               'retried': shared.retried_tasks(out, {t['id'] for t in tasks}), 'raw_output': str(out), 'git_sha': git_sha, 'command': sys.argv,
+               'model': run['model'], 'split_manifest_sha256': run['split_manifest_sha256'],
+               **({'split_dir': str(split_dir)} if args.split_dir else {})}
     (out / 'summary.json').write_text(json.dumps(summary, indent=2, sort_keys=True) + '\n')
     print(json.dumps({'event': 'saas_long_summary', **summary['score'], 'complete': summary['complete']}), flush=True)
     return 0

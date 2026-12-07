@@ -71,7 +71,8 @@ Calendar event updates carry the cited version as `If-Unmodified-Since` or `If-M
   the deterministic fallback replaces it.
 - In the harness ablation, offloading with compaction or reset (C2, C2r) removed every AgentDojo episode
   failure of C1 without losing utility or security, but used more tokens on SaaS-Long than the
-  preregistered 1.10 × limit ([report](../evidence/harness-ablation/report.md)).
+  preregistered 1.10 × limit, partly because 25 of C1's 40 runs stopped at the first request that overflowed
+  the 32k window ([report](../evidence/harness-ablation/report.md)).
 
 ## Known gaps
 

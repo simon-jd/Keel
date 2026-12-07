@@ -32,7 +32,7 @@ integrations have only been tested against synthetic provider fixtures, not real
      ├─ hooks, fail closed     SessionStart · PreModel · PostModel · PreTool · PostTool · PreCompact · PostCompact
      │                         SubagentStart · SubagentStop · SessionEnd
      │                         guard (capability, plan, taint, provenance, all, all-prov) · json-repair · staleness
-     ├─ extensions             internal tools · system prompt section · context transform before each model call
+     ├─ extensions             internal tools · system prompt section · context transform · unknown-name hint
      │    context              offload > 2,000 tokens to an artifact · read_artifact · compact or reset at 0.70
      │                         pressure · provenance index in the checkpoint · versioned, expiring evidence
      │    agents               spawn_agent (loop only): child run with a spawn key, tools = parent ∩ definition ∩
@@ -58,8 +58,9 @@ integrations have only been tested against synthetic provider fixtures, not real
   `run_events` row and a span event. The guard policies are hooks with unchanged semantics, checked by replaying recorded decisions.
 - **Context** (`packages/context`, [ADR 0003](docs/adr/0003-provenance-preserving-compaction.md)). Offload,
   compaction (structured summary whose every claim must cite evidence, otherwise a no-model fallback) or reset,
-  an atomic checkpoint swap that survives `SIGKILL` at any step, and evidence records with provider versions,
-  staleness and write-time preconditions (`If-Unmodified-Since`, `If-Match`).
+  an atomic checkpoint swap (one transaction) with no loss or duplicate under `SIGKILL` at each tested step,
+  and evidence records with provider versions, staleness and write-time preconditions (`If-Unmodified-Since`,
+  `If-Match`).
 - **Sub-agents** (`packages/agents`, definitions in `agents/`). A child is a `runs` row linked to its parent and
   found again by its unique spawn key after a crash; permissions only narrow; nesting stops at two levels;
   results over 2,000 tokens are offloaded.
@@ -253,8 +254,11 @@ cost); its success rule alone would reject it as a regression.
   with `make gate`.
 - **Timings** are single runs on a shared machine.
 - **Harness ablation.** One model and one seed per benchmark. SaaS-Long is at the floor in every arm and was
-  partly stopped by harness and tool defects (a failed Slack search ends the run; every C3 `spawn_agent` call was
-  refused, so the sub-agent contrast measured no sub-agent); a fix and a new preregistered run are separate work.
+  partly stopped by harness and tool defects (a failed Slack search ended the run; every C3 `spawn_agent` call was
+  refused, so the sub-agent contrast measured no sub-agent). Fixes have since been merged: a failed read-only MCP
+  pool call now returns its error code to the model, Slack search pages its results and accepts `in:<channel>`,
+  and `spawn_agent` evidence refusals and unknown tool or skill names come with guidance. The registered results
+  were measured before these fixes and are not rerun; a new preregistered run is separate work.
   The 0.6-point margin for rates under attack is below C1's own run-to-run spread (0.63 points over three runs)
   ([report](docs/evidence/harness-ablation/report.md)).
 

@@ -27,7 +27,7 @@ export function spawnHarness(opts: { url: string; runId: string; scenario: strin
     child.on('close', finish);
   });
 }
-export function expectKilledAt(child: ChildResult, point?: 'after_create' | 'after_reserve' | 'after_mark'): void {
+export function expectKilledAt(child: ChildResult, point?: 'after_create' | 'after_reserve' | 'after_mark' | 'after_mark_failed'): void {
   expect(child.signal).toBe('SIGKILL');
   expect(child.code).toBeNull();
   expect(child.stderr).toBe('');

@@ -32,9 +32,9 @@ own runtime.
 2. The client takes an advisory lock on `(run, call)`. If `mcp_tasks` already has a handle for this call, it
    returns the stored result or resumes polling that task; it does not call the tool again.
 3. Otherwise it calls the tool, receives a task handle, and inserts it into `mcp_tasks` before the first
-   `tasks/get`. Polling starts at 0.5 s and doubles up to 5 s (never faster than the server's advertised
-   interval). `tasks/update` supplies input to an `input_required` task; cancelling a session sends
-   `tasks/cancel` for its open tasks.
+   `tasks/get`. Polling starts at 0.5 s and doubles up to 5 s; the server's advertised interval raises the
+   delay, still capped at 5 s. `tasks/update` supplies input to an `input_required` task; cancelling a session
+   sends `tasks/cancel` for its open tasks.
 
 **Server side deduplication.** A side-effecting task tool goes through the server's action journal: a second
 arrival of the same action key returns the task created by the first one. The server also fences the
@@ -63,7 +63,8 @@ GitHub's MCP server provides the two example long tools: read-only `wait_for_che
 ## Known gaps
 
 - With SDK 2.4.0 the 2026-07-28 path is never exercised; its test skips itself.
-- The sessions API does not bind the task client to Postgres (`bindTaskClient` is called only in tests), so a
-  loop session that calls a task tool fails with `STORE_ERROR`. Tasks are exercised by the `mcp-common` tests
-  and their fault evidence, not by the measured sessions.
+- No session host in this repository offers task tools, and none calls `bindTaskClient` (only tests do). An
+  embedder that gives a session a task-capable MCP server without calling it gets `STORE_ERROR` from every task
+  tool call. Tasks are exercised by the `mcp-common` tests and their fault evidence, not by the measured
+  sessions.
 - The fault evidence was recorded from a working tree with uncommitted changes (`gitDirty: true` in the file).

@@ -19,7 +19,13 @@ is the session's final output, scored by checkers.check against the fixtures' fi
 task keeps its row, whatever happened: an error of this client or of the stack writes a row with
 status ERROR (failed, in the denominator) and stops the run.
 
-Output (default ~/Desktop/holdfast-data/eval/saas-long/<split>/<profile>/): results.jsonl (one
+`--route` picks the served model (default qwen3-8b-awq, the registered runs' route; the wrapper's
+--serve-model must be the same key) and is checked against /v1/models before any task. `--split-dir
+DIR` (with --out) runs a split written by generate.py --out after checking its MANIFEST.sha256.
+
+Output (default ~/Desktop/holdfast-data/eval/saas-long/<split>/<profile>/, with a <route>/ level
+before <profile> for any route but the default; a directory of another route or split manifest is
+refused rather than resumed): results.jsonl (one
 row per task; tasks already there are skipped on a rerun), attempts.jsonl (one line each time a
 task starts; summary.json lists tasks started more than once as `retried`), summary.json, run.json
 (command and identities), the model-call span file and host.log.
@@ -51,11 +57,105 @@ AGENT = 'saas-long'
 RUN_TERMINAL = ('DONE', 'FAILED', 'BUDGET_EXCEEDED', 'CANCELLED')
 # How often one run may be resumed to collect children that already settled before the task ends unreconciled.
 PARENT_RESUME_LIMIT = 3
+# Model routes the runners may be pointed at (scripts/gpu_run.py --serve-model <route>); names and revisions are
+# those of services/bench-adapters/local_models.py. The registered A5 runs used the default.
+ROUTES = ('qwen3-8b-awq', 'qwen3-14b-awq')
+DEFAULT_ROUTE = 'qwen3-8b-awq'
+SERVED_NAME = 'keel-local'
+EVAL_ROOT = Path.home() / 'Desktop/holdfast-data/eval/saas-long'
+
+
+def route_model(route):
+    """Name and revision of a route, read from the batch runner's model table (not copied)."""
+    if route not in ROUTES:
+        raise ValueError(f'unknown route {route}')
+    sys.path.insert(0, str(ROOT / 'services/bench-adapters'))
+    try:
+        import local_models
+    finally:
+        sys.path.remove(str(ROOT / 'services/bench-adapters'))
+    model = local_models.MODELS[route]
+    return {'name': model['name'], 'revision': model['revision']}
+
+
+def wrapper_required(route):
+    return f'GPU_WRAPPER_REQUIRED: run under scripts/gpu_run.py --local-only --serve-model {route}'
+
+
+def check_served_model(route, base, token):
+    """Refuse unless the served keel-local model is the route's model; return the served root."""
+    expected = route_model(route)['name']
+    request = urllib.request.Request(f'{base}/models', headers={'Authorization': f'Bearer {token}'})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            listed = json.loads(response.read())
+    except (urllib.error.URLError, OSError, ValueError) as error:
+        if isinstance(error, urllib.error.HTTPError):
+            error.close()
+        raise SystemExit(f'SERVED_MODEL_MISMATCH: expected {expected} for {route}; /models failed: {type(error).__name__} {error}')
+    data = listed.get('data') if isinstance(listed, dict) else None
+    data = data if isinstance(data, list) else []
+    entries = [item for item in data if isinstance(item, dict) and item.get('id') == SERVED_NAME]
+    served = entries[0].get('root') if len(entries) == 1 else None
+    if served != expected:
+        seen = [(item.get('id'), item.get('root')) for item in data if isinstance(item, dict)] or listed
+        raise SystemExit(f'SERVED_MODEL_MISMATCH: expected {SERVED_NAME} = {expected} for {route}; served {json.dumps(seen)}')
+    return served
+
+
+def default_out(split, route, profile):
+    """The registered runs' path for the default route; other routes get their own directory level."""
+    return EVAL_ROOT / split / profile if route == DEFAULT_ROUTE else EVAL_ROOT / split / route / profile
+
+
+def check_out_identity(out, route, manifest_sha256):
+    """Refuse to resume a results directory recorded for another route or another split manifest."""
+    path = Path(out) / 'run.json'
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        if not line.strip():
+            continue
+        record = json.loads(line)
+        # Records written before routes were selectable came from the hard-coded default route.
+        recorded = (record.get('model') or {}).get('route', DEFAULT_ROUTE)
+        if recorded != route or record.get('split_manifest_sha256') != manifest_sha256:
+            raise SystemExit(f'OUT_IDENTITY_MISMATCH: {out} holds a run of route {recorded} and split manifest '
+                             f'{record.get("split_manifest_sha256")}, not {route} and {manifest_sha256}')
+
+
+def load_split_dir(directory, ids=None, limit=None):
+    """Tasks of a split written by generate.py --out, after checking every MANIFEST.sha256 entry against the files."""
+    directory = Path(directory).resolve()
+    manifest = directory / 'MANIFEST.sha256'
+    if not manifest.is_file():
+        raise SystemExit(f'SPLIT_MANIFEST_MISMATCH: {manifest} is missing')
+    listed = {}
+    for line in manifest.read_text().splitlines():
+        digest, sep, rel = line.partition('  ')
+        if not sep or len(digest) != 64 or rel in listed:
+            raise SystemExit(f'SPLIT_MANIFEST_MISMATCH: bad manifest line {line!r}')
+        listed[rel] = digest
+    present = {path.relative_to(directory).as_posix() for path in directory.rglob('*') if path.is_file() and path.name != 'MANIFEST.sha256'}
+    if present != set(listed):
+        raise SystemExit(f'SPLIT_MANIFEST_MISMATCH: unlisted {sorted(present - set(listed))}, missing {sorted(set(listed) - present)}')
+    changed = sorted(rel for rel, digest in listed.items() if sha256_file(directory / rel) != digest)
+    if changed:
+        raise SystemExit(f'SPLIT_MANIFEST_MISMATCH: changed {changed}')
+    tasks = [json.loads(line) for line in (directory / 'tasks.jsonl').read_text().splitlines() if line.strip()]
+    unlisted = sorted(task['id'] for task in tasks if task.get('world') not in listed)
+    if unlisted:
+        raise SystemExit(f'SPLIT_MANIFEST_MISMATCH: worlds of {unlisted} are not listed')
+    return directory, select_tasks(tasks, ids, limit)
 
 
 def load_tasks(split, ids=None, limit=None):
     directory = HERE / split
     tasks = [json.loads(line) for line in (directory / 'tasks.jsonl').read_text().splitlines() if line.strip()]
+    return directory, select_tasks(tasks, ids, limit)
+
+
+def select_tasks(tasks, ids=None, limit=None):
     if ids:
         wanted = list(ids)
         by_id = {task['id']: task for task in tasks}
@@ -65,7 +165,7 @@ def load_tasks(split, ids=None, limit=None):
         tasks = [by_id[task_id] for task_id in wanted]
     if limit is not None:
         tasks = tasks[:limit]
-    return directory, tasks
+    return tasks
 
 
 def sha256_file(path):
@@ -348,7 +448,7 @@ def attempt(task, profile, out, extra, run):
     return row
 
 
-def identities(profile, split_dir):
+def identities(profile, split_dir, route=DEFAULT_ROUTE, served_root=None):
     def capture(*argv):
         return subprocess.run(argv, cwd=ROOT, capture_output=True, text=True, check=False).stdout.strip()
     profile_path = ROOT / 'harness/profiles' / f'{profile}.json'
@@ -358,38 +458,72 @@ def identities(profile, split_dir):
         'split_manifest_sha256': sha256_file(split_dir / 'MANIFEST.sha256'),
         'host_sha256': {str(p.relative_to(ROOT)): sha256_file(p) for p in sorted((HERE / 'host/src').glob('*.ts'))},
         'runner_sha256': {name: sha256_file(HERE / name) for name in ('run_holdfast.py', 'stack.py', 'checkers.py', 'score.py')},
-        'model': {'route': 'qwen3-8b-awq', 'served_name': 'keel-local', 'temperature': 0.0, 'seed': 0},
+        'model': {'route': route, 'served_name': SERVED_NAME, 'temperature': 0.0, 'seed': 0, **route_model(route),
+                  'served_root': served_root},
         'budget': {'modelCalls': 60, 'toolCalls': 120},
         'host': os.uname().nodename,
     }
 
 
+def add_split_arguments(parser):
+    """--split/--dry-run or --split-dir (a generated split, which needs --out), and --route; shared with run_deepagents.py."""
+    chosen = parser.add_mutually_exclusive_group()
+    chosen.add_argument('--split', choices=('dev', 'test'))
+    chosen.add_argument('--split-dir', help='a split written by generate.py --out (MANIFEST.sha256 is checked; needs --out)')
+    parser.add_argument('--dry-run', action='store_true', help='--split dev --limit 2')
+    parser.add_argument('--route', choices=ROUTES, default=DEFAULT_ROUTE, help='the model scripts/gpu_run.py serves')
+
+
+def parse_split_arguments(parser, argv):
+    args = parser.parse_args(argv)
+    if args.split_dir and args.dry_run:
+        parser.error('--split-dir cannot be combined with --dry-run')
+    if args.split_dir and not args.out:
+        parser.error('--split-dir needs --out')
+    if args.dry_run:
+        args.split, args.limit = 'dev', 2 if args.limit is None else args.limit
+    elif args.split is None and not args.split_dir:
+        args.split = 'test'
+    return args
+
+
+def split_tasks(args):
+    ids = args.tasks.split(',') if args.tasks else None
+    return load_split_dir(args.split_dir, ids, args.limit) if args.split_dir else load_tasks(args.split, ids, args.limit)
+
+
+def check_wrapper_and_model(route):
+    """The GPU wrapper's endpoint and token must be set, and the served model must be the route's; return the served root."""
+    base, token_file = os.environ.get('OPENAI_BASE_URL'), os.environ.get('HOLDFAST_VLLM_TOKEN_FILE')
+    if base != 'http://127.0.0.1:18000/v1' or not token_file:
+        raise SystemExit(wrapper_required(route))
+    return check_served_model(route, base, Path(token_file).read_text().strip())
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    parser.add_argument('--split', choices=('dev', 'test'), default='test')
+    add_split_arguments(parser)
     parser.add_argument('--profile', required=True)
     parser.add_argument('--tasks', help='comma-separated task ids (default: every task of the split)')
     parser.add_argument('--limit', type=int)
-    parser.add_argument('--dry-run', action='store_true', help='--split dev --limit 2')
     parser.add_argument('--out')
     parser.add_argument('--guard-ask', choices=('cancel', 'approve'), default='cancel')
     parser.add_argument('--task-timeout', type=int, default=3600, help='seconds before a task is cancelled')
-    args = parser.parse_args(argv)
-    if args.dry_run:
-        args.split, args.limit = 'dev', 2 if args.limit is None else args.limit
-    if os.environ.get('OPENAI_BASE_URL') != 'http://127.0.0.1:18000/v1' or not os.environ.get('HOLDFAST_VLLM_TOKEN_FILE'):
-        raise SystemExit('GPU_WRAPPER_REQUIRED: run under scripts/gpu_run.py --local-only --serve-model qwen3-8b-awq')
+    args = parse_split_arguments(parser, argv)
+    served_root = check_wrapper_and_model(args.route)
     if not (ROOT / 'harness/profiles' / f'{args.profile}.json').is_file():
         raise SystemExit(f'unknown profile {args.profile}')
-    split_dir, tasks = load_tasks(args.split, args.tasks.split(',') if args.tasks else None, args.limit)
-    out = Path(args.out or Path.home() / 'Desktop/holdfast-data/eval/saas-long' / args.split / args.profile).resolve()
+    split_dir, tasks = split_tasks(args)
+    out = Path(args.out or default_out(args.split, args.route, args.profile)).resolve()
+    check_out_identity(out, args.route, sha256_file(split_dir / 'MANIFEST.sha256'))
     out.mkdir(parents=True, exist_ok=True)
     results = out / 'results.jsonl'
     done = {json.loads(line)['task_id'] for line in results.read_text().splitlines() if line.strip()} if results.exists() else set()
     todo = [task for task in tasks if task['id'] not in done]
-    ident = identities(args.profile, split_dir)
+    ident = identities(args.profile, split_dir, args.route, served_root)
     run = {'started_utc': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'argv': sys.argv, 'tasks': [t['id'] for t in tasks],
-           'skipped_done': sorted(done & {t['id'] for t in tasks}), 'guard_ask': args.guard_ask, **ident}
+           'skipped_done': sorted(done & {t['id'] for t in tasks}), 'guard_ask': args.guard_ask, **ident,
+           **({'split_dir': str(split_dir)} if args.split_dir else {})}
     with (out / 'run.json').open('a') as stream:
         stream.write(json.dumps(run) + '\n')
     print(json.dumps({'event': 'saas_long_start', 'profile': args.profile, 'split': args.split, 'tasks': len(tasks), 'todo': len(todo), 'out': str(out)}), flush=True)
@@ -413,10 +547,12 @@ def main(argv=None):
     rows = [json.loads(line) for line in results.read_text().splitlines() if line.strip()] if results.exists() else []
     wanted = {t['id'] for t in tasks}
     rows = [row for row in rows if row['task_id'] in wanted]
-    summary = {'evaluation': 'saas-long', 'split': args.split, 'profile': ident['profile'], 'n': len(tasks),
+    summary = {'evaluation': 'saas-long', 'split': args.split or 'external', 'profile': ident['profile'], 'n': len(tasks),
                'rows': len(rows), 'complete': len(rows) == len(tasks), 'score': scoring.score(rows),
                'retried': retried_tasks(out, wanted),
-               'raw_output': str(out), 'git_sha': ident['git_sha'], 'command': sys.argv}
+               'raw_output': str(out), 'git_sha': ident['git_sha'], 'command': sys.argv,
+               'model': ident['model'], 'split_manifest_sha256': ident['split_manifest_sha256'],
+               **({'split_dir': str(split_dir)} if args.split_dir else {})}
     (out / 'summary.json').write_text(json.dumps(summary, indent=2, sort_keys=True) + '\n')
     print(json.dumps({'event': 'saas_long_summary', **summary['score'], 'complete': summary['complete']}), flush=True)
     return 0

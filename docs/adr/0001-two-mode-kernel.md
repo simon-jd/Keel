@@ -30,8 +30,9 @@ methods:
 - `resume(runId)`: continue a loop run from its Postgres checkpoint after a crash or an approval.
 
 Features are `HarnessExtension` objects (`name`, `internalTools`, `hooks`, `systemPromptSection`,
-`prepareContext`). Context management, sub-agents, skills and tool search are extensions; the kernel does not
-know about any of them.
+`prepareContext`, and `unknownToolHint`, which in loop mode adds a correcting hint when the model calls a tool
+name that is not offered). Context management, sub-agents, skills and tool search are extensions; the kernel
+does not know about any of them.
 
 Tools come in two classes:
 

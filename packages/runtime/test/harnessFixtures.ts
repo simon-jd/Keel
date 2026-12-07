@@ -3,7 +3,7 @@ import type { Client } from 'pg';
 import { z } from 'zod';
 import type { ChatChunk, ModelClient } from 'models/types';
 import type { Hook } from '../src/hooks.js';
-import type { HarnessExtension } from '../src/kernel.js';
+import { RETURNS_READ_FAILURE, type HarnessExtension } from '../src/kernel.js';
 import type { Profile } from '../src/profiles.js';
 import { defineTool, type Tool } from '../src/tools.js';
 import { task } from './helpers.js';
@@ -18,9 +18,48 @@ export async function recordEffect(client: Client, ctx: { runId: string; actionK
   await client.query('INSERT INTO effect_counter (action_key, n) VALUES ($1, 1) ON CONFLICT (action_key) DO UPDATE SET n = effect_counter.n + 1', [`${ctx.runId}:${ctx.actionKey}`]);
 }
 
-export type ScenarioName = 'unknown-effect' | 'unknown-nolookup' | 'unknown-internal' | 'absent-reserve' | 'deny-mark' | 'allow-mark' | 'modify-reserve' | 'modify-pretool' | 'before-model';
+export type ScenarioName = 'unknown-effect' | 'unknown-nolookup' | 'unknown-internal' | 'absent-reserve' | 'deny-mark' | 'allow-mark' | 'modify-reserve' | 'modify-pretool' | 'before-model'
+  | 'readonly-fail' | 'readonly-fail-hang' | 'readonly-fail-nolookup';
+
+/** Marks a tool the way McpClientPool marks its read-only tools (A5.6-fix item 4). */
+export function poolMarked<T extends Tool>(tool: T): T {
+  return Object.assign(tool, { [RETURNS_READ_FAILURE]: true as const });
+}
+
+/**
+ * A pool read tool that records each execution and then fails like a provider outage. Its lookup follows the real
+ * Holdfast server for a read: always `absent` (reads reserve no journal entry), never consulting effect_counter.
+ */
+function readOnlyFailing(scenario: ScenarioName, mode: 'child' | 'parent', client: Client, tally: Counts): Tool {
+  const hang = mode === 'child' && (scenario === 'readonly-fail-hang' || scenario === 'readonly-fail-nolookup');
+  const tool = defineTool({
+    name: 'counter.get', description: 'fixture', schema: counterSchema, sideEffect: false,
+    async run(args, ctx) {
+      tally.toolRun++;
+      tally.args.push(structuredClone(args));
+      await recordEffect(client, ctx);
+      if (hang) { writeSync(1, 'EFFECT_COMMITTED\n'); await new Promise(() => {}); }
+      throw new Error('PROVIDER_UNAVAILABLE');
+    },
+    ...(scenario === 'readonly-fail-nolookup' ? {} : { async lookup(key: string) {
+      const status = await client.query<{ status: string }>('SELECT status FROM actions WHERE action_key=$1', [key]);
+      tally.seen.push(status.rows[0]?.status ?? '');
+      return 'absent' as const;
+    } }),
+  });
+  return poolMarked(tool);
+}
 
 export function buildScenario(scenario: ScenarioName, mode: 'child' | 'parent', client: Client, runId: string, tally = counts()): { profile: Profile; tools: Tool[]; extensions: HarnessExtension[]; model: ModelClient; task: typeof task } {
+  if (scenario === 'readonly-fail' || scenario === 'readonly-fail-hang' || scenario === 'readonly-fail-nolookup') {
+    const tool = readOnlyFailing(scenario, mode, client, tally);
+    const profile = crashProfile(scenario, ['watch']);
+    const hooks: Hook[] = [{ name: 'watch', events: ['PreTool', 'PostTool'], async run(ctx) { if (ctx.event === 'PreTool') tally.preTool++; else tally.postTool++; return { kind: 'allow' }; } }];
+    const chunks: ChatChunk[] = mode === 'parent' ? [{ text: 'done' }] : [{ toolCalls: [{ id: 'call-1', name: 'counter.get', args: { value: 1 } }] }, { text: 'done' }];
+    let index = 0;
+    const model: ModelClient = { async *stream(request) { tally.model++; tally.requests.push(request); yield chunks[Math.min(index++, chunks.length - 1)]!; } };
+    return { profile, tools: [tool], extensions: [{ name: 'watch', hooks }], model, task };
+  }
   const external = scenario !== 'unknown-internal';
   const toolName = scenario === 'unknown-internal' ? 'ledger.write' : 'counter.get';
   const lookup = scenario !== 'unknown-nolookup';

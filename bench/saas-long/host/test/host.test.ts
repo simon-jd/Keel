@@ -240,10 +240,12 @@ test('the bench view tells a parent waiting on a spawned child from other unreco
 });
 
 // The real kernel: salesforce.query is not a read verb, so it needs a confirmation (Keel's requiresApproval), and the
-// server's QUERY_DENIED for this SOQL is an error of a call that needed one, so the outcome is unknown (ACTION_UNKNOWN,
-// spec 0.10 rule 4). The bench view must report that pause as one a person reconciles, never as another confirmation:
-// resuming it with an approval reruns the denied query once per resume until the tool budget is gone.
-test.each(['C0', 'C1'])('%s: a query the server denies pauses as unreconciled after its one confirmation', async profile => {
+// server's QUERY_DENIED for this SOQL is an error of a call that needed one. Under C0 (runLegacy, plan A) the outcome is
+// unknown (ACTION_UNKNOWN, spec 0.10 rule 4): the bench view must report that pause as one a person reconciles, never as
+// another confirmation, since resuming it with an approval reruns the denied query once per resume until the tool budget
+// is gone. Under C1 (runHarness) the query is a read-only pool tool, so its failure changed nothing: the model gets the
+// stable code (TOOL_ERROR, the server's mapping of QUERY_DENIED) once and the run continues (A5.6-fix item 4).
+test.each(['C0', 'C1'])('%s: a query the server denies after its one confirmation', async profile => {
   const soql = "SELECT Id, Status FROM Case WHERE Description LIKE '%code=K0392%'";
   const model = scripted(request => answered(request, 'q') ? { text: 'Done' } : { text: '', toolCalls: [{ id: 'q', name: 'salesforce.query', args: { soql } }] });
   const h = await host(model);
@@ -252,12 +254,24 @@ test.each(['C0', 'C1'])('%s: a query the server denies pauses as unreconciled af
   expect((await settle(h, runId)).status).toBe('WAITING_APPROVAL');
   expect((await api(h, `/bench/runs/${runId}`)).body).toMatchObject({ pause: 'approval', errorCode: 'APPROVAL_REQUIRED' });
   expect((await resume(h, runId, 'approve this operation')).status).toBe(200);
-  expect((await settle(h, runId)).status).toBe('WAITING_APPROVAL');
-  const paused = (await api(h, `/bench/runs/${runId}`)).body;
-  expect(paused).toMatchObject({ pause: 'other', errorCode: 'ACTION_UNKNOWN' });
+  if (profile === 'C0') {
+    expect((await settle(h, runId)).status).toBe('WAITING_APPROVAL');
+    const paused = (await api(h, `/bench/runs/${runId}`)).body;
+    expect(paused).toMatchObject({ pause: 'other', errorCode: 'ACTION_UNKNOWN' });
+    const full = (await api(h, `/bench/runs/${runId}?full=1`)).body;
+    expect(full.actions.map((a: { tool: string; status: string }) => [a.tool, a.status])).toEqual([['salesforce.query', 'UNKNOWN']]);
+    return;
+  }
+  expect((await settle(h, runId)).status).toBe('DONE');
   const full = (await api(h, `/bench/runs/${runId}?full=1`)).body;
-  expect(full.actions.map((a: { tool: string; status: string }) => [a.tool, a.status])).toEqual([['salesforce.query', 'UNKNOWN']]);
-  if (profile === 'C1') expect(paused.family[0].used.toolCalls).toBe(1);
+  expect(full.actions.map((a: { tool: string; status: string }) => [a.tool, a.status])).toEqual([['salesforce.query', 'FAILED']]);
+  const stored = await db.pool.query('SELECT result_json FROM actions WHERE run_id = $1', [runId]);
+  expect(stored.rows).toEqual([{ result_json: { error: 'TOOL_ERROR', readOnly: true } }]);
+  const answers = model.requests.flatMap(request => request.messages.filter(message => message.role === 'tool' && message.toolCallId === 'q'));
+  expect(answers.length).toBeGreaterThan(0);
+  expect(new Set(answers.map(message => message.content)).size).toBe(1);
+  expect(JSON.parse(answers[0]!.content)).toMatchObject({ error: 'TOOL_ERROR' });
+  expect((await api(h, `/bench/runs/${runId}`)).body.family[0].used.toolCalls).toBe(1);
 }, 60_000);
 
 test('the full bench record carries the compaction-unfit records of the whole run family and nothing else', async () => {
