@@ -8,6 +8,11 @@ import { createRuntimeTool } from 'mcp-common/bridge';
 import { runAgent } from 'runtime/loop';
 import { PostgresStore } from 'runtime/store';
 import type { Approval } from 'runtime/types';
+import { randomUUID } from 'node:crypto';
+import type { ChatRequest, ModelClient } from '../../../models/src/types.js';
+import { McpClientPool } from 'mcp-common/clientPool';
+import { createHarness, readFailureContent } from 'runtime/kernel';
+import type { Profile } from 'runtime/profiles';
 import { salesforceTools } from '../src/index.js';
 import { authConfig, client, database, fixture, jwt } from '../../common/test/helpers.js';
 let db: Awaited<ReturnType<typeof database>>, provider: Awaited<ReturnType<typeof fixture>>, server: Awaited<ReturnType<typeof startServer>>;
@@ -330,4 +335,68 @@ test('identity revalidation 204 cannot masquerade as successful Case PATCH', asy
     finally {
         await c.close();
     }
+});
+
+// A5.6-fix3 item 3: grammar outside the subset reaches a loop-mode model as QUERY_DENIED with the fixed message.
+const LIKE_QUERY = "SELECT Id, Status FROM Case WHERE Description LIKE '%code=%' LIMIT 50";
+const QUERY_DENIED_TEXT = 'The query was rejected because it uses grammar this tool does not accept, and nothing changed. Sending the same query again gets the same answer. Rewrite it within the grammar in the tool description.';
+const loopProfile: Profile = {
+    name: 'query-denied-e2e', hooks: [], context: 'none', offload: false, subagents: false, skills: false,
+    toolLoading: 'eager', systemPrompt: false, promptLayout: 'stable_prefix', budget: { modelCalls: 6, toolCalls: 6 },
+};
+const loopTask = { tenantId: 'tenant-a', input: 'read the cases', model: 'local', capabilities: ['salesforce.query'] };
+function queryOnce(requests: ChatRequest[]): ModelClient {
+    return { async *stream(request) {
+        requests.push(structuredClone(request));
+        yield request.messages.some(message => message.role === 'tool') ? { text: 'done' } : { text: '', toolCalls: [{ id: 'q', name: 'salesforce.query', args: { soql: LIKE_QUERY } }] };
+    } };
+}
+test('A5.6-fix3: a LIKE query is denied before HTTP and reaches a loop-mode model as QUERY_DENIED', async () => {
+    const raw = await query(LIKE_QUERY);
+    expect(raw.isError).toBe(true);
+    expect(raw.content).toEqual([{ type: 'text', text: 'QUERY_DENIED' }]);
+    const pool = new McpClientPool();
+    try {
+        await pool.connect({ name: 'salesforce', transport: { kind: 'http', url: server.url, bearer: async () => jwt(server.url) } });
+        const tool = (await pool.tools()).find(item => item.name === 'salesforce.query')!;
+        expect(tool.sideEffect).toBe(false);
+        await expect(tool.run({ soql: LIKE_QUERY }, { tenantId: 'tenant-a', runId: 'run-1', tool: tool.name, actionKey: 'a'.repeat(64), argsHash: 'b'.repeat(64), signal: AbortSignal.timeout(10_000) })).rejects.toThrow(/^QUERY_DENIED$/);
+        const store = new PostgresStore(db.connectionString);
+        // salesforce.query has no read verb in its name, so a bare harness asks for approval first (as at base).
+        const approvals: Approval[] = [];
+        const requests: ChatRequest[] = [];
+        const harness = () => createHarness({ profile: loopProfile, store, model: queryOnce(requests), tools: [tool], approvals: () => approvals });
+        const loopId = randomUUID();
+        const waiting = await harness().run(loopId, loopTask);
+        expect(waiting).toMatchObject({ status: 'NEEDS_APPROVAL', errorCode: 'APPROVAL_REQUIRED' });
+        approvals.push(waiting.approval!);
+        const result = await harness().resume(loopId);
+        expect(result).toMatchObject({ status: 'DONE', budget: { toolCalls: 1 } });
+        const content = requests.map(request => request.messages.find(message => message.role === 'tool' && message.toolCallId === 'q')?.content).find(value => value !== undefined);
+        expect(content).toBe(readFailureContent('QUERY_DENIED'));
+        expect(JSON.parse(content!)).toEqual({ error: 'QUERY_DENIED', message: QUERY_DENIED_TEXT });
+    } finally {
+        await pool.close();
+    }
+    expect(queries).toBe(0);
+});
+test('A5.6-fix3: C0/legacy on the same denied query ends as at base (approval, then ACTION_UNKNOWN; the code is never read)', async () => {
+    const pool = new McpClientPool();
+    try {
+        await pool.connect({ name: 'salesforce', transport: { kind: 'http', url: server.url, bearer: async () => jwt(server.url) } });
+        const tool = (await pool.tools()).find(item => item.name === 'salesforce.query')!;
+        const store = new PostgresStore(db.connectionString);
+        const approvals: Approval[] = [];
+        const id = randomUUID();
+        const deps = () => ({ store, model: queryOnce([]), tools: [tool], approvals, guard: async () => 'allow' as const });
+        const waiting = await runAgent(id, loopTask, deps());
+        expect(waiting).toMatchObject({ status: 'NEEDS_APPROVAL', errorCode: 'APPROVAL_REQUIRED' });
+        approvals.push(waiting.approval!);
+        const result = await runAgent(id, loopTask, deps());
+        expect(result).toMatchObject({ status: 'NEEDS_APPROVAL', errorCode: 'ACTION_UNKNOWN' });
+        expect(JSON.stringify(result)).not.toContain('QUERY_DENIED');
+    } finally {
+        await pool.close();
+    }
+    expect(queries).toBe(0);
 });

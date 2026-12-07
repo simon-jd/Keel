@@ -116,7 +116,7 @@ type ActionSnap = { status: string; resultJson: unknown };
 export const TOOL_FAILURE_CODES: ReadonlySet<string> = new Set([
   'APPROVAL_REQUIRED', 'TOOL_DENIED', 'SCOPE_MISSING', 'IDENTITY_MISMATCH',
   'REPOSITORY_DENIED', 'ACTION_UNKNOWN', 'BINDING_MISMATCH', 'PROVIDER_UNAVAILABLE',
-  'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE', 'PRECONDITION_FAILED',
+  'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE', 'PRECONDITION_FAILED', 'QUERY_DENIED',
   'TOOL_ERROR', 'MCP_CALL_FAILED',
 ]);
 export function toolFailureCode(error: unknown): string {
@@ -125,8 +125,12 @@ export function toolFailureCode(error: unknown): string {
   return TOOL_FAILURE_CODES.has(head) ? head : 'TOOL_ERROR';
 }
 const READ_FAILURE_TEXT = 'The call failed and changed nothing. You can retry it, change the arguments, or continue without this result.';
+/** Codes whose read failure says why (A5.6-fix3 item 3); every other code gets READ_FAILURE_TEXT. */
+const READ_FAILURE_TEXTS: ReadonlyMap<string, string> = new Map([
+  ['QUERY_DENIED', 'The query was rejected because it uses grammar this tool does not accept, and nothing changed. Sending the same query again gets the same answer. Rewrite it within the grammar in the tool description.'],
+]);
 export function readFailureContent(code: string): string {
-  return canonical({ error: code, message: READ_FAILURE_TEXT });
+  return canonical({ error: code, message: READ_FAILURE_TEXTS.get(code) ?? READ_FAILURE_TEXT });
 }
 /**
  * Set by McpClientPool on the tools whose server marks them readOnlyHint (registered symbol, so mcp-common needs no

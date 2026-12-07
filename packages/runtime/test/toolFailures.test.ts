@@ -228,3 +228,54 @@ test('K4: the same kill without a lookup stops at ACTION_UNKNOWN as today', asyn
   expect((await db.actionRows(id))[0]?.status).toBe('UNKNOWN');
   expect(await toolMessages(id)).toEqual([]);
 }, 90_000);
+
+// A5.6-fix3 item 3: a rejected read-only query says why, only on the read-failure path.
+const QUERY_DENIED_TEXT = 'The query was rejected because it uses grammar this tool does not accept, and nothing changed. Sending the same query again gets the same answer. Rewrite it within the grammar in the tool description.';
+
+test('A5.6-fix3: QUERY_DENIED is a listed code with its own fixed message; every other code keeps the generic text', () => {
+  expect(TOOL_FAILURE_CODES.has('QUERY_DENIED')).toBe(true);
+  expect(toolFailureCode(new Error('QUERY_DENIED'))).toBe('QUERY_DENIED');
+  expect(JSON.parse(readFailureContent('QUERY_DENIED'))).toEqual({ error: 'QUERY_DENIED', message: QUERY_DENIED_TEXT });
+  for (const code of TOOL_FAILURE_CODES) {
+    if (code === 'QUERY_DENIED') continue;
+    expect(JSON.parse(readFailureContent(code)).message).toBe('The call failed and changed nothing. You can retry it, change the arguments, or continue without this result.');
+  }
+});
+
+test('A5.6-fix3: a marked read-only tool rejecting with QUERY_DENIED answers the model and the run continues', async () => {
+  const runs = { n: 0 };
+  const seen: Recorded = { requests: [] };
+  const id = randomUUID();
+  const tool = poolMarked(failing('counter.get', () => new Error('QUERY_DENIED'), runs));
+  const result = await createHarness({ profile, store: db.store, model: model([callOf('counter.get'), { text: 'done' }], seen), tools: [tool] }).run(id, task);
+  expect(result).toMatchObject({ status: 'DONE', output: 'done', budget: { toolCalls: 1, modelCalls: 2 } });
+  expect(runs.n).toBe(1);
+  expect(await toolMessages(id)).toEqual([{ role: 'tool', content: readFailureContent('QUERY_DENIED'), toolCallId: 'call-1' }]);
+  expect(seen.requests[1]?.messages.some(message => message.role === 'tool' && message.content === readFailureContent('QUERY_DENIED'))).toBe(true);
+  expect((await db.actionRows(id))[0]).toMatchObject({ status: 'FAILED', result_json: { error: 'QUERY_DENIED', readOnly: true } });
+});
+
+test('A5.6-fix3: QUERY_DENIED from an unmarked tool or under C0/legacy ends the run with TOOL_ERROR as before', async () => {
+  const unmarkedId = randomUUID();
+  const unmarked = await createHarness({ profile, store: db.store, model: model([callOf('counter.get'), { text: 'done' }]), tools: [failing('counter.get', () => new Error('QUERY_DENIED'), { n: 0 })] }).run(unmarkedId, task);
+  expect(unmarked).toMatchObject({ status: 'FAILED', errorCode: 'TOOL_ERROR' });
+  expect(await toolMessages(unmarkedId)).toEqual([]);
+
+  const legacyId = randomUUID();
+  const legacy = await runAgent(legacyId, task, { store: db.store, model: model([callOf('counter.get'), { text: 'done' }]), tools: [poolMarked(failing('counter.get', () => new Error('QUERY_DENIED'), { n: 0 }))] });
+  expect(legacy).toMatchObject({ status: 'FAILED', errorCode: 'TOOL_ERROR' });
+  expect(JSON.stringify(await db.checkpointOf(legacyId))).not.toContain('QUERY_DENIED');
+});
+
+test('A5.6-fix3: a stored QUERY_DENIED record replays the same message after SIGKILL without executing again', async () => {
+  const id = randomUUID();
+  expectKilledAt(await spawnHarness({ url: db.url, runId: id, scenario: 'readonly-fail', failpoint: 'after_mark_failed' }), 'after_mark_failed');
+  await db.client.query(`UPDATE actions SET result_json = '{"error":"QUERY_DENIED","readOnly":true}'::jsonb WHERE run_id = $1`, [id]);
+  const tally = counts();
+  const built = buildScenario('readonly-fail', 'parent', db.client, id, tally);
+  const result = await createHarness({ profile: built.profile, store: db.store, model: built.model, tools: built.tools, extensions: built.extensions }).resume(id);
+  expect(result).toMatchObject({ status: 'DONE', budget: { toolCalls: 1 } });
+  expect(tally.toolRun).toBe(0);
+  expect(await db.effectSum(id)).toBe(1);
+  expect(await toolMessages(id)).toEqual([{ role: 'tool', content: readFailureContent('QUERY_DENIED'), toolCallId: 'call-1' }]);
+}, 90_000);

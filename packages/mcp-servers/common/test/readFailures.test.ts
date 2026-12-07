@@ -13,7 +13,7 @@ import { startServer } from '../src/server.js';
 import { authConfig, database, jwt } from './helpers.js';
 
 const SAFE = ['APPROVAL_REQUIRED', 'TOOL_DENIED', 'SCOPE_MISSING', 'IDENTITY_MISMATCH', 'REPOSITORY_DENIED', 'ACTION_UNKNOWN', 'BINDING_MISMATCH',
-  'PROVIDER_UNAVAILABLE', 'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE', 'PRECONDITION_FAILED'];
+  'PROVIDER_UNAVAILABLE', 'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE', 'PRECONDITION_FAILED', 'QUERY_DENIED'];
 
 let db: Awaited<ReturnType<typeof database>>;
 let server: Awaited<ReturnType<typeof startServer>>;
@@ -88,6 +88,7 @@ test('texts outside the list, and listed codes from a server tool that is not re
     mcp.registerTool('read_body', { description: 'r', inputSchema: empty, annotations: { readOnlyHint: true } }, failingText('PROVIDER_UNAVAILABLE: upstream said no'));
     mcp.registerTool('read_listed', { description: 'r', inputSchema: empty, annotations: { readOnlyHint: true } }, failingText('PROVIDER_UNAVAILABLE'));
     mcp.registerTool('change_it', { description: 'w', inputSchema: empty }, failingText('PRECONDITION_FAILED'));
+    mcp.registerTool('change_query', { description: 'w', inputSchema: empty }, failingText('QUERY_DENIED'));
   });
   try {
     await pooled(async tools => {
@@ -96,6 +97,7 @@ test('texts outside the list, and listed codes from a server tool that is not re
       await expect(byName('read_body').run({}, context('fixture.read_body'))).rejects.toThrow(/^MCP_CALL_FAILED$/);
       await expect(byName('read_listed').run({}, context('fixture.read_listed'))).rejects.toThrow(/^PROVIDER_UNAVAILABLE$/);
       await expect(byName('change_it').run({}, context('fixture.change_it'))).rejects.toThrow(/^MCP_CALL_FAILED$/);
+      await expect(byName('change_query').run({}, context('fixture.change_query'))).rejects.toThrow(/^MCP_CALL_FAILED$/);
     }, raw.url, async () => 'fixture-token');
   } finally {
     await raw.close();

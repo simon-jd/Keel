@@ -44,6 +44,8 @@ const safeCodes = new Set([
   'APPROVAL_REQUIRED', 'TOOL_DENIED', 'SCOPE_MISSING', 'IDENTITY_MISMATCH',
   'REPOSITORY_DENIED', 'ACTION_UNKNOWN', 'BINDING_MISMATCH', 'PROVIDER_UNAVAILABLE',
   'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE', 'PRECONDITION_FAILED',
+  // A5.6-fix3: a read-only query outside a server's grammar; the pool passes it through only for read-only tools.
+  'QUERY_DENIED',
 ]);
 function safeError(error: unknown) {
   return error instanceof Error && safeCodes.has(error.message) ? error.message : 'TOOL_ERROR';

@@ -17,6 +17,11 @@ import { resetContext } from './reset.js';
 import { estimatePromptTokens } from './tokens.js';
 
 export const READ_ARTIFACT_MAX_TOKENS = 4_000;
+/** read_artifact's result for a ref this run cannot read (A5.6-fix3 item 2). */
+const READ_ARTIFACT_MISS = Object.freeze({
+  error: 'ARTIFACT_NOT_FOUND',
+  message: 'No artifact with this ref is available to this session. Use a ref from an [artifact …] note in this conversation.',
+});
 // Tokens kept free between the bound on the compacted prompt and the prompt before it, for tokenizer merges
 // at the places the summary items are inserted.
 const ROOM_MARGIN = 32;
@@ -66,7 +71,14 @@ export function readArtifactTool(store: ArtifactStore): Tool {
     async run(args, ctx: ToolContext) {
       const offset = args.offset ?? 0;
       const length = Math.min(args.length ?? READ_ARTIFACT_MAX_TOKENS, READ_ARTIFACT_MAX_TOKENS);
-      const text = await store.read(ctx.tenantId, ctx.runId, args.ref, { offsetTokens: offset, lengthTokens: length });
+      let text: string;
+      try {
+        text = await store.read(ctx.tenantId, ctx.runId, args.ref, { offsetTokens: offset, lengthTokens: length });
+      } catch (error) {
+        // A miss changed nothing: tell the model, without saying whether the ref exists for another run or tenant.
+        if ((error as { code?: unknown } | null)?.code === 'ARTIFACT_NOT_FOUND') return { ...READ_ARTIFACT_MISS };
+        throw error;
+      }
       return { text };
     },
   });

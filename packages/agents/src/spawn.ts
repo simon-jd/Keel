@@ -538,6 +538,16 @@ async function reserveNew(deps: SpawnDeps, call: SpawnCall, args: SpawnArgs, key
        VALUES ($1, $2, 'RESERVED', $3::jsonb, $4, $5, $6, 'loop', $7, $8)`,
       [childId, parentRow.tenant_id, JSON.stringify(checkpoint), call.frame.runId, key, definition.name, built.profile.name, identity.profileSha256],
     );
+    if (args.mode === 'fork') {
+      // A fork starts from the parent's messages, whose offloaded results point at the parent's artifacts. Link them
+      // to the child in this transaction, so a crash leaves both the child and its links or neither. Same tenant only.
+      await client.query(
+        `INSERT INTO run_artifacts (run_id, sha256, tenant_id)
+         SELECT $1, sha256, tenant_id FROM run_artifacts WHERE run_id = $2 AND tenant_id = $3
+         ON CONFLICT (run_id, sha256) DO NOTHING`,
+        [childId, call.frame.runId, parentRow.tenant_id],
+      );
+    }
     await client.query(
       `INSERT INTO run_budgets (run_id, limit_json, used_json, reserved_json) VALUES ($1, $2::jsonb, '{"modelCalls":0,"toolCalls":0}'::jsonb, '{"modelCalls":0,"toolCalls":0}'::jsonb)`,
       [childId, JSON.stringify(cap)],

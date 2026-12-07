@@ -266,11 +266,12 @@ test.each(['C0', 'C1'])('%s: a query the server denies after its one confirmatio
   const full = (await api(h, `/bench/runs/${runId}?full=1`)).body;
   expect(full.actions.map((a: { tool: string; status: string }) => [a.tool, a.status])).toEqual([['salesforce.query', 'FAILED']]);
   const stored = await db.pool.query('SELECT result_json FROM actions WHERE run_id = $1', [runId]);
-  expect(stored.rows).toEqual([{ result_json: { error: 'TOOL_ERROR', readOnly: true } }]);
+  // A5.6-fix3 item 3: a read-only query outside the grammar reaches the model as QUERY_DENIED with a fixed text.
+  expect(stored.rows).toEqual([{ result_json: { error: 'QUERY_DENIED', readOnly: true } }]);
   const answers = model.requests.flatMap(request => request.messages.filter(message => message.role === 'tool' && message.toolCallId === 'q'));
   expect(answers.length).toBeGreaterThan(0);
   expect(new Set(answers.map(message => message.content)).size).toBe(1);
-  expect(JSON.parse(answers[0]!.content)).toMatchObject({ error: 'TOOL_ERROR' });
+  expect(answers[0]!.content).toBe(canonical({ error: 'QUERY_DENIED', message: 'The query was rejected because it uses grammar this tool does not accept, and nothing changed. Sending the same query again gets the same answer. Rewrite it within the grammar in the tool description.' }));
   expect((await api(h, `/bench/runs/${runId}`)).body.family[0].used.toolCalls).toBe(1);
 }, 60_000);
 

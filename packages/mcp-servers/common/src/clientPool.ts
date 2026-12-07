@@ -30,7 +30,7 @@ type ListedTool = Awaited<ReturnType<Client['listTools']>>['tools'][number];
 export const PASS_THROUGH_CODES: ReadonlySet<string> = new Set([
   'APPROVAL_REQUIRED', 'TOOL_DENIED', 'SCOPE_MISSING', 'IDENTITY_MISMATCH',
   'REPOSITORY_DENIED', 'ACTION_UNKNOWN', 'BINDING_MISMATCH', 'PROVIDER_UNAVAILABLE',
-  'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE', 'PRECONDITION_FAILED',
+  'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE', 'PRECONDITION_FAILED', 'QUERY_DENIED',
   'TOOL_ERROR',
 ]);
 /** Same key as runtime/kernel's RETURNS_READ_FAILURE (Symbol.for is process-global); no runtime import of the kernel. */

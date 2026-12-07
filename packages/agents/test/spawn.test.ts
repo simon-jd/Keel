@@ -13,6 +13,7 @@ import { startFixtures, type World } from 'fixtures';
 import { harnessDatabase } from '../../runtime/test/harnessDb.js';
 import { loadAgentDefinitions } from '../src/definitions.js';
 import { subagentExtension } from '../src/spawn.js';
+import { createPostgresArtifactStore } from '../../context/src/artifacts.js';
 import { agent, budgetOf, execute, fixtureCount, IBAN, installInvariant, minimalState, profile, requests, runStatus, spawnWorker, TENANT, toolRuns, tsxImport, type CaseConfig } from './support.js';
 
 const golden = JSON.parse(await readFile(new URL('./golden/spawn-reattach.json', import.meta.url), 'utf8')) as { status: string; result: string; artifacts: string[]; usage: { input: number; output: number } };
@@ -854,4 +855,83 @@ test('reattach without stored trusted text uses the subagent_start payload', asy
   expect(child.budget_json.result?.approval).toBeUndefined();
   expect(child.budget_json.subagent?.rootTrustedText).toBeUndefined();
   await rm(dir, { recursive: true });
+});
+
+// A5.6-fix3 item 1: a fork child starts from its parent's messages, so it is linked to the parent's artifacts.
+async function forkParent(parentId: string) {
+  const store = createPostgresArtifactStore(db.url);
+  const mine = await store.put(TENANT, parentId, new TextEncoder().encode(`parent body ${parentId}`), 'text/plain');
+  return { store, mine };
+}
+async function childOf(parentId: string): Promise<string[]> {
+  return (await db.client.query<{ id: string }>('SELECT id FROM runs WHERE parent_run_id=$1 ORDER BY id', [parentId])).rows.map(row => row.id);
+}
+async function linksOf(runId: string) {
+  return (await db.client.query<{ sha256: string; tenant_id: string }>('SELECT sha256, tenant_id FROM run_artifacts WHERE run_id=$1 ORDER BY sha256', [runId])).rows;
+}
+
+test('A5.6-fix3: a fork child is linked to its parent\'s same-tenant artifacts and reads them; an isolated child is not', async () => {
+  const definition = agent({ tools: [] });
+  const forkId = randomUUID();
+  await (await import('./support.js')).insertParent(db.client, cfg({ script: 'prompt', parentId: forkId }));
+  const { store, mine } = await forkParent(forkId);
+  const foreign = await store.put('tenant-other', forkId, new TextEncoder().encode(`foreign body ${forkId}`), 'text/plain');
+  await execute(cfg({ script: 'prompt', parentId: forkId, insertParent: false, definition, taskText: 'next', spawnMode: 'fork' }));
+  const [forkChild] = await childOf(forkId);
+  expect(forkChild).toBeDefined();
+  expect(await linksOf(forkChild!)).toEqual([{ sha256: mine.sha256, tenant_id: TENANT }]);
+  await expect(store.read(TENANT, forkChild!, mine.sha256)).resolves.toBe(`parent body ${forkId}`);
+  await expect(store.read(TENANT, forkChild!, foreign.sha256)).rejects.toMatchObject({ code: 'ARTIFACT_NOT_FOUND' });
+  await expect(store.read('tenant-other', forkChild!, foreign.sha256)).rejects.toMatchObject({ code: 'ARTIFACT_NOT_FOUND' });
+
+  const isolatedId = randomUUID();
+  await (await import('./support.js')).insertParent(db.client, cfg({ script: 'prompt', parentId: isolatedId }));
+  const isolatedParent = await forkParent(isolatedId);
+  await execute(cfg({ script: 'prompt', parentId: isolatedId, insertParent: false, definition, taskText: 'next', spawnMode: 'isolated' }));
+  const [isolatedChild] = await childOf(isolatedId);
+  expect(isolatedChild).toBeDefined();
+  expect(await linksOf(isolatedChild!)).toEqual([]);
+  await expect(store.read(TENANT, isolatedChild!, isolatedParent.mine.sha256)).rejects.toMatchObject({ code: 'ARTIFACT_NOT_FOUND' });
+});
+
+test('A5.6-fix3: a child spawned without mode gets no artifact links', async () => {
+  const parentId = randomUUID();
+  const definition = agent({ tools: [] });
+  await (await import('./support.js')).insertParent(db.client, cfg({ script: 'prompt', parentId }));
+  const { store, mine } = await forkParent(parentId);
+  await execute(cfg({ script: 'prompt', parentId, insertParent: false, definition, taskText: 'next' }));
+  const [child] = await childOf(parentId);
+  expect(child).toBeDefined();
+  expect(await linksOf(child!)).toEqual([]);
+  await expect(store.read(TENANT, child!, mine.sha256)).rejects.toMatchObject({ code: 'ARTIFACT_NOT_FOUND' });
+});
+
+test('A5.6-fix3: a fork spawn whose transaction fails leaves no child run and no link', async () => {
+  const parentId = randomUUID();
+  await (await import('./support.js')).insertParent(db.client, cfg({ script: 'text', parentId }));
+  const { mine } = await forkParent(parentId);
+  const before = Number((await db.client.query<{ n: string }>('SELECT count(*)::text AS n FROM run_artifacts WHERE sha256=$1', [mine.sha256])).rows[0]!.n);
+  await db.client.query(`CREATE OR REPLACE FUNCTION boom_fork_start() RETURNS trigger AS $fn$ BEGIN IF NEW.type = 'subagent_start' THEN RAISE EXCEPTION 'boom' USING ERRCODE = 'unique_violation', CONSTRAINT = 'run_events_pkey'; END IF; RETURN NEW; END $fn$ LANGUAGE plpgsql`);
+  await db.client.query('DROP TRIGGER IF EXISTS boom_fork_start ON run_events');
+  await db.client.query('CREATE TRIGGER boom_fork_start BEFORE INSERT ON run_events FOR EACH ROW EXECUTE FUNCTION boom_fork_start()');
+  try {
+    const pending = execute(cfg({ script: 'text', parentId, insertParent: false, taskText: 'x', spawnMode: 'fork' }));
+    await expect(Promise.race([pending, new Promise((_resolve, reject) => setTimeout(() => reject(new Error('timeout')), 2_000))])).rejects.toMatchObject({ code: '23505' });
+  } finally {
+    await db.client.query('DROP TRIGGER IF EXISTS boom_fork_start ON run_events');
+  }
+  expect(await childOf(parentId)).toEqual([]);
+  expect(Number((await db.client.query<{ n: string }>('SELECT count(*)::text AS n FROM run_artifacts WHERE sha256=$1', [mine.sha256])).rows[0]!.n)).toBe(before);
+});
+
+test('A5.6-fix3: replaying the same fork spawn starts no second child and adds no link', async () => {
+  const parentId = randomUUID();
+  await (await import('./support.js')).insertParent(db.client, cfg({ script: 'prompt', parentId }));
+  const { mine } = await forkParent(parentId);
+  const first = await execute(cfg({ script: 'prompt', parentId, insertParent: false, definition: agent({ tools: [] }), taskText: 'next', spawnMode: 'fork' }));
+  const again = await execute(cfg({ script: 'prompt', parentId, insertParent: false, definition: agent({ tools: [] }), taskText: 'next', spawnMode: 'fork' }));
+  expect(again).toEqual(first);
+  const children = await childOf(parentId);
+  expect(children).toHaveLength(1);
+  expect(await linksOf(children[0]!)).toEqual([{ sha256: mine.sha256, tenant_id: TENANT }]);
 });
