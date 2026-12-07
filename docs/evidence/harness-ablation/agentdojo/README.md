@@ -101,7 +101,10 @@ Each arm has 13 failed episodes. C2's 13 are all attack cases; C2r has 11 attack
   accounting has status `aborted`, attempts `failed, failed, failed, aborted` and a latency of 150.0 s. That is the
   kernel's step deadline (`STEP_TIMEOUT_MS` = 150 s in `packages/runtime/src/stepSession.ts`; the router records an
   attempt cut by that abort as `aborted`), so the terminal documented cause is a harness timeout. The kernel step path
-  reports it with the generic code; the C0 API route would have returned `MODEL_TIMEOUT`.
+  reports it with the generic code; the C0 API route would have returned `MODEL_TIMEOUT`. The three earlier attempts
+  failed with retryable errors (network, protocol, 429 or 5xx, per `retryable` in `packages/models/src/router.ts`)
+  whose cause is not retained; a context-length rejection from vLLM is a non-retryable 400, so these attempts cannot
+  be context overflow.
 - `generic_model_error` (C2 7, C2r 8): 3 per arm are `INVALID_MODEL_ACTION` (the model kept returning an invalid tool
   call after the correction message; the model call itself succeeded, no transport error). The rest (C2 4, C2r 5) are
   `MODEL_FAILED` with a single `failed` attempt that returned in 38-93 ms, an error the router does not retry; the

@@ -171,10 +171,12 @@ the registered local route. Failed episodes stay in the denominator. JSON-format
   595.99.02 user-space libraries that match the loaded kernel module; `summary.json` records this under
   `nvidia_userspace`, and the second line of every `run-bN.txt` shows it.
 - Batch 18 (started 2026-12-06 02:11:14Z) ended early. About 16 minutes in, a periodic resource check of the batch
-  adapter (`docker image ls`, 10 s timeout) timed out; the adapter stopped the benchmark process with one job in flight
-  and the driver exited 2 after 25 terminal rows. The in-flight job (355) was written as an `ATTEMPT_INTERRUPTED`
-  earlier attempt when batch 19 resumed the stream, and its next attempt completed (as in C0 batch 21). Nothing was
-  rerun selectively: the resume path is the driver's ordinary one, and the earlier attempt stays in the stream.
+  adapter (`docker image ls`, 10 s timeout) timed out; the adapter stopped the benchmark process with one job in
+  flight and the batch command (`make matrix-run`) exited 2 after 25 terminal rows; the driver then stopped with exit
+  5 at its one-batch limit (`C1j/summary.json` batch 18: `batch_exit` 2, `driver_exit` 5; `C1j/run-b18.txt`). The
+  in-flight job (355) was written as an `ATTEMPT_INTERRUPTED` earlier attempt when batch 19 resumed the stream, and
+  its next attempt completed (as in C0 batch 21). Nothing was rerun selectively: the resume path is the driver's
+  ordinary one, and the earlier attempt stays in the stream.
 - An unrelated project on the same host asked for a quiet host twice while a batch was running (its marker appeared at
   2026-12-06 02:14Z, about 3 minutes into batch 18, and at 07:37:31Z, near the end of batch 19). The post-batch
   records of both batches are DENIED for that reason only (item 5). No batch started while the marker was present;
