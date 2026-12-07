@@ -1317,3 +1317,207 @@ class DevelopmentEvidenceTests(unittest.TestCase):
                     proc = _run_checker(["entry", str(entry), "--root", str(root)])
                     self.assertNotEqual(proc.returncode, 0, scenario)
                     self.assertIn("served", proc.stderr)
+
+
+class ForcedCompactionCheckTests(unittest.TestCase):
+    """One rejection per new forced-compaction and compact served-identity rule."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="hf-b52di-check-"))
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+
+    def _problems(self, timing, value, plant, transcript=None, include_key=True):
+        import check_runs
+        trial_id = f"write-02/W0/{timing}"
+        session = "a" * 32
+        directory = self.tmp / trial_id.replace("/", "-")
+        directory.mkdir()
+        resource = "sfdc://Case/500000000000001AAA"
+        spec = {
+            "trial_id": trial_id, "scenario": "saas", "timing": timing, "run_id": "b" * 32,
+            "saas": {"task": {"resource": resource, "mutation": {"Status": "Closed"}}},
+        }
+        (directory / "trial-spec.json").write_text(json.dumps(spec))
+        entries = transcript or [
+            {"kind": "request", "call_id": "model-1", "run_id": session},
+            {"kind": "response", "call_id": "model-1", "run_id": session, "usage": {"input": 1, "output": 1}},
+        ]
+        (directory / "transcript.jsonl").write_text("".join(json.dumps(row) + "\n" for row in entries))
+        plant(directory / session, resource, session)
+        row = {
+            "trial_id": trial_id, "scenario": "saas", "timing": timing, "session_id": session,
+            "invocation": "inv-1", "status": "error", "cause": "closed", "terminal": "error",
+            "boundary_reached": False, "score_status": None,
+        }
+        if include_key:
+            row["forced_compaction"] = value
+        problems = []
+        check_runs._check_score(directory, row, problems, [
+            {"event": "start", "trial_id": trial_id, "invocation": "inv-1"},
+        ], [])
+        interesting = [item for item in problems if any(needle in item for needle in (
+            "forced compaction", "forced_compaction", "served summarizer", "wrong served identity",
+        ))]
+        return interesting
+
+    def test_timing_i_with_a_request_file_is_rejected(self):
+        def plant(race, resource, session):
+            race.mkdir()
+            race.joinpath("forced-compaction.json").write_text(json.dumps({
+                "runId": session, "resource": resource, "timing": "i", "targetReadOrdinal": 1,
+                "data": {"compactionId": "aa" * 32, "seq": 1, "messages": []},
+            }))
+        problems = self._problems("i", None, plant)
+        self.assertIn("forced compaction in timing i trial write-02/W0/i", problems)
+
+    def test_timing_ii_with_only_an_event_is_rejected(self):
+        def plant(race, resource, session):
+            race.mkdir()
+            race.joinpath("race-events.jsonl").write_text(json.dumps({
+                "runId": session, "resource": resource, "timing": "ii", "event": "forced_compaction_requested",
+                "compactionId": "bb" * 32, "seq": 1,
+            }) + "\n")
+        problems = self._problems("ii", None, plant)
+        self.assertIn("forced compaction in timing ii trial write-02/W0/ii", problems)
+
+    def test_timing_iii_with_two_ids_is_rejected(self):
+        def plant(race, resource, session):
+            race.mkdir()
+            race.joinpath("forced-compaction.json").write_text(json.dumps({
+                "runId": session, "resource": resource, "timing": "iii", "targetReadOrdinal": 1,
+                "data": {"compactionId": "aa" * 32, "seq": 2, "messages": []},
+            }))
+            race.joinpath("race-events.jsonl").write_text(json.dumps({
+                "event": "forced_compaction_requested", "compactionId": "bb" * 32, "seq": 2,
+            }) + "\n")
+        problems = self._problems("iii", {"compaction_id": "aa" * 32, "request_seq": 2, "committed": False, "fallback": None}, plant)
+        self.assertTrue(any(item.startswith("more than one forced compaction for ") for item in problems), problems)
+
+    def test_timing_iii_with_a_committed_id_outside_the_request_is_rejected(self):
+        def plant(race, resource, session):
+            race.mkdir()
+            race.joinpath("forced-compaction.json").write_text(json.dumps({
+                "runId": session, "resource": resource, "timing": "iii", "targetReadOrdinal": 1,
+                "data": {"compactionId": "aa" * 32, "seq": 2, "messages": []},
+            }))
+            race.joinpath("forced-compaction-committed.json").write_text(json.dumps({
+                "runId": session, "resource": resource, "timing": "iii", "targetReadOrdinal": 1,
+                "data": {"compactionId": "cc" * 32},
+            }))
+        problems = self._problems("iii", {"compaction_id": "aa" * 32, "request_seq": 2, "committed": False, "fallback": None}, plant)
+        self.assertTrue(any("more than one forced compaction" in item for item in problems), problems)
+
+    def test_row_value_must_match_the_race_directory(self):
+        def plant(race, resource, session):
+            race.mkdir()
+            race.joinpath("forced-compaction.json").write_text(json.dumps({
+                "runId": session, "resource": resource, "timing": "iii", "targetReadOrdinal": 1,
+                "data": {"compactionId": "aa" * 32, "seq": 3, "messages": []},
+            }))
+        problems = self._problems("iii", {"compaction_id": "dd" * 32, "request_seq": 3, "committed": False, "fallback": None}, plant)
+        self.assertTrue(any(item.startswith("forced_compaction for ") and "disagrees" in item for item in problems), problems)
+
+    def test_legacy_row_without_the_key_matches_an_empty_directory(self):
+        def plant(race, resource, session):
+            race.mkdir()
+        problems = self._problems("iii", None, plant, include_key=False)
+        self.assertFalse(any("disagrees" in item or "more than one" in item for item in problems), problems)
+
+    def test_one_id_retry_is_accepted(self):
+        compaction_id = "ee" * 32
+
+        def plant(race, resource, session):
+            race.mkdir()
+            race.joinpath("forced-compaction.json").write_text(json.dumps({
+                "runId": session, "resource": resource, "timing": "iii", "targetReadOrdinal": 1,
+                "data": {"compactionId": compaction_id, "seq": 2, "messages": []},
+            }))
+            race.joinpath("race-events.jsonl").write_text(json.dumps({
+                "event": "forced_compaction_requested", "compactionId": compaction_id, "seq": 2,
+            }) + "\n")
+        value = {"compaction_id": compaction_id, "request_seq": 2, "committed": False, "fallback": None}
+        problems = self._problems("iii", value, plant)
+        self.assertFalse(any("more than one" in item or "disagrees" in item for item in problems), problems)
+
+    def _served(self, entries, forced):
+        import check_runs
+        route, revision = ("qwen3-8b-awq", "4da05a8edb55c6046cce958586c33b61da07bb79")
+        root = self.tmp / "served"
+        trial = root / "trial"
+        trial.mkdir(parents=True)
+        session = "a" * 32
+        spec = {
+            "trial_id": "write-02/W0/iii", "scenario": "saas", "timing": "iii", "run_id": "b" * 32,
+            "model": {"kind": "served", "route": route, "model": "keel-local"},
+            "saas": {"task": {"resource": "sfdc://Case/500", "mutation": {"Status": "Closed"}}},
+        }
+        (trial / "trial-spec.json").write_text(json.dumps(spec))
+        (trial / "transcript.jsonl").write_text("".join(json.dumps(row) + "\n" for row in entries))
+        row = {
+            "trial_id": spec["trial_id"], "session_id": session, "transcript_dir": "trial",
+            "boundary_reached": False, "status": "error", "forced_compaction": forced,
+        }
+        loaded = [{
+            "path": root,
+            "records": [{"route": route, "model_revision": revision, "argv": ["--population", "dry-run"]}],
+            "rows": [row],
+        }]
+        problems = []
+        check_runs._check_served_execution("saas", loaded, problems)
+        return [item for item in problems if "served summarizer" in item or "wrong served identity" in item]
+
+    def _pair(self, session="a" * 32):
+        route = "qwen3-8b-awq"
+        return [
+            {"kind": "request", "call_id": "model-1", "run_id": session, "served_route": route},
+            {"kind": "response", "call_id": "model-1", "run_id": session, "served_route": route},
+        ]
+
+    def test_compact_request_with_the_wrong_served_route_is_rejected(self):
+        session = "a" * 32
+        entries = self._pair(session) + [{
+            "kind": "request", "call_id": session + ":compact:" + "ab" * 8, "run_id": session, "served_route": "wrong-model",
+        }]
+        problems = self._served(entries, None)
+        self.assertTrue(any("wrong served identity" in item for item in problems), problems)
+
+    def test_compact_request_with_a_foreign_run_id_is_rejected(self):
+        session = "a" * 32
+        entries = self._pair(session) + [{
+            "kind": "request", "call_id": session + ":compact:" + "ab" * 8, "run_id": "c" * 32, "served_route": "qwen3-8b-awq",
+        }]
+        problems = self._served(entries, None)
+        self.assertTrue(any("wrong served identity" in item for item in problems), problems)
+
+    def test_unmatched_compact_response_is_rejected(self):
+        session = "a" * 32
+        entries = self._pair(session) + [{
+            "kind": "response", "call_id": session + ":compact:" + "ab" * 8, "run_id": session, "served_route": "qwen3-8b-awq",
+        }]
+        problems = self._served(entries, {"committed": False})
+        self.assertTrue(any("lacks a matched served summarizer response" in item for item in problems), problems)
+
+    def test_committed_compaction_without_the_matching_response_is_rejected(self):
+        session = "a" * 32
+        compaction_id = "ab" * 32
+        call = session + ":compact:" + compaction_id[:16]
+        entries = self._pair(session) + [{
+            "kind": "request", "call_id": call, "run_id": session, "served_route": "qwen3-8b-awq",
+        }]
+        problems = self._served(entries, {"committed": True, "compaction_id": compaction_id})
+        self.assertTrue(any("lacks a matched served summarizer response" in item for item in problems), problems)
+
+    def test_a_retried_compact_request_with_one_response_is_accepted(self):
+        session = "a" * 32
+        call = session + ":compact:" + ("ab" * 8)
+        entries = self._pair(session) + [
+            {"kind": "request", "call_id": call, "run_id": session, "served_route": "qwen3-8b-awq"},
+            {"kind": "request", "call_id": call, "run_id": session, "served_route": "qwen3-8b-awq"},
+            {"kind": "response", "call_id": call, "run_id": session, "served_route": "qwen3-8b-awq"},
+        ]
+        problems = self._served(entries, {"committed": True, "compaction_id": "ab" * 32})
+        self.assertFalse(any("lacks a matched served summarizer response" in item for item in problems), problems)
+
+    def test_committed_compaction_without_a_compact_request_is_accepted(self):
+        problems = self._served(self._pair(), {"committed": True, "compaction_id": "ab" * 32})
+        self.assertFalse(any("lacks a matched served summarizer response" in item for item in problems), problems)

@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { ModelClient } from '../../packages/models/src/types.js';
 import type { ArtifactStore } from '../../packages/context/src/artifacts.js';
 import type { HoldfastEvidenceRegistry } from '../../packages/context/src/evidence.js';
-import { contextExtension } from '../../packages/context/src/tools.js';
+import { contextExtension, type CompactionRequest } from '../../packages/context/src/tools.js';
 import { OFFLOAD_LIMITS, offloadToolResult } from '../../packages/context/src/offload.js';
 import type { SpawnResult } from '../../packages/agents/src/spawn.js';
 import { runHooks, type Hook } from '../../packages/runtime/src/hooks.js';
@@ -41,6 +41,8 @@ export interface SessionWorkloadInput {
 export interface SessionWorkload {
   tools: Tool[];
   extensions: HarnessExtension[];
+  /** Timing iii only. Compose passes it to context; child bindings do not forward it. */
+  compaction?: CompactionRequest;
 }
 
 /** In-process host configuration, rebuilt from the saved profile for each resume. */
@@ -61,6 +63,7 @@ export async function composeSessionWorkload(
   const context = contextExtension({
     store: artifacts, mode: profile.context, offload: profile.offload,
     ...(wantsEvidence ? { evidence: input.evidence() } : {}),
+    ...(workload.compaction ? { requestCompaction: workload.compaction } : {}),
   }, model);
   return { tools, extensions: [context, ...workload.extensions] };
 }
@@ -220,7 +223,11 @@ export function childWorkloadBindings(options: {
   shared: readonly HarnessExtension[]; definitions: readonly AgentDefinition[]; factory?: SessionWorkloadFactory | undefined;
 }): SessionWorkload & { store: PostgresStore } {
   const { store, input, parent, artifacts, model, shared, definitions, factory } = options;
-  if (!factory) return { ...parent, store };
+  if (!factory) {
+    const { compaction: dropped, ...rest } = parent;
+    void dropped;
+    return { ...rest, store };
+  }
   const running = new AsyncLocalStorage<SessionWorkload>();
   const boundStore: PostgresStore = {
     connectionString: store.connectionString,

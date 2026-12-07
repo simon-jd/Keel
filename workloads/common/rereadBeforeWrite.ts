@@ -138,6 +138,7 @@ export function rereadBeforeWrite(options: {
   ];
   async function prepareContext(state: SessionState) {
     if (race?.timing === 'iii' && state.compactionId) {
+      await race.noteCompaction(state.compactionId);
       const rows = (await registry.rows(runId)).filter(row => sameResource(row.resourceUri) && !row.stale);
       if (!race.receipt) {
         const ids = summaryCitations(state.compactionId, state.checkpoint.messages);

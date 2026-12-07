@@ -4,6 +4,7 @@ import { assertAllowedSoql } from '../../packages/mcp-servers/salesforce/src/soq
 import { currentToolCall, takePrecondition, PRECONDITION_WRITE_TOOLS, writeTargetFor } from '../../packages/runtime/src/evidenceChannel.js';
 import type { Tool } from '../../packages/runtime/src/tools.js';
 import { hash } from '../../packages/runtime/src/actions.js';
+import { forcedCompaction } from './forcedCompaction.js';
 import { createRace, type Race, type Timing } from './race.js';
 import type { SessionWorkload, SessionWorkloadInput } from './session.js';
 import type { Profile } from '../../packages/runtime/src/profiles.js';
@@ -38,7 +39,8 @@ export async function saasSessionWorkload(input: SessionWorkloadInput, trial?: F
     binding = { origin, race, ...version };
   }
   const study = createSaasStaleness({ ...common, ...binding });
-  return { tools: study.tools, extensions: [study.extension] };
+  const compaction = binding.race ? forcedCompaction({ race: binding.race, registry: common.registry, runId }) : undefined;
+  return { tools: study.tools, extensions: [study.extension], ...(compaction ? { compaction } : {}) };
 }
 
 /** Compose with the normal context and MCP extensions. The original MCP tool

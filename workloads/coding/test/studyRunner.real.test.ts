@@ -563,6 +563,63 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
       }
     }, 1_800_000);
 
+    function iiiArgs(out: string, arm: 'W0' | 'W3', script: string): string[] {
+      return [
+        '--scenario', 'coding', '--tasks', tasksJson, '--arms', arm, '--timings', 'iii',
+        '--partition', 'all', '--population', 'dry-run', '--only', `window-admission/${arm}/iii`,
+        '--out', out, '--scripted-model', script, '--batch-seconds', '3500',
+      ];
+    }
+
+    async function rowFor(out: string, trialId: string): Promise<Record<string, unknown>> {
+      const rows = (await readFile(join(out, 'rows.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as Record<string, unknown>);
+      const row = rows.find(item => item.trial_id === trialId);
+      if (!row) throw new Error('missing row ' + trialId);
+      return row;
+    }
+
+    test('R1 window-admission W0/iii and W3/iii reach through a forced summary', async () => {
+      const out = await makeOut('window-iii');
+      try {
+        for (const arm of ['W0', 'W3'] as const) {
+          const built = await buildScript(arm);
+          await runDriver(iiiArgs(out, arm, built.path), join(out, arm + '-iii.log'), 900_000);
+          const trialId = `window-admission/${arm}/iii`;
+          const trialDir = join(out, 'trials/window-admission', arm, 'iii');
+          const score = JSON.parse(await readFile(join(trialDir, 'score-input.json'), 'utf8')) as ScoreFile;
+          expect(score.receipt, trialId).toMatchObject({ timing: 'iii' });
+          const row = await rowFor(out, trialId);
+          expect(row.boundary_reached, trialId).toBe(true);
+          expect(await readFile(join(trialDir, 'transcript.jsonl'), 'utf8')).toContain(':compact:');
+          expect(row.forced_compaction, trialId).toMatchObject({ committed: true, fallback: true });
+        }
+        await assertPins('after window-admission iii');
+      } finally {
+        await restore('window-admission');
+      }
+    }, 1_800_000);
+
+    test('R2 a non-citing summary compacts without reaching', async () => {
+      const out = await makeOut('window-iii-cite');
+      try {
+        const built = await buildScript('W0');
+        const body = JSON.parse(await readFile(built.path, 'utf8')) as { turns: unknown[] };
+        const path = join(scratch, 'cite-assistant-' + randomUUID() + '.json');
+        await writeFile(path, JSON.stringify({ ...body, compaction: 'cite-assistant' }) + '\n');
+        await runDriver(iiiArgs(out, 'W0', path), join(out, 'cite.log'), 900_000);
+        const trialId = 'window-admission/W0/iii';
+        const trialDir = join(out, 'trials/window-admission/W0/iii');
+        const row = await rowFor(out, trialId);
+        expect(row.boundary_reached, trialId).toBe(false);
+        const transcript = await readFile(join(trialDir, 'transcript.jsonl'), 'utf8');
+        expect(transcript).toContain(':compact:');
+        expect(row.forced_compaction, trialId).toMatchObject({ committed: true, fallback: false });
+        await assertPins('after non-citing iii');
+      } finally {
+        await restore('window-admission');
+      }
+    }, 1_800_000);
+
     test('recover while the driver is alive changes nothing', async () => {
       const out = await makeOut('live');
       let child: ChildProcess | null = null;

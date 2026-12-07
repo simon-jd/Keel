@@ -15,7 +15,7 @@ import { publishHostFiles, type HostResultBody } from './publish.js';
 import { type PauseAction } from './saasPolicy.js';
 import { settleSaasApprovals } from './saasApprovals.js';
 import {
-  attachTranscriptUsage, buildSaasScore, emptyUsage, readRaceReceipt, usageFromCheckpoint, toolResource, type ScoreInput,
+  attachTranscriptUsage, buildSaasScore, emptyUsage, readForcedCompaction, readRaceReceipt, usageFromCheckpoint, toolResource, type ScoreInput,
 } from './score.js';
 import { startSaasStack, type SaasStack } from './saasStack.js';
 import { parseTrialSpec, specPathFromArgv, type TrialSpec } from './spec.js';
@@ -205,6 +205,7 @@ async function main(): Promise<void> {
   let stack: SaasStack | undefined;
   let sessionId: string | null = null;
   const pauses: { pause: string | null; action: PauseAction }[] = [];
+  let forcedMessages: readonly { toolCallId?: string }[] | undefined;
   const profile = await loadProfile(spec.arm);
   const profileBytes = await readFile(spec.profile_path);
   const profileSha = createHash('sha256').update(profileBytes).digest('hex');
@@ -212,15 +213,17 @@ async function main(): Promise<void> {
 
   const blank = async (cause: string, terminal: string): Promise<ScoreInput> => {
     let saved: unknown = null;
+    const dirs = [join(spec.trial_dir, spec.run_id), ...(sessionId ? [join(spec.trial_dir, sessionId)] : [])];
     try {
       if (sessionId) await placeRace(spec.trial_dir, sessionId, spec.run_id);
-      const dirs = [join(spec.trial_dir, spec.run_id), ...(sessionId ? [join(spec.trial_dir, sessionId)] : [])];
       saved = await readRaceReceipt(dirs);
     } catch (error) {
       process.stderr.write(`race receipt unreadable: ${error instanceof Error ? error.message : String(error)}\n`);
       saved = null;
     }
-    const messages = attachTranscriptUsage([], await readJsonl(join(spec.trial_dir, 'transcript.jsonl')));
+    const compacted = (await readForcedCompaction(dirs))?.messages;
+    forcedMessages = compacted;
+    const messages = attachTranscriptUsage([], await readJsonl(join(spec.trial_dir, 'transcript.jsonl')), ...(compacted ? [compacted] : []));
     const race = await readJsonl(join(spec.trial_dir, sessionId ?? spec.run_id, 'race-events.jsonl'));
     return buildSaasScore({
       trial_id: spec.trial_id, arm: spec.arm, timing: spec.timing,
@@ -236,7 +239,7 @@ async function main(): Promise<void> {
     if (published) return;
     published = true;
     await writeJsonAtomic(join(spec.trial_dir, 'session-pauses.json'), pauses);
-    await publishHostFiles(spec.trial_dir, score, result);
+    await publishHostFiles(spec.trial_dir, score, result, ...(forcedMessages ? [forcedMessages] : []));
     await Promise.race([
       stack?.close() ?? Promise.resolve(),
       new Promise(resolve => setTimeout(resolve, 5000)),
@@ -310,7 +313,12 @@ async function main(): Promise<void> {
         : terminalOf(view, spec.budget);
     const saved = await checkpoint(stack.pool, sessionId);
     const rawMessages = Array.isArray(saved?.messages) ? saved.messages as { role?: string; content?: string; toolCallId?: string; toolCalls?: { id?: string; name?: string; args?: unknown }[] }[] : [];
-    const messages = attachTranscriptUsage(rawMessages, await readJsonl(join(spec.trial_dir, 'transcript.jsonl')));
+    const scoreDirs = sessionId
+      ? [join(spec.trial_dir, sessionId), join(spec.trial_dir, spec.run_id)]
+      : [join(spec.trial_dir, spec.run_id)];
+    const compacted = (await readForcedCompaction(scoreDirs))?.messages;
+    forcedMessages = compacted;
+    const messages = attachTranscriptUsage(rawMessages, await readJsonl(join(spec.trial_dir, 'transcript.jsonl')), ...(compacted ? [compacted] : []));
     const evidence = (await createEvidenceRegistry(stack.pool).rows(sessionId)).map(row => ({
       toolCallId: row.toolCallId, resourceUri: row.resourceUri, version: row.version, capturedSeq: row.capturedSeq,
     }));

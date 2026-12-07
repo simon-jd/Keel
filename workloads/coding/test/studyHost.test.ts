@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
 import { selectFinishVerification, type VerifyRow } from '../study/finishVerify.js';
+import { publishHostFiles } from '../study/publish.js';
 import { pauseAction } from '../study/saasPolicy.js';
-import { assembleScoreInput, finalHasSuffix, sha256Text } from '../study/score.js';
+import { assembleScoreInput, emptyUsage, finalHasSuffix, sha256Text } from '../study/score.js';
 import { parseTrialSpec } from '../study/spec.js';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -181,4 +184,29 @@ test('assembleScoreInput hashes the final file and keeps write basis versions', 
   expect(scored.stale_write_effective).toBe(false);
   expect(scored.conflict_behavior).toBe('reread_redo');
   expect(scored.extra_rereads).toBe(1);
+});
+
+test('a SIGTERM blank counts tool results that exist only in the forced compaction', async () => {
+  const trialDir = await mkdtemp(join(tmpdir(), 'hfdev-b52di-blank-'));
+  try {
+    const transcript = [
+      { kind: 'response', call_id: 's:1', toolCalls: [{ id: 'read', name: 'salesforce.query', args: { soql: 'SELECT Status FROM Case WHERE Id = \'500\'' } }], usage: { input: 4, output: 1 } },
+    ];
+    await writeFile(join(trialDir, 'transcript.jsonl'), transcript.map(row => JSON.stringify(row)).join('\n') + '\n');
+    const score = assembleScoreInput({
+      trial_id: 'write-02/W0/iii', scenario: 'saas', arm: 'W0', timing: 'iii',
+      status: 'error', cause: 'trial host received SIGTERM', terminal: 'timeout', receipt: null,
+      saas: { expect: { clean: { Status: 'Closed' }, raced: { Status: 'Open' } }, mutation: { Status: 'Closed' }, final_record: null, agent_write_applied: false },
+      coding: null, events: [], usage: emptyUsage(), wall_s: 1,
+      started_at: '2026-12-03T00:00:00.000Z', ended_at: '2026-12-03T00:00:01.000Z',
+    });
+    await publishHostFiles(trialDir, score, {
+      trial_id: 'write-02/W0/iii', session_id: null, status: 'error', cause: 'trial host received SIGTERM',
+      terminal: 'timeout', released: null, score_input: 'score-input.json',
+    }, [{ role: 'tool', toolCallId: 'read', content: '{"records":[{"Status":"New"}]}' }]);
+    const written = JSON.parse(await readFile(join(trialDir, 'score-input.json'), 'utf8')) as { usage: { tool_calls: number } };
+    expect(written.usage.tool_calls).toBe(1);
+  } finally {
+    await rm(trialDir, { recursive: true, force: true });
+  }
 });

@@ -2227,6 +2227,142 @@ class CodeDatabaseTests(_DriverCase):
         self.assertFalse((out / "rows.jsonl").exists())
 
 
+class ForcedCompactionRowTests(_DriverCase):
+    """New rows carry forced_compaction. Legacy readers still treat a missing key as null."""
+
+    def _argv(self, tasks, out, timing="i"):
+        return [
+            "--scenario", "saas",
+            "--tasks", str(tasks),
+            "--arms", "W0",
+            "--timings", timing,
+            "--partition", "all",
+            "--out", str(out),
+            "--population", "dry-run",
+            "--only", f"write-02/W0/{timing}",
+        ]
+
+    def _check(self, out, root):
+        _profiles(root)
+        summary = root / "docs" / "evidence" / "write-staleness" / "dry-runs" / "saas" / "summary.json"
+        check_runs.summarize("saas", "all", "dry-run", [str(out)], out=summary)
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            code = check_runs.main([
+                "runs", "--scenario", "saas", "--partition", "all",
+                "--root", str(root), "--population", "dry-run", "--partial",
+            ])
+        return code, buf.getvalue()
+
+    def test_completed_timing_i_row_carries_null(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        self.assertEqual(self.run_main(self._argv(tasks, out)), 0)
+        row, = _jsonl(out / "rows.jsonl")
+        self.assertIn("forced_compaction", row)
+        self.assertIsNone(row["forced_compaction"])
+
+    def _close_again(self, out, plant):
+        row, = _jsonl(out / "rows.jsonl")
+        directory = out / row["transcript_dir"]
+        plant(directory, row)
+        for name in ("score-input.json", "host-result.json"):
+            (directory / name).unlink()
+        (out / "rows.jsonl").unlink()
+        return directory, row
+
+    def test_closed_unfinished_reads_request_file_without_journal(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        argv = self._argv(tasks, out, "iii")
+        self.assertEqual(self.run_main(argv), 0)
+
+        def plant(directory, row):
+            sid = row["session_id"]
+            spec = json.loads((directory / "trial-spec.json").read_text())
+            resource = spec["saas"]["task"]["resource"]
+            race = directory / sid
+            race.mkdir(exist_ok=True)
+            journal = race / "race-events.jsonl"
+            if journal.exists():
+                journal.unlink()
+            envelope = {
+                "runId": sid, "resource": resource, "timing": "iii", "targetReadOrdinal": 1,
+                "data": {"compactionId": "ab" * 32, "seq": 4, "messages": [
+                    {"role": "tool", "toolCallId": "read", "content": "observed"},
+                ]},
+            }
+            (race / "forced-compaction.json").write_text(json.dumps(envelope) + "\n")
+
+        self._close_again(out, plant)
+        self.assertEqual(self.run_main(argv), 0)
+        closed, = _jsonl(out / "rows.jsonl")
+        self.assertEqual(closed["terminal"], "closed_unfinished")
+        self.assertIn("forced_compaction", closed)
+        self.assertEqual(closed["forced_compaction"], {
+            "compaction_id": "ab" * 32, "request_seq": 4, "committed": False, "fallback": None,
+        })
+
+    def test_transcript_summary_marks_committed_and_fallback(self):
+        tasks = _copy_saas(DEV_TASKS, self.tmp / "tasks")
+        out = self.tmp / "out"
+        argv = self._argv(tasks, out, "iii")
+        self.assertEqual(self.run_main(argv), 0)
+        compaction_id = "cd" * 32
+
+        def plant(directory, row):
+            sid = row["session_id"]
+            spec = json.loads((directory / "trial-spec.json").read_text())
+            resource = spec["saas"]["task"]["resource"]
+            race = directory / sid
+            race.mkdir(exist_ok=True)
+            envelope = {
+                "runId": sid, "resource": resource, "timing": "iii", "targetReadOrdinal": 1,
+                "data": {"compactionId": compaction_id, "seq": 2, "messages": []},
+            }
+            (race / "forced-compaction.json").write_text(json.dumps(envelope) + "\n")
+            committed = race / "forced-compaction-committed.json"
+            if committed.exists():
+                committed.unlink()
+            summary = f'<holdfast-summary v="1" id="{compaction_id}" fallback="false">noted</holdfast-summary>'
+            with (directory / "transcript.jsonl").open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps({
+                    "kind": "request", "call_id": "later", "run_id": sid,
+                    "messages": [{"role": "user", "content": summary}],
+                }) + "\n")
+
+        self._close_again(out, plant)
+        self.assertEqual(self.run_main(argv), 0)
+        closed, = _jsonl(out / "rows.jsonl")
+        self.assertIn("forced_compaction", closed)
+        self.assertEqual(closed["forced_compaction"]["committed"], True)
+        self.assertEqual(closed["forced_compaction"]["fallback"], False)
+        self.assertEqual(closed["forced_compaction"]["compaction_id"], compaction_id)
+
+    def test_unpublished_score_counts_compacted_results(self):
+        trial = self.tmp / "killed"
+        session = trial / "sid"
+        session.mkdir(parents=True)
+        resource = "sfdc://Case/500000000000001AAA"
+        spec = {"timing": "iii", "run_id": "trial-run", "saas": {"task": {"resource": resource, "mutation": {"Status": "Closed"}}}}
+        (trial / "trial-spec.json").write_text(json.dumps(spec))
+        envelope = {
+            "runId": "sid", "resource": resource, "timing": "iii", "targetReadOrdinal": 1,
+            "data": {"compactionId": "ef" * 32, "seq": 2, "messages": [
+                {"role": "tool", "toolCallId": "read", "content": "{\"Status\":\"New\"}"},
+            ]},
+        }
+        (session / "forced-compaction.json").write_text(json.dumps(envelope) + "\n")
+        entries = [
+            {"kind": "request", "run_id": "sid", "call_id": "before"},
+            {"kind": "response", "run_id": "sid", "call_id": "s:1", "toolCalls": [
+                {"id": "read", "name": "salesforce.query", "args": {"soql": "SELECT Status FROM Case WHERE Id = '500'"}},
+            ], "usage": {"input": 4, "output": 1}},
+        ]
+        score = check_runs.unpublished_score(trial, entries=entries)
+        self.assertEqual(score["tool_calls"], 1)
+
+
 class StudyRunIdTests(unittest.TestCase):
     def test_coding_ids_are_dashed_uuids_and_saas_ids_stay_hex(self):
         import run_trials

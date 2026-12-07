@@ -911,6 +911,14 @@ def _ensure_released(options, paths, result, workspace_id, tenant, run_id):
     return _release_workspace(options, paths, workspace_id, tenant, run_id)
 
 
+def _forced_row(trial_dir):
+    spec_path = trial_dir / "trial-spec.json"
+    spec = _CHECKS._read_json(spec_path) if spec_path.is_file() else {}
+    entries = list(_CHECKS.transcript_entries(trial_dir))
+    value, _ids, _committed = _CHECKS.forced_compaction_evidence(trial_dir, entries, spec)
+    return value
+
+
 def _append_row(out, attempts, rows, row):
     _STUDY.append_jsonl(out / "rows.jsonl", row)
     rows.append(row)
@@ -1093,6 +1101,7 @@ def _run_trial(trial, args, options, out, paths, profiles, manifest, invocation,
     row = _terminal_row(
         trial, args.scenario, _partition_of(args, trial), profiles, manifest, invocation, status, cause, terminal, session_id, scored,
     )
+    row["forced_compaction"] = _forced_row(trial_dir)
     _append_row(out, attempts, rows, row)
 
 
@@ -1135,6 +1144,7 @@ def _close_unfinished(out, invocation, attempts, rows, records):
             trial, scenario, _CHECKS.task_partition(task, scenario), execution["profile_sha256"],
             execution["task_manifest_sha256"], start["invocation"], "error", cause, "closed_unfinished", session_id, scored,
         )
+        row["forced_compaction"] = _forced_row(trial_dir)
         _append_row(out, attempts, rows, row)
 
 

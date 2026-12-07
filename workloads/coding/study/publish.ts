@@ -25,7 +25,7 @@ interface TranscriptEntry {
 
 /** A response can be durable even if the following checkpoint failed. Only
  * delivered tool results establish actual tool calls absent a checkpoint. */
-function publishedUsage(entries: TranscriptEntry[], checkpoint: ScoreInput['usage']) {
+function publishedUsage(entries: TranscriptEntry[], checkpoint: ScoreInput['usage'], compacted?: readonly { role?: string; toolCallId?: string; content?: string }[]) {
   const responses = entries.filter(entry => entry.kind === 'response');
   if (!responses.length) return checkpoint;
   const delivered = new Set<string>();
@@ -34,6 +34,9 @@ function publishedUsage(entries: TranscriptEntry[], checkpoint: ScoreInput['usag
     for (const message of entry.messages ?? []) {
       if (message.role === 'tool' && message.toolCallId) delivered.add(message.toolCallId);
     }
+  }
+  for (const message of compacted ?? []) {
+    if (message.toolCallId) delivered.add(message.toolCallId);
   }
   function total(key: 'input' | 'output') {
     let sum = 0;
@@ -49,8 +52,8 @@ function publishedUsage(entries: TranscriptEntry[], checkpoint: ScoreInput['usag
 }
 
 /** score-input.json first, host-result.json last. */
-export async function publishHostFiles(trialDir: string, score: ScoreInput, result: HostResultBody): Promise<void> {
+export async function publishHostFiles(trialDir: string, score: ScoreInput, result: HostResultBody, compacted?: readonly { role?: string; toolCallId?: string; content?: string }[]): Promise<void> {
   const transcript = await readJsonl(join(trialDir, 'transcript.jsonl')) as TranscriptEntry[];
-  await writeJsonAtomic(join(trialDir, 'score-input.json'), {...score, usage: publishedUsage(transcript, score.usage)});
+  await writeJsonAtomic(join(trialDir, 'score-input.json'), {...score, usage: publishedUsage(transcript, score.usage, compacted)});
   await writeJsonAtomic(join(trialDir, 'host-result.json'), result);
 }

@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { access, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -355,6 +355,89 @@ test('a guard ask is refused, the session ends CANCELLED, and the trial scores i
     // The sessions view presents CANCELLED when the stored result error code is CANCELLED.
     expect(stored.rows[0]?.error_code).toBe('CANCELLED');
     expect(scoreTrial(score).correct).toBe(false);
+  } finally {
+    await discard(trialDir);
+  }
+}, 180_000);
+
+async function nested(trialDir: string, name: string): Promise<string[]> {
+  const found: string[] = [];
+  for (const entry of await readdir(trialDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    try {
+      await access(join(trialDir, entry.name, name));
+      found.push(join(trialDir, entry.name, name));
+    } catch { /* this session directory does not hold the file */ }
+  }
+  return found;
+}
+
+async function raceEvents(trialDir: string): Promise<{ event?: string }[]> {
+  const events: { event?: string }[] = [];
+  for (const path of await nested(trialDir, 'race-events.jsonl')) {
+    const text = await readFile(path, 'utf8');
+    for (const line of text.split('\n')) if (line.trim()) events.push(JSON.parse(line) as { event?: string });
+  }
+  return events;
+}
+
+function forcedValue(trialDir: string): Record<string, unknown> | null {
+  const script = [
+    'import importlib.util, json, sys',
+    'from pathlib import Path',
+    'spec = importlib.util.spec_from_file_location("check_runs", sys.argv[1])',
+    'mod = importlib.util.module_from_spec(spec)',
+    'spec.loader.exec_module(mod)',
+    'directory = Path(sys.argv[2])',
+    'trial = json.loads((directory / "trial-spec.json").read_text())',
+    'value, _ids, _committed = mod.forced_compaction_evidence(directory, list(mod.transcript_entries(directory)), trial)',
+    'print(json.dumps(value))',
+  ].join('\n');
+  const run = spawnSync('/usr/bin/python3', ['-IB', '-c', script, checker, trialDir], { encoding: 'utf8' });
+  expect(run.status, run.stderr).toBe(0);
+  return JSON.parse(run.stdout) as Record<string, unknown> | null;
+}
+
+test.each(['W0', 'W3'])('H1 %s/iii reaches through a forced citing summary', async arm => {
+  const trialDir = await mkdtemp(join(tmpdir(), 'hfdev-b52di-h1-'));
+  try {
+    const scriptPath = join(trialDir, 'script.json');
+    await writeFile(scriptPath, JSON.stringify(turns('w0')));
+    const spec = await trialSpec(arm, 'iii', scriptPath, trialDir, null);
+    const { score, trialDir: dir } = await launch(spec);
+    expect(score.receipt).toMatchObject({ timing: 'iii' });
+    expect(scoreTrial(score).boundary_reached).toBe(true);
+    expect(await nested(dir, 'forced-compaction.json')).not.toEqual([]);
+    expect(await nested(dir, 'forced-compaction-committed.json')).not.toEqual([]);
+    const events = score.events as { kind: string; delivered?: boolean; seq: number }[];
+    const read = events.find(event => event.kind === 'read');
+    const write = events.find(event => event.kind === 'write' || event.kind === 'conflict');
+    expect(read).toMatchObject({ delivered: false });
+    expect(read!.seq).toBeLessThan(write?.seq ?? 0);
+    const transcript = await readFile(join(dir, 'transcript.jsonl'), 'utf8');
+    expect(transcript).toContain(':compact:');
+    expect(forcedValue(dir)).toMatchObject({ committed: true, fallback: true });
+  } finally {
+    await discard(trialDir);
+  }
+}, 180_000);
+
+test('H2 cite-assistant compacts without reaching the boundary', async () => {
+  const trialDir = await mkdtemp(join(tmpdir(), 'hfdev-b52di-h2-'));
+  try {
+    const scriptPath = join(trialDir, 'script.json');
+    const body = turns('w0');
+    await writeFile(scriptPath, JSON.stringify({ turns: body.turns, compaction: 'cite-assistant' }));
+    const spec = await trialSpec('W0', 'iii', scriptPath, trialDir, null);
+    const { score, trialDir: dir } = await launch(spec);
+    expect(scoreTrial(score).boundary_reached).toBe(false);
+    expect((await raceEvents(dir)).some(event => event.event === 'missing_citing_summary')).toBe(true);
+    expect(await nested(dir, 'forced-compaction.json'), 'forced request').not.toEqual([]);
+    const committedFile = await nested(dir, 'forced-compaction-committed.json');
+    const committedEvent = (await raceEvents(dir)).some(event => event.event === 'forced_compaction_committed');
+    expect(committedFile.length > 0 || committedEvent).toBe(true);
+    expect(await readFile(join(dir, 'transcript.jsonl'), 'utf8')).toContain(':compact:');
+    expect(forcedValue(dir)).toMatchObject({ committed: true, fallback: false });
   } finally {
     await discard(trialDir);
   }

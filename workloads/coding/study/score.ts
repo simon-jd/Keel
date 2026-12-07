@@ -287,10 +287,36 @@ function responseUsage(row: Record<string, unknown> | null): TranscriptMessage['
   return { input: usage.input, output: usage.output };
 }
 
+/** The request file's tool results. The first directory that has the file wins. */
+export async function readForcedCompaction(dirs: readonly string[]): Promise<{ compactionId: string; seq: number; messages: TranscriptMessage[] } | undefined> {
+  for (const dir of dirs) {
+    let saved: unknown;
+    try {
+      saved = await readJson(join(dir, 'forced-compaction.json'));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+      throw error;
+    }
+    const data = asRecord(asRecord(saved)?.data);
+    if (!data) continue;
+    const messages = Array.isArray(data.messages) ? data.messages.flatMap(item => {
+      const message = asRecord(item);
+      return message ? [message as TranscriptMessage] : [];
+    }) : [];
+    return {
+      compactionId: typeof data.compactionId === 'string' ? data.compactionId : '',
+      seq: typeof data.seq === 'number' ? data.seq : 0,
+      messages,
+    };
+  }
+  return undefined;
+}
+
 /** Rebuild the issued model calls and their first delivered results before stale-view
  * replacement or compaction. The checkpoint also contains the final (undelivered)
- * tool result when execution stops before the next model request. */
-export function attachTranscriptUsage(messages: readonly TranscriptMessage[], transcript: readonly unknown[]): TranscriptMessage[] {
+ * tool result when execution stops before the next model request.
+ * `compacted` results were dropped before any model request saw them, so they stay undelivered. */
+export function attachTranscriptUsage(messages: readonly TranscriptMessage[], transcript: readonly unknown[], compacted?: readonly TranscriptMessage[]): TranscriptMessage[] {
   const results = new Map<string, TranscriptMessage>();
   const responses: Record<string, unknown>[] = [];
   const firstDelivery = new Map<string, string>();
@@ -321,6 +347,7 @@ export function attachTranscriptUsage(messages: readonly TranscriptMessage[], tr
       }
     }
   }
+  if (compacted) for (const message of compacted) remember(message);
   for (const message of messages) remember(message);
   if (!responses.length) return [...messages];
   const originalCalls = new Map(messages.flatMap(m => (m.toolCalls ?? []).map(call => [call.id, call] as const)));

@@ -177,7 +177,26 @@ export async function createRace(resource: string, timing: Timing, trial: { runI
     receipt = resultWithBoundary;
     await record('competitor_receipt', { result: resultWithBoundary });
   }
-  return { resource, timing, targetReadOrdinal, runId: trial.runId, record,
+  async function forcedCompaction() {
+    const saved = await load<{ compactionId: string; seq: number }>(join(trial.dir, 'forced-compaction.json'));
+    if (!saved) return undefined;
+    return { compactionId: saved.compactionId, seq: saved.seq };
+  }
+  async function requestForcedCompaction(p: { compactionId: string; seq: number; messages: { role: 'tool'; toolCallId: string; content: string }[] }): Promise<boolean> {
+    const wrote = await save(join(trial.dir, 'forced-compaction.json'), { data: p }, true);
+    if (!wrote) return false;
+    await record('forced_compaction_requested', { compactionId: p.compactionId, seq: p.seq });
+    return true;
+  }
+  async function noteCompaction(compactionId: string): Promise<void> {
+    const saved = await load<{ compactionId: string }>(join(trial.dir, 'forced-compaction.json'));
+    if (!saved || saved.compactionId !== compactionId) return;
+    const existing = await load<{ compactionId: string }>(join(trial.dir, 'forced-compaction-committed.json'));
+    if (existing !== undefined) return;
+    await save(join(trial.dir, 'forced-compaction-committed.json'), { data: { compactionId } });
+    await record('forced_compaction_committed', { compactionId });
+  }
+  return { resource, timing, targetReadOrdinal, runId: trial.runId, record, forcedCompaction, requestForcedCompaction, noteCompaction,
     readDecision: (key: string) => load<ReadDecision>(decisionFile(key)),
     async saveDecision(decision: ReadDecision) { await save(decisionFile(decision.key), { data: decision }); },
     readBoundaryConfirmed: () => load<boolean>(join(trial.dir, 'read-confirmed.json')),

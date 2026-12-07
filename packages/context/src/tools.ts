@@ -364,7 +364,26 @@ function described(tools: readonly ToolDef[] | undefined): ToolDef[] {
   return (tools ?? []).map(tool => ({ name: tool.name, description: tool.description ?? '', parameters: tool.parameters ?? {} }));
 }
 
-export function contextExtension(o: { store: ArtifactStore; mode: 'none' | 'compact' | 'reset'; offload: boolean; evidence?: EvidenceRegistry }, model: ModelClient): HarnessExtension {
+/** A caller's request for one compaction below the pressure threshold (write-staleness timing iii, B5.2di).
+ *  Called once per compact-mode preparation that has a keep-0 plan, after offload and the estimate, before the
+ *  pressure check. `compactionId` is the keep-0 plan's id; `seq` is checkpoint.nextSeq. True runs that compaction
+ *  in this preparation. */
+export type CompactionRequest = (p: { state: Readonly<SessionState>; compactionId: string; seq: number }) => Promise<boolean>;
+
+/** Room for a caller-requested compaction, computed before the callback so a tokenizer failure persists nothing. */
+async function forcedRoom(request: CompactionRequest, state: PreparedSessionState, modelName: string, window: { window: number; reserve: number }, estimate: number, model: ModelClient): Promise<{ compactionId: string; room: number } | undefined> {
+  const plan = compactionPlan(state, 'compact', 0);
+  if (!plan) return undefined;
+  const floor = compactionFloor(state, 0)!;
+  const tokensOf = async (messages: Message[]) => (await estimatePromptTokens({ model: modelName, messages, tools: described(state.toolDefs) }, model)).tokens;
+  const sizing: Sizing = { state, modelName, window, estimate, tokensOf };
+  const left = await leftOf(sizing, floor);
+  const room = Math.min(SUMMARY_MAX_BYTES, fitRoom(left, 0));
+  if (!(await request({ state, compactionId: plan.compactionId, seq: state.checkpoint.nextSeq }))) return undefined;
+  return { compactionId: plan.compactionId, room };
+}
+
+export function contextExtension(o: { store: ArtifactStore; mode: 'none' | 'compact' | 'reset'; offload: boolean; evidence?: EvidenceRegistry; requestCompaction?: CompactionRequest }, model: ModelClient): HarnessExtension {
   if (isHoldfastRegistry(o.evidence)) bindEvidenceSink(o.evidence.sink);
   const internalTools = (): Tool[] => {
     const tools: Tool[] = [];
@@ -393,10 +412,11 @@ export function contextExtension(o: { store: ArtifactStore; mode: 'none' | 'comp
       const window = modelWindow(modelName);
       if (!window) return state;
       const estimate = await estimatePromptTokens({ model: modelName, messages: state.checkpoint.messages, tools: described(state.toolDefs) }, model);
-      if (contextPressure(estimate.tokens, window.window, window.reserve) < 0.70) return state;
-      let keep = KEEP_VERBATIM;
-      let room = SUMMARY_MAX_BYTES;
-      if (o.mode === 'compact') {
+      const forced = o.mode === 'compact' && o.requestCompaction ? await forcedRoom(o.requestCompaction, state, modelName, window, estimate.tokens, model) : undefined;
+      if (forced === undefined && contextPressure(estimate.tokens, window.window, window.reserve) < 0.70) return state;
+      let keep = forced === undefined ? KEEP_VERBATIM : 0;
+      let room = forced === undefined ? SUMMARY_MAX_BYTES : forced.room;
+      if (o.mode === 'compact' && forced === undefined) {
         const tokensOf = async (messages: Message[]) => (await estimatePromptTokens({ model: modelName, messages, tools: described(state.toolDefs) }, model)).tokens;
         const sizing: Sizing = { state, modelName, window, estimate: estimate.tokens, tokensOf };
         const six = await keepSix(sizing);
@@ -414,6 +434,7 @@ export function contextExtension(o: { store: ArtifactStore; mode: 'none' | 'comp
         }
       }
       const planned = compactionPlan(state, o.mode, keep);
+      if (forced !== undefined && planned?.compactionId !== forced.compactionId) throw new Error('forced compaction plan changed');
       if (!planned) return state;
       if (state.preCompact && !(await state.preCompact({ compactionId: planned.compactionId, mode: o.mode }))) return state;
       if (isHoldfastRegistry(o.evidence) && bound(state)) {

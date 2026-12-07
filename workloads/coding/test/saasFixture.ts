@@ -61,6 +61,10 @@ async function admin(path: string, body?: unknown) {
   const text = await response.text();
   return { status: response.status, body: text ? JSON.parse(text) as Record<string, unknown> : null };
 }
+export async function resetWorld(): Promise<void> {
+  expect((await admin('/admin/reset', { world: sampleWorld() })).status).toBe(200);
+}
+
 export async function world(): Promise<World> {
   const result = await admin('/admin/state');
   expect(result.status).toBe(200);

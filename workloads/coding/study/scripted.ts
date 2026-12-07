@@ -34,12 +34,27 @@ function accounting(usage: Usage, runId: string | undefined, callId: string | un
   };
 }
 
-export async function loadScript(path: string): Promise<ScriptTurn[]> {
+export async function loadScriptFile(path: string): Promise<{ turns: ScriptTurn[]; compaction?: 'cite-assistant' }> {
   const body = await readJson(path);
   if (!body || typeof body !== 'object' || !Array.isArray((body as { turns?: unknown }).turns)) {
     throw new Error('invalid trial spec: script turns');
   }
-  return (body as { turns: ScriptTurn[] }).turns;
+  const compaction = (body as { compaction?: unknown }).compaction;
+  if (compaction !== undefined && compaction !== 'cite-assistant') throw new Error('invalid trial spec: script compaction');
+  const turns = (body as { turns: ScriptTurn[] }).turns;
+  return compaction === 'cite-assistant' ? { turns, compaction: 'cite-assistant' } : { turns };
+}
+
+export async function loadScript(path: string): Promise<ScriptTurn[]> {
+  return (await loadScriptFile(path)).turns;
+}
+
+function citedAssistant(messages: readonly { content: string }[]): string {
+  for (const message of messages) {
+    const hash = /\[#([a-f0-9]{64})\] assistant/.exec(message.content)?.[1];
+    if (hash) return hash;
+  }
+  throw new Error('script compaction cite missing');
 }
 
 async function markWaiting(trialDir: string): Promise<void> {
@@ -55,6 +70,7 @@ async function markWaiting(trialDir: string): Promise<void> {
 /** Replay a JSON turn list. Compaction calls do not consume a turn. A named point waits on the gate file. */
 export function scriptedModel(options: {
   turns: readonly ScriptTurn[];
+  compaction?: 'cite-assistant';
   gate: TrialGate | null;
   trialDir: string;
   hostSignal: AbortSignal;
@@ -74,7 +90,10 @@ export function scriptedModel(options: {
       });
       if (opts.call_id?.includes(':compact:')) {
         const usage = { input: 1, output: 1 };
-        const chunk: ChatChunk = { text: 'compacted', usage, accounting: accounting(usage, opts.run_id, opts.call_id) };
+        const text = options.compaction === 'cite-assistant'
+          ? JSON.stringify({ decisions: [{ text: 'Earlier turns were summarised.', cites: [citedAssistant(request.messages)] }], unresolvedItems: [] })
+          : 'compacted';
+        const chunk: ChatChunk = { text, usage, accounting: accounting(usage, opts.run_id, opts.call_id) };
         await appendJsonl(transcript, { kind: 'response', call_id: opts.call_id ?? null, text: chunk.text, compact: true, usage });
         yield chunk;
         return;

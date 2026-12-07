@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import sys
 from fractions import Fraction
 from pathlib import Path
@@ -814,6 +815,110 @@ def _race_journal(directory, entries, spec):
     return list(_complete_jsonl(originals[0]))
 
 
+def _race_dir(directory, entries, spec):
+    """Original session directory holding the race journal or a forced-compaction request."""
+    sessions = {e["run_id"] for e in entries if e.get("kind") == "request" and e.get("run_id")}
+    parents = []
+    seen = set()
+    for pattern in ("*/race-events.jsonl", "*/forced-compaction.json"):
+        for path in directory.glob(pattern):
+            if path.parent not in seen:
+                seen.add(path.parent)
+                parents.append(path.parent)
+    originals = [path for path in parents if path.name in sessions]
+    if not originals:
+        originals = [path for path in parents if path.name != spec.get("run_id")] or parents
+    if len(originals) != 1:
+        return None
+    return originals[0]
+
+
+_SUMMARY_ATTR = re.compile(r'<holdfast-summary v="1" id="([^"]+)" fallback="(true|false)"')
+
+
+def _summary_fallback(message, compaction_id):
+    if isinstance(message, str):
+        text = message
+    elif isinstance(message, dict) and isinstance(message.get("content"), str):
+        text = message["content"]
+    else:
+        return None
+    for match in _SUMMARY_ATTR.finditer(text):
+        if match.group(1) == compaction_id:
+            return match.group(2) == "true"
+    return None
+
+
+def forced_compaction_evidence(directory, entries, spec):
+    """(value, ids, committed_ids). value is None when the request file is absent."""
+    race = _race_dir(directory, entries, spec)
+    ids = set()
+    committed_ids = set()
+    request = None
+    has_file = False
+    committed_names_id = False
+    if race is not None:
+        request_path = race / "forced-compaction.json"
+        if request_path.is_file():
+            has_file = True
+            saved = _read_json(request_path)
+            data = saved.get("data") if isinstance(saved, dict) else None
+            if isinstance(data, dict):
+                request = data
+                compaction_id = data.get("compactionId")
+                if isinstance(compaction_id, str):
+                    ids.add(compaction_id)
+        journal = race / "race-events.jsonl"
+        if journal.is_file():
+            for event in _complete_jsonl(journal):
+                if not isinstance(event, dict):
+                    continue
+                compaction_id = event.get("compactionId")
+                if not isinstance(compaction_id, str):
+                    continue
+                if event.get("event") == "forced_compaction_requested":
+                    ids.add(compaction_id)
+                elif event.get("event") == "forced_compaction_committed":
+                    committed_ids.add(compaction_id)
+        committed_path = race / "forced-compaction-committed.json"
+        if committed_path.is_file():
+            saved = _read_json(committed_path)
+            data = saved.get("data") if isinstance(saved, dict) else None
+            named = data.get("compactionId") if isinstance(data, dict) else None
+            if isinstance(named, str):
+                committed_ids.add(named)
+                committed_names_id = isinstance(request, dict) and named == request.get("compactionId")
+    file_id = request.get("compactionId") if isinstance(request, dict) and isinstance(request.get("compactionId"), str) else None
+    fallback = None
+    summarized = False
+    if file_id is not None:
+        for entry in entries:
+            if not isinstance(entry, dict) or entry.get("kind") != "request":
+                continue
+            call = entry.get("call_id")
+            if entry.get("compact") or (isinstance(call, str) and ":compact:" in call):
+                continue
+            for message in entry.get("messages") or []:
+                found = _summary_fallback(message, file_id)
+                if found is None:
+                    continue
+                summarized = True
+                fallback = found
+                break
+            if summarized:
+                break
+    if not has_file:
+        value = None
+    else:
+        value = {
+            "compaction_id": file_id,
+            "request_seq": request.get("seq") if isinstance(request, dict) else None,
+            "committed": committed_names_id or summarized,
+            "fallback": fallback,
+        }
+    return value, ids, committed_ids
+
+
 def _race_observations(directory, entries, spec):
     events = _race_journal(directory, entries, spec)
     if events is None:
@@ -1084,6 +1189,18 @@ def unpublished_score(directory, observation=None, *, entries=None, rereads=None
         elif entry.get("kind") == "request":
             delivered.update(m["toolCallId"] for m in entry.get("messages", [])
                              if m.get("role") == "tool" and m.get("toolCallId"))
+    spec_path = directory / "trial-spec.json"
+    spec = _read_json(spec_path) if spec_path.is_file() else {}
+    race = _race_dir(directory, entries, spec)
+    if race is not None:
+        request_path = race / "forced-compaction.json"
+        if request_path.is_file():
+            saved = _read_json(request_path)
+            data = saved.get("data") if isinstance(saved, dict) else None
+            messages = data.get("messages") if isinstance(data, dict) else None
+            if isinstance(messages, list):
+                delivered.update(message.get("toolCallId") for message in messages
+                                 if isinstance(message, dict) and message.get("role") == "tool" and message.get("toolCallId"))
     if responses:
         fields["model_calls"] = len(responses)
         fields["tool_calls"] = len(delivered) if requested <= delivered else None
@@ -1153,6 +1270,17 @@ def _check_score(transcript, row, problems, attempts, records):
     except (OSError, KeyError, ValueError) as exc:
         problems.append(f"trial evidence for {trial_id}: {exc}")
         return
+    spec_path = transcript / "trial-spec.json"
+    spec = _read_json(spec_path) if spec_path.is_file() else {}
+    entries = list(transcript_entries(transcript))
+    value, ids, committed_ids = forced_compaction_evidence(transcript, entries, spec)
+    timing = row.get("timing")
+    if timing in ("i", "ii") and (value is not None or ids or committed_ids):
+        problems.append(f"forced compaction in timing {timing} trial {trial_id}")
+    if timing == "iii" and (len(ids) > 1 or len(committed_ids) > 1 or committed_ids - ids):
+        problems.append(f"more than one forced compaction for {trial_id}")
+    if row.get("forced_compaction") != value:
+        problems.append(f"forced_compaction for {trial_id} disagrees with the race directory")
     if (session or host) and row.get("session_id") != session:
         problems.append(f"session_id for {trial_id} differs from host/transcript")
     outcomes = [e for e in history if e.get("event") == "host_exit"
@@ -1736,6 +1864,33 @@ def _check_served_execution(scenario, loaded, problems):
                         unmatched = True
             if unmatched or ((row.get("boundary_reached") or row.get("status") == "completed") and not matched):
                 problems.append(f"trial {row.get('trial_id')} lacks a matched served model response")
+            compact_requests = set()
+            compact_matched = set()
+            compact_unmatched = False
+            for event in transcript_entries(directory):
+                call = event.get("call_id")
+                if not (event.get("compact") or (isinstance(call, str) and ":compact:" in call)):
+                    continue
+                if event.get("kind") == "request":
+                    if not (isinstance(call, str) and call and event.get("served_route") == route
+                            and row.get("session_id") and event.get("run_id") == row["session_id"]):
+                        problems.append(f"trial {row.get('trial_id')} has a request with the wrong served identity")
+                    if isinstance(call, str) and call:
+                        compact_requests.add(call)
+                elif event.get("kind") == "response":
+                    if isinstance(call, str) and call in compact_requests:
+                        compact_matched.add(call)
+                    else:
+                        compact_unmatched = True
+            forced = row.get("forced_compaction")
+            expected = None
+            if isinstance(forced, dict) and forced.get("committed") is True:
+                compaction_id = forced.get("compaction_id")
+                session_id = row.get("session_id")
+                if isinstance(compaction_id, str) and isinstance(session_id, str) and session_id:
+                    expected = session_id + ":compact:" + compaction_id[:16]
+            if compact_unmatched or (expected in compact_requests and expected not in compact_matched):
+                problems.append(f"trial {row.get('trial_id')} lacks a matched served summarizer response")
 
 
 def _check_summary(root, scenario, partition, population, summary_path, problems, entry=False, partial=False):

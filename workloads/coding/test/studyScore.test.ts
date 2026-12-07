@@ -400,3 +400,59 @@ test('missing usage on a delivered re-read stays unknown', () => {
   expect(scored.forced_rereads).toBe(1);
   expect(scored.reread_tokens).toBeNull();
 });
+
+const caseResource = 'sfdc://Case/500';
+
+test('S1 replays a read that was compacted before any model request saw it', () => {
+  const readMessage = { role: 'tool', toolCallId: 'c1', content: '{"records":[{"Id":"500","Status":"New"}]}' };
+  const summary = { role: 'user', content: '<holdfast-summary v="1" id="abc" fallback="true">Earlier turns were summarised.</holdfast-summary>' };
+  const write = { role: 'assistant', content: 'write', toolCalls: [{ id: 'c2', name: 'salesforce.update_case_status', args: { case_id: '500', status: 'Closed' } }] };
+  const writeResult = { role: 'tool', toolCallId: 'c2', content: '{"error":"REREAD_CHANGED"}' };
+  const checkpoint = [{ role: 'user', content: 'update the case' }, summary, write, writeResult];
+  const transcript = [
+    { kind: 'response', call_id: 's:0', toolCalls: [{ id: 'c1', name: 'salesforce.query', args: { soql: "SELECT Status FROM Case WHERE Id = '500'" } }], text: 'read', usage: { input: 10, output: 4 } },
+    { kind: 'request', call_id: 's:compact:abcdef', messages: [readMessage] },
+    { kind: 'response', call_id: 's:compact:abcdef', text: 'compacted' },
+    { kind: 'request', call_id: 's:2', messages: [summary] },
+    { kind: 'response', call_id: 's:2', toolCalls: write.toolCalls, text: 'write', usage: { input: 20, output: 4 } },
+  ];
+  const evidence = [{ toolCallId: 'c1', resourceUri: caseResource, version: 'v1', capturedSeq: 1 }];
+  const race = [
+    { event: 'competitor_receipt', target: caseResource },
+    { event: 'reread', expected: 'v1', observed: 'v2', callId: 'c2', target: caseResource },
+    { event: 'write_withheld', callId: 'c2' },
+  ];
+  const without = eventsFromTranscript(attachTranscriptUsage(checkpoint, transcript), evidence, race, caseResource);
+  expect(without.some(event => event.kind === 'read')).toBe(false);
+  const replay = attachTranscriptUsage(checkpoint, transcript, [readMessage]);
+  expect(replay.find(message => message.toolCallId === 'c1')).toMatchObject({ content: readMessage.content, delivered: false, deliveredTokens: null });
+  const events = eventsFromTranscript(replay, evidence, race, caseResource);
+  expect(events.filter(event => event.kind === 'read')).toEqual([
+    expect.objectContaining({ version: 'v1', delivered: false, tokens: null }),
+  ]);
+  expect(events.find(event => event.kind === 'conflict' || event.kind === 'write')?.basis_version).toBe('v1');
+  const scored = scoreTrial(assembleScoreInput({
+    trial_id: 'write-02/W0/iii', scenario: 'saas', arm: 'W0', timing: 'iii', status: 'error', cause: null, terminal: 'error',
+    receipt: { timing: 'iii', before: 'v1', after: 'v2', actor: 'competitor' },
+    saas: { expect: { clean: { Status: 'Closed' }, raced: { Status: 'Open' } }, mutation: { Status: 'Closed' }, final_record: null, agent_write_applied: false },
+    coding: null, events, usage: emptyUsage(), wall_s: 1, started_at: '2026-12-03T00:00:00.000Z', ended_at: '2026-12-03T00:00:01.000Z',
+  }));
+  expect(scored.extra_rereads).toBe(1);
+  expect(scored.forced_rereads).toBe(1);
+});
+
+test('S2 a tool result that was sent in a request keeps that copy', () => {
+  const sent = { role: 'tool', toolCallId: 'c1', content: 'SENT' };
+  const transcript = [
+    { kind: 'response', call_id: 'a', toolCalls: [{ id: 'c1', name: 'salesforce.query', args: { soql: 'SELECT Status FROM Case WHERE Id = \'500\'' } }], usage: { input: 10, output: 2 } },
+    { kind: 'request', call_id: 'b', messages: [sent] },
+    { kind: 'response', call_id: 'b', usage: { input: 12, output: 1 } },
+  ];
+  const checkpoint = [{ role: 'tool', toolCallId: 'c1', content: 'OTHER' }];
+  const compacted = [{ role: 'tool', toolCallId: 'c1', content: 'COMPACTED' }];
+  const first = attachTranscriptUsage(checkpoint, transcript);
+  const second = attachTranscriptUsage(checkpoint, transcript, compacted);
+  const kept = first.find(message => message.toolCallId === 'c1');
+  expect(kept).toMatchObject({ content: 'SENT', delivered: true });
+  expect(second.find(message => message.toolCallId === 'c1')).toMatchObject({ content: kept?.content, delivered: true });
+});

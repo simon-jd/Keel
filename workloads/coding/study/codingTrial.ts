@@ -25,6 +25,7 @@ import { installSessionSchema } from '../../../packages/executor/src/sessionSche
 import { composeSessions } from '../../../packages/executor/src/sessions.js';
 import type { Operation, WorkspaceBinding } from '../../../packages/executor/src/types.js';
 import { guardHooks } from '../../../packages/hooks/src/builtin/guard.js';
+import { forcedCompaction } from '../../common/forcedCompaction.js';
 import { createRace } from '../../common/race.js';
 import { createCodingLoop } from '../loop.js';
 import { forgeExpectation, readVerification } from '../verification.js';
@@ -36,7 +37,7 @@ import { trialModel, trialSampling } from './model.js';
 import { killDescendants } from './proc.js';
 import { publishHostFiles, type HostResultBody, type ReleasedWorkspace } from './publish.js';
 import {
-  assembleScoreInput, attachTranscriptUsage, emptyUsage, errorPathReceipt, eventsFromTranscript, receiptFromRace, stampCompetitor,
+  assembleScoreInput, attachTranscriptUsage, emptyUsage, errorPathReceipt, eventsFromTranscript, readForcedCompaction, receiptFromRace, stampCompetitor,
   usageFromCheckpoint, type CodingScoreParts, type EvidenceLike, type ScoreInput,
 } from './score.js';
 import { parseTrialSpec, specPathFromArgv } from './spec.js';
@@ -207,6 +208,7 @@ async function main(): Promise<void> {
   const binding: WorkspaceBinding = { tenantId: coding.tenant, runId: coding.run_id, workspaceId: coding.workspace_id, epoch: 1 };
 
   const resource = 'file://' + binding.workspaceId + '/' + coding.path.split('/').map(encodeURIComponent).join('/');
+  let forcedMessages: readonly { toolCallId?: string }[] | undefined;
   const blank = async (cause: string, terminal: string): Promise<ScoreInput> => {
     let receipt = null;
     try {
@@ -215,7 +217,9 @@ async function main(): Promise<void> {
       process.stderr.write(`race receipt unreadable: ${error instanceof Error ? error.message : String(error)}\n`);
       receipt = null;
     }
-    const messages = attachTranscriptUsage([], await readJsonl(join(spec.trial_dir, 'transcript.jsonl')));
+    const compacted = (await readForcedCompaction([join(spec.trial_dir, coding.run_id)]))?.messages;
+    forcedMessages = compacted;
+    const messages = attachTranscriptUsage([], await readJsonl(join(spec.trial_dir, 'transcript.jsonl')), ...(compacted ? [compacted] : []));
     const race = await readJsonl(join(spec.trial_dir, coding.run_id, 'race-events.jsonl'));
     const events = eventsFromTranscript(messages, [], race, resource, coding.path, new Map());
     return assembleScoreInput({
@@ -229,7 +233,7 @@ async function main(): Promise<void> {
   const publish = async (score: ScoreInput, result: HostResultBody, code: number): Promise<void> => {
     if (published) return;
     published = true;
-    await publishHostFiles(spec.trial_dir, score, result);
+    await publishHostFiles(spec.trial_dir, score, result, ...(forcedMessages ? [forcedMessages] : []));
     await Promise.race([
       (async () => {
         await sessionHost?.close().catch(() => undefined);
@@ -335,8 +339,10 @@ async function main(): Promise<void> {
       capabilities: [] as string[],
     };
     const guardExtension: HarnessExtension = { name: 'guard', hooks: [] };
+    const requestCompaction = spec.timing === 'iii' ? forcedCompaction({ race, registry, runId: coding.run_id }) : undefined;
     const context = contextExtension({
       store: createPostgresArtifactStore(url), mode: profile.context, offload: profile.offload, evidence: registry,
+      ...(requestCompaction ? { requestCompaction } : {}),
     }, model);
     const { recipe, adapters } = createCodingLoop({
       assignment: request, task, recipeVersion: POLICY, profile, model, sampling: trialSampling(spec),
@@ -411,7 +417,9 @@ async function main(): Promise<void> {
     let readError: unknown = null;
     let verification: CodingScoreParts['verification'] = 'unverified';
     const rawMessages = Array.isArray(checkpoint?.messages) ? checkpoint.messages as { role?: string; content?: string; toolCallId?: string; toolCalls?: { id?: string; name?: string; args?: unknown }[] }[] : [];
-    const messages = attachTranscriptUsage(rawMessages, await readJsonl(join(spec.trial_dir, 'transcript.jsonl')));
+    const compacted = (await readForcedCompaction([join(spec.trial_dir, spec.run_id)]))?.messages;
+    forcedMessages = compacted;
+    const messages = attachTranscriptUsage(rawMessages, await readJsonl(join(spec.trial_dir, 'transcript.jsonl')), ...(compacted ? [compacted] : []));
     if (!sigterm) {
       try { content = await fileContent(executor, binding, sourceId, profileId, coding.path); }
       catch (error) {

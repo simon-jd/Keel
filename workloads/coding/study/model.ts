@@ -4,7 +4,7 @@ import { createRouter } from 'models/router';
 import type { ChatChunk, ModelClient } from 'models/types';
 import { DEFAULT_SAMPLING, type Sampling } from 'runtime/profiles';
 import { appendJsonl } from './io.js';
-import { loadScript, scriptedModel } from './scripted.js';
+import { loadScriptFile, scriptedModel } from './scripted.js';
 import type { TrialSpec } from './spec.js';
 
 export function trialSampling(spec: TrialSpec): Sampling {
@@ -52,7 +52,11 @@ export async function trialModel(spec: TrialSpec, hostSignal: AbortSignal, onRun
   if (spec.model.kind === 'scripted') {
     const script = spec.model.script;
     if (!script) throw new Error('invalid trial spec: scripted model requires a script');
-    return scriptedModel({ turns: await loadScript(script), gate: spec.gate, trialDir: spec.trial_dir, hostSignal, onRun });
+    const loaded = await loadScriptFile(script);
+    return scriptedModel({
+      turns: loaded.turns, ...(loaded.compaction ? { compaction: loaded.compaction } : {}),
+      gate: spec.gate, trialDir: spec.trial_dir, hostSignal, onRun,
+    });
   }
   const token = spec.model.token_file ? (await readFile(spec.model.token_file, 'utf8')).trim() : '';
   const routed = createRouter({
