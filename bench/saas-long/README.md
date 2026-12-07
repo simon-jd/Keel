@@ -88,3 +88,33 @@ python3 scripts/gpu_run.py --local-only --serve-model qwen3-8b-awq --timeout-sec
 - `run_deepagents.py` runs LangChain Deep Agents (versions pinned in `deepagents.lock`, checked at start) against the same endpoint, model settings, fixtures and MCP servers. It reaches the servers through the host's gateway, which serves the same tool names, descriptions and schemas and forwards every call through the real server with a one-call approval. Deep Agents keeps its default prompt and middleware. Its model profile declares the endpoint's input limit (32,768 tokens less 4,096 for output) so its summarisation can trigger.
 - Both write `results.jsonl` (one row per task, failures included; finished tasks are skipped on a rerun), `attempts.jsonl` (a line each time a task starts), `summary.json` (`score.score` plus the denominator, `rows`, `complete`, the tasks started more than once as `retried`, and identities), `run.json` and a gzipped transcript per task. An error of the runner or the stack during a task (a failed resume, a failed cancel, a failed fixture reset, the API going away) still writes that task's row, with status `ERROR` and the error code as its failure reason, and stops the run; a rerun skips the task like any other finished one. Deep Agents returns a tool error to the model as the tool's result, so the two harnesses differ there. `run_holdfast.py` also keeps the model-call spans and the raw model output (`model-io.jsonl`); Deep Agents calls the endpoint itself, so its transcript holds its messages and per-call usage. The default output directory is `~/Desktop/holdfast-data/eval/saas-long/<split>/<profile>/`.
 
+### Model route, generated splits and the follow-up summary
+
+Both runners take `--route qwen3-8b-awq|qwen3-14b-awq` (default `qwen3-8b-awq`, the route of the registered A5 runs).
+Before any task they read `/v1/models` from the wrapper's endpoint and stop with `SERVED_MODEL_MISMATCH` unless
+`keel-local` is served from that route's model (`services/bench-adapters/local_models.py`); `run.json` records the route,
+model name, revision and served root. The check compares only the served `root`, the checkpoint name vLLM reports, so it
+cannot tell routes that serve the same checkpoint apart (`qwen3-14b-awq` and `qwen3-14b-awq-thinking`), and the recorded
+revision comes from the route table, not from the server: start the wrapper with `--serve-model` set to the same key as
+`--route`. Other routes get their own default directory,
+`~/Desktop/holdfast-data/eval/saas-long/<split>/<route>/<profile>/`, and a results directory recorded for another route
+or another split manifest is refused (`OUT_IDENTITY_MISMATCH`) instead of resumed.
+
+`--split-dir DIR` (with `--out`, instead of `--split` or `--dry-run`) runs a split written by
+`.tools/bench-venv/bin/python -B bench/saas-long/generate.py --split test --seed N --out DIR` (the generator needs the
+bench venv's `tokenizers` and its own directory on the import path, so not `-I`). Every `MANIFEST.sha256` entry is
+checked against the files first, and an unlisted, missing or changed file stops the run (`SPLIT_MANIFEST_MISMATCH`).
+`run.json` and `summary.json` record the resolved directory as `split_dir` next to `split_manifest_sha256`.
+
+```bash
+python3 scripts/gpu_run.py --local-only --serve-model qwen3-14b-awq --timeout-seconds 14400 -- \
+  /usr/bin/python3 -I -B bench/saas-long/run_holdfast.py --route qwen3-14b-awq --split dev --profile C2 --out <raw dir>
+/usr/bin/python3 -IB bench/saas-long/followup_summary.py build <raw dir>... --out summary.json
+/usr/bin/python3 -IB bench/saas-long/followup_summary.py check summary.json
+```
+
+`followup_summary.py build` reports, per raw directory, the route, revision, profile, split manifest, git SHA, task
+count, `score.score` and a Wilson 95% interval for the success rate. It refuses a directory whose `run.json` lines
+disagree on any of these or whose rows are not exactly one per listed task. `check` recomputes every entry from the raw
+directories the summary names and fails on any difference.
+

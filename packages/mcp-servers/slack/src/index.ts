@@ -11,8 +11,12 @@ export const postMessageSchema = z.object({
   text: z.string().min(1).max(39000)
 }).strict();
 export const searchMessagesSchema = z.object({
-  query: z.string().min(1).max(1000)
+  query: z.string().min(1).max(1000),
+  cursor: z.string().regex(/^(0|[1-9][0-9]{0,4})$/).optional(),
 }).strict();
+/** Provider page sizes tried for one model-visible page, largest first; each must divide the page's offset. */
+const PAGE_COUNTS = [20, 10, 5, 2, 1] as const;
+const SEARCH_DESCRIPTION = 'Searches Slack messages. query is plain text matched against message text; to search one channel put in:<channel> inside query, by channel name or id, with or without # (for example: release notes in:#general). There is no channel argument. Results come in pages: when a result has next_cursor, call again with the same query and cursor set to that value to get the next page.';
 const object = z.record(z.string(), z.unknown());
 const writerSchema = z.object({
   user_id: z.string().min(1), team_id: z.string().min(1)
@@ -27,7 +31,7 @@ const matchSchema = z.object({
 const searchSchema = z.object({
   messages: z.object({
     matches: z.array(matchSchema),
-    paging: z.object({ pages: z.number().int().nonnegative() })
+    paging: z.object({ pages: z.number().int().nonnegative(), total: z.number().int().nonnegative().optional() })
   })
 });
 const marker = (key: string) => `[holdfast-action:${key}]`;
@@ -104,6 +108,35 @@ export function slackTools(oauth: OAuthService, options: {
       messages, truncated: pages > 10
     };
   }
+  /**
+   * One model-visible page starting at `offset`. Uses Slack's own count/page, so each provider request starts at an
+   * offset divisible by its count; a count whose response is unavailable (for example over the generic body cap)
+   * is retried with the next smaller count. Any other error is returned at once.
+   */
+  async function searchPage(tenant: string, query: string, offset: number, signal: AbortSignal) {
+    let failure: unknown;
+    for (const count of PAGE_COUNTS) {
+      if (offset % count !== 0) continue;
+      if (signal.aborted) break;
+      const page = offset / count + 1;
+      try {
+        const result = searchSchema.parse(await call(tenant, 'search.messages', 'search:read', {
+          query, count, page, highlight: false
+        }, signal));
+        const more = page < result.messages.paging.pages;
+        return {
+          messages: result.messages.matches,
+          ...(result.messages.paging.total === undefined ? {} : { total: result.messages.paging.total }),
+          truncated: more,
+          ...(more ? { next_cursor: String(offset + count) } : {}),
+        };
+      } catch (error) {
+        if (!(error instanceof Error) || error.message !== 'PROVIDER_UNAVAILABLE') throw error;
+        failure = error;
+      }
+    }
+    throw failure instanceof Error ? failure : Error('PROVIDER_UNAVAILABLE');
+  }
   return [
     {
       name: 'post_message',
@@ -145,11 +178,13 @@ export function slackTools(oauth: OAuthService, options: {
     },
     {
       name: 'search_messages',
+      description: SEARCH_DESCRIPTION,
       schema: searchMessagesSchema,
       scopes: ['search:read'],
       write: false,
       execute: async (raw, tenant, signal) => {
-        const found = await search(tenant, searchMessagesSchema.parse(raw).query, signal);
+        const args = searchMessagesSchema.parse(raw);
+        const found = await searchPage(tenant, args.query, Number(args.cursor ?? '0'), signal);
         const items = found.messages.flatMap(message => {
           const channel = message.channel.id;
           const version = message.edited?.ts ?? message.ts;

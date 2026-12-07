@@ -90,7 +90,7 @@ export function salesforceTools(oauth: OAuthService, options: SalesforceOptions)
     }).strict();
     return [
         {
-            name: 'query', schema: querySchema, scopes: ['api'], write: false, description: 'Read-only SOQL: simple fields on one allowlisted object, scalar WHERE comparisons with AND/OR, ORDER BY and LIMIT. Relationships, functions, subqueries and all other grammar are rejected. Maximum ten pages.', execute: async (raw, tenant, signal) => {
+            name: 'query', schema: querySchema, scopes: ['api'], write: false, description: "Read-only SOQL: simple fields on one allowlisted object, scalar WHERE comparisons with AND/OR, ORDER BY and LIMIT. Relationships, functions, subqueries and all other grammar are rejected. Maximum ten pages. To read several records in one call, combine comparisons with OR, for example WHERE Id = '<first id>' OR Id = '<second id>'; IN lists are not supported.", execute: async (raw, tenant, signal) => {
                 const args = querySchema.parse(raw);
                 const allowed = config(tenant).objects;
                 const parsed = assertAllowedSoql(args.soql, allowed);

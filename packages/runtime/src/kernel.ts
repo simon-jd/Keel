@@ -38,6 +38,8 @@ export interface HarnessExtension {
   hooks?: Hook[];
   systemPromptSection?(s: SessionState): string;
   prepareContext?(s: SessionState): Promise<SessionState>;
+  /** A corrective sentence for a call to `name`, which this turn did not offer (loop mode only). */
+  unknownToolHint?(name: string): string | undefined;
 }
 export interface HarnessConfig {
   profile: Profile;
@@ -105,6 +107,72 @@ const LEGACY_PROFILE: Profile = {
 const EMPTY_PROVENANCE = (): ProvenanceIndex => ({ freeText: [], freeIds: [], structured: [], structuredIds: [] });
 type Step = { seq: number; kind: string; payload: unknown; status: string };
 type ActionSnap = { status: string; resultJson: unknown };
+
+/**
+ * Codes a failed external call may show the model: the codes a Holdfast MCP server sends for a failed tool call
+ * (mcp-common server.ts safeCodes), its fallback TOOL_ERROR, and the pool's generic MCP_CALL_FAILED. Anything else
+ * becomes TOOL_ERROR, so no provider body, credential or stack text reaches a message.
+ */
+export const TOOL_FAILURE_CODES: ReadonlySet<string> = new Set([
+  'APPROVAL_REQUIRED', 'TOOL_DENIED', 'SCOPE_MISSING', 'IDENTITY_MISMATCH',
+  'REPOSITORY_DENIED', 'ACTION_UNKNOWN', 'BINDING_MISMATCH', 'PROVIDER_UNAVAILABLE',
+  'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE', 'PRECONDITION_FAILED',
+  'TOOL_ERROR', 'MCP_CALL_FAILED',
+]);
+export function toolFailureCode(error: unknown): string {
+  if (!(error instanceof Error)) return 'TOOL_ERROR';
+  const head = error.message.split(':', 1)[0] ?? '';
+  return TOOL_FAILURE_CODES.has(head) ? head : 'TOOL_ERROR';
+}
+const READ_FAILURE_TEXT = 'The call failed and changed nothing. You can retry it, change the arguments, or continue without this result.';
+export function readFailureContent(code: string): string {
+  return canonical({ error: code, message: READ_FAILURE_TEXT });
+}
+/**
+ * Set by McpClientPool on the tools whose server marks them readOnlyHint (registered symbol, so mcp-common needs no
+ * runtime import of this module). Only these tools return a failed call to the model.
+ */
+export const RETURNS_READ_FAILURE: unique symbol = Symbol.for('holdfast.tool.returnsReadFailure');
+/** requiresApproval's write-verb test alone: the appended read word satisfies its read-verb clause. */
+function namesWriteVerb(tool: Tool): boolean {
+  return requiresApproval({ ...tool, name: `${tool.name}.read`, sideEffect: false });
+}
+function returnsReadFailure(tool: Tool, internal: boolean): boolean {
+  return !internal && tool.sideEffect === false && (tool as { [RETURNS_READ_FAILURE]?: unknown })[RETURNS_READ_FAILURE] === true && !namesWriteVerb(tool);
+}
+/** The stored code of a FAILED action written by the read-failure path, if the row carries exactly that record. */
+function readFailureRecord(value: unknown): string | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  const keys = Object.keys(record).sort();
+  if (keys.length !== 2 || keys[0] !== 'error' || keys[1] !== 'readOnly' || record.readOnly !== true) return undefined;
+  return typeof record.error === 'string' && TOOL_FAILURE_CODES.has(record.error) ? record.error : undefined;
+}
+const UNKNOWN_HINT_CHARS = 1000;
+const UNKNOWN_LIST_NAMES = 40;
+const UNKNOWN_LIST_CHARS = 2000;
+/** Content of the tool message for a call whose name this turn did not offer (A5.6-fix item 2a). */
+function unknownToolContent(name: string, offered: readonly Tool[], extensions: readonly HarnessExtension[]): string {
+  for (const extension of extensions) {
+    let hint: string | undefined;
+    try { hint = extension.unknownToolHint?.(name); } catch { hint = undefined; }
+    if (typeof hint === 'string' && hint.length > 0 && hint.length <= UNKNOWN_HINT_CHARS) return JSON.stringify({ error: 'UNKNOWN_TOOL', message: hint });
+  }
+  const searchable = offered.some(tool => tool.name === 'search_tools');
+  const head = 'This tool name is not offered in this session. Call one of these tools: ';
+  const tail = searchable ? ', or call search_tools to find a tool that is not listed.' : '.';
+  const names: string[] = [];
+  for (const tool of offered) {
+    if (names.length >= UNKNOWN_LIST_NAMES) break;
+    const rest = offered.length - names.length - 1;
+    const next = [...names, tool.name].join(', ');
+    if ((head + next + (rest > 0 ? `, and ${rest} more` : '') + tail).length > UNKNOWN_LIST_CHARS) break;
+    names.push(tool.name);
+  }
+  const more = offered.length - names.length;
+  const listed = names.length ? names.join(', ') : 'none';
+  return JSON.stringify({ error: 'UNKNOWN_TOOL', message: `${head}${listed}${more > 0 ? `, and ${more} more` : ''}${tail}` });
+}
 type Gate = { stop: true } | { stop: false; decision: HookDecision };
 type Outcome = { decision: HookDecision; trail: HookTrailEntry[] };
 
@@ -384,7 +452,18 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
             } else if (lookup !== 'absent') return finish('NEEDS_APPROVAL', 'ACTION_UNKNOWN', internal ? {} : { approval: binding });
             else action = undefined;
           }
-          if (action?.status === 'FAILED') return finish('FAILED', 'TOOL_ERROR');
+          const commitReadFailure = async (code: string, args: unknown): Promise<void> => {
+            checkpoint.messages.push({ role: 'tool', content: readFailureContent(code), toolCallId: pending.id });
+            checkpoint.pending.shift();
+            await writer.save(checkpoint, 'RUNNING', { seq: pending.seq, kind: 'tool', payload: { id: pending.id, name: pending.name, args, error: code }, status: 'FAILED' });
+          };
+          if (action?.status === 'FAILED') {
+            const stored = tool && returnsReadFailure(tool, internal) ? readFailureRecord(action.resultJson) : undefined;
+            if (stored === undefined) return finish('FAILED', 'TOOL_ERROR');
+            await commitReadFailure(stored, pending.args);
+            if (signal.aborted) return finish('FAILED', 'CANCELLED');
+            continue;
+          }
           let result: unknown = action?.resultJson;
           if (!action) {
             if (!tool) return finish('FAILED', 'UNKNOWN_TOOL');
@@ -415,6 +494,15 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
                   } catch { return finish('NEEDS_APPROVAL', 'ACTION_UNKNOWN', { approval: binding }); }
                   checkpoint.messages.push(message);
                   checkpoint.pending.shift();
+                  continue;
+                }
+                if (returnsReadFailure(tool, internal) && !signal.aborted) {
+                  // A failed read changed nothing: record the code on the action first, so a replay after a crash
+                  // answers with the same message and never runs this key again.
+                  const code = toolFailureCode(error);
+                  await writer.markAction(runKey, 'FAILED', { error: code, readOnly: true });
+                  await commitReadFailure(code, execArgs);
+                  if (signal.aborted) return finish('FAILED', 'CANCELLED');
                   continue;
                 }
                 const ambiguous = requiresApproval(tool);
@@ -558,7 +646,13 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
         }
         if (invalidCode) {
           checkpoint.messages.push({ role: 'assistant', content: response.text ?? '', toolCalls: [...calls.map(call => ({ ...call, args: {} })), ...invalid.map(call => ({ id: call.id, name: call.name, args: {} }))] });
-          for (const call of [...calls, ...invalid]) checkpoint.messages.push({ role: 'tool', content: JSON.stringify({ error: invalidCode }), toolCallId: call.id });
+          for (const call of calls) {
+            const unknown = !offered.some(tool => tool.name === call.name);
+            checkpoint.messages.push({ role: 'tool', content: unknown ? unknownToolContent(call.name, offered, extensions) : JSON.stringify({ error: invalidCode }), toolCallId: call.id });
+          }
+          for (const call of invalid) {
+            checkpoint.messages.push({ role: 'tool', content: call.error === 'unknown_tool' ? unknownToolContent(call.name, offered, extensions) : JSON.stringify({ error: invalidCode }), toolCallId: call.id });
+          }
           checkpoint.corrections++;
           const failedStep = { seq, kind: 'model', payload: { callId, errorCode: invalidCode }, status: 'FAILED' };
           if (checkpoint.corrections > 2) return finish('FAILED', invalidCode, {}, failedStep);

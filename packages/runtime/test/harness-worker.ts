@@ -32,6 +32,7 @@ class FailpointStore extends PostgresStore {
         if (result === undefined) await mark(key, status);
         else await mark(key, status, result);
         if (failpoint === 'after_mark' && status === 'SUCCEEDED' && !marked) { marked = true; fire('after_mark'); }
+        if (failpoint === 'after_mark_failed' && status === 'FAILED' && !marked) { marked = true; fire('after_mark_failed'); }
       };
       return work(session);
     });

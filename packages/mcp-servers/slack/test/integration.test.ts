@@ -21,6 +21,7 @@ let refreshes = 0;
 let rejected = 0;
 let messages: Record<string, unknown>[] = [];
 const seen: string[] = [];
+const searches: string[] = [];
 const key = randomBytes(32);
 beforeAll(async () => {
   db = await database();
@@ -79,6 +80,15 @@ beforeAll(async () => {
     }
     if (path === '/search.messages') {
       reads++;
+      searches.push(new URL(req.url!, 'http://fixture').search);
+      if (mode === 'search-oversized') {
+        res.end(JSON.stringify({ ok: true, messages: { matches: [{ text: 'provider secret ' + 'x'.repeat(70_000), channel: { id: 'C123' }, ts: '1.0' }], paging: { page: 1, pages: 1, total: 1 } } }));
+        return;
+      }
+      if (mode === 'search-rejected') {
+        res.end('{"ok":false,"error":"invalid_arguments"}');
+        return;
+      }
       if (mode === 'lookup-error') {
         res.statusCode = 503;
         res.end('{"error":"provider secret PII"}');
@@ -138,6 +148,7 @@ beforeEach(async () => {
   writes = reads = refreshes = rejected = 0;
   messages = [];
   seen.length = 0;
+  searches.length = 0;
   await db.pool.query('DELETE FROM mcp_actions');
   await consent(service);
 });
@@ -490,6 +501,50 @@ test('writer identity uses the documented auth.test POST method', async () => {
     expect(authReads).toBe(2);
   }
   finally {
+    await c.close();
+  }
+});
+
+// A strict schema keeps channel/page out; the cursor is the only paging argument and is validated before traffic.
+test('search_messages rejects unknown arguments and malformed cursors before provider traffic', async () => {
+  const c = await client(server.url);
+  try {
+    for (const args of [{ query: 'fixture', channel: 'C123' }, { query: 'fixture', page: 2 }, { query: 'fixture', count: 5 },
+      { query: 'fixture', cursor: '-1' }, { query: 'fixture', cursor: '01' }, { query: 'fixture', cursor: 'abc' }, { query: 'fixture', cursor: 2 }]) {
+      let denied = false;
+      try {
+        denied = (await c.callTool({ name: 'search_messages', arguments: args })).isError === true;
+      } catch {
+        denied = true;
+      }
+      expect(denied).toBe(true);
+    }
+    expect(reads).toBe(0);
+  } finally {
+    await c.close();
+  }
+});
+// Only a capacity failure (PROVIDER_UNAVAILABLE) steps the page size down; a rejection is returned at once.
+test('search_messages steps the page size down only on PROVIDER_UNAVAILABLE and requests the cursor offset', async () => {
+  const c = await client(server.url);
+  try {
+    mode = 'search-oversized';
+    const failed = await c.callTool({ name: 'search_messages', arguments: { query: 'fixture' } });
+    expect(failed.isError).toBe(true);
+    expect(JSON.stringify(failed)).toContain('PROVIDER_UNAVAILABLE');
+    expect(JSON.stringify(failed)).not.toContain('secret');
+    expect(searches.map(q => new URLSearchParams(q).get('count'))).toEqual(['20', '10', '5', '2', '1']);
+    mode = 'ok';
+    searches.length = 0;
+    const page = await c.callTool({ name: 'search_messages', arguments: { query: 'fixture', cursor: '30' } });
+    expect(page.isError).not.toBe(true);
+    expect(searches.map(q => [new URLSearchParams(q).get('count'), new URLSearchParams(q).get('page')])).toEqual([['10', '4']]);
+    mode = 'search-rejected';
+    searches.length = 0;
+    const rejectedSearch = await c.callTool({ name: 'search_messages', arguments: { query: 'fixture' } });
+    expect(JSON.stringify(rejectedSearch)).toContain('PROVIDER_REJECTED');
+    expect(searches).toHaveLength(1);
+  } finally {
     await c.close();
   }
 });

@@ -78,8 +78,8 @@ type CheckpointJson = {
 
 type BuiltChild = { profile: Profile; tools: Tool[]; extensions: HarnessExtension[]; grant: Budget; resolved: string[]; sampling: Sampling };
 
-function refused(code: string): SpawnResult {
-  return { status: 'failed', result: `refused: ${code}`, artifacts: [], usage: { ...ZERO } };
+function refused(code: string, detail?: string): SpawnResult {
+  return { status: 'failed', result: detail ? `refused: ${code}. ${detail}` : `refused: ${code}`, artifacts: [], usage: { ...ZERO } };
 }
 
 function budgetExhausted(): SpawnResult {
@@ -209,21 +209,80 @@ async function parentMode(connectionString: string, runId: string): Promise<stri
   });
 }
 
-async function evidenceText(connectionString: string, runId: string, ids: string[] | undefined, task: string): Promise<string | undefined> {
-  if (!ids?.length) return task;
+type EvidenceOutcome = { text: string } | { refusal: string };
+
+const ECHO_LIMIT = 10;
+const ECHO_CHARS = 80;
+const VALID_LIMIT = 20;
+
+/** The id inside a model-written artifact reference such as `artifact <sha>` or `[artifact <sha> · …]`; labels only. */
+function artifactCandidate(entry: string): string {
+  let value = entry.trim();
+  if (value.startsWith('[')) value = value.slice(1);
+  if (/^artifact /i.test(value)) value = value.slice('artifact '.length);
+  const cut = value.search(/ ·|\]|\s/);
+  return (cut === -1 ? value : value.slice(0, cut)).trim();
+}
+function echo(entry: string): string {
+  return JSON.stringify(entry.length > ECHO_CHARS ? `${entry.slice(0, ECHO_CHARS)}...` : entry);
+}
+
+/**
+ * Accepts exactly as before: every supplied id is an evidence id of this run, listed once. Otherwise the refusal
+ * explains which entries are not evidence ids (labelling artifact ids, which are never translated) and lists the
+ * run's evidence ids, so the model can retry.
+ */
+async function evidenceText(connectionString: string, runId: string, ids: string[] | undefined, task: string): Promise<EvidenceOutcome> {
+  if (!ids?.length) return { text: task };
   return withClient(connectionString, async client => {
     const found = await client.query<{ evidence_id: string; resource_uri: string; version: string }>(
       'SELECT evidence_id, resource_uri, version FROM evidence WHERE run_id = $1 AND evidence_id = ANY($2::text[])',
       [runId, ids],
     );
-    if (found.rows.length !== ids.length) return undefined;
     const byId = new Map(found.rows.map(row => [row.evidence_id, row]));
-    const lines = ids.map(id => {
-      const row = byId.get(id);
-      return row ? `- ${id}: ${row.resource_uri} @ ${row.version}` : '';
-    });
-    if (lines.some(line => line === '')) return undefined;
-    return `${task}\n${lines.join('\n')}`;
+    if (found.rows.length === ids.length && ids.every(id => byId.has(id))) {
+      const lines = ids.map(id => {
+        const row = byId.get(id)!;
+        return `- ${id}: ${row.resource_uri} @ ${row.version}`;
+      });
+      return { text: `${task}\n${lines.join('\n')}` };
+    }
+    const missing = ids.filter(id => !byId.has(id));
+    const candidates = missing.map(artifactCandidate);
+    const linked = await client.query<{ sha256: string }>(
+      'SELECT sha256 FROM run_artifacts WHERE run_id = $1 AND sha256 = ANY($2::text[])',
+      [runId, candidates],
+    );
+    const artifacts = new Set(linked.rows.map(row => row.sha256));
+    const valid = await client.query<{ evidence_id: string }>(
+      'SELECT evidence_id FROM evidence WHERE run_id = $1 ORDER BY captured_seq, evidence_id LIMIT $2',
+      [runId, VALID_LIMIT],
+    );
+    const total = Number((await client.query<{ n: string }>('SELECT count(*) AS n FROM evidence WHERE run_id = $1', [runId])).rows[0]?.n ?? 0);
+    const sentences: string[] = [];
+    if (missing.length === 0) {
+      sentences.push('evidence lists the same id more than once.');
+    } else {
+      const shown = missing.slice(0, ECHO_LIMIT).map((entry, index) => {
+        const candidate = candidates[index] ?? '';
+        const sha = /^[0-9a-f]{64}$/.test(candidate);
+        // Evidence ids are sha256 hex too, so a bare sha is only called an artifact when linked to this run or
+        // written as an artifact reference (`artifact <sha>`, `[artifact <sha> · ...]`, e.g. inherited by a fork).
+        const artifact = artifacts.has(candidate) || (sha && /^\[?artifact /i.test(entry.trim()));
+        const label = artifact
+          ? ' (an artifact id)'
+          : sha ? ' (not an id of this session; it may be an artifact id or an evidence id of another session)' : '';
+        return `${echo(entry)}${label}`;
+      });
+      const more = missing.length > ECHO_LIMIT ? `, and ${missing.length - ECHO_LIMIT} more` : '';
+      sentences.push(`These evidence entries are not evidence ids of this session: ${shown.join(', ')}${more}.`);
+      sentences.push('Artifacts are not evidence; a subagent cannot receive an artifact, so put the facts it needs in task.');
+    }
+    sentences.push(valid.rows.length === 0
+      ? 'This session has no evidence ids yet.'
+      : `Evidence ids of this session (${valid.rows.length} of ${total}, oldest first): ${valid.rows.map(row => row.evidence_id).join(', ')}.`);
+    sentences.push('Retry with only these ids in evidence, or leave evidence out and put every fact the subagent needs in task.');
+    return { refusal: sentences.join(' ') };
   });
 }
 
@@ -529,8 +588,9 @@ export async function spawnAgent(deps: SpawnDeps, call: SpawnCall): Promise<Spaw
   if (call.signal.aborted) return refused('CANCELLED');
   const definition = deps.definitions.find(item => item.name === args.agent);
   if (!definition) return refused('UNKNOWN_AGENT');
-  const taskMessage = await evidenceText(url, call.frame.runId, args.evidence, args.task);
-  if (taskMessage === undefined) return refused('MISSING_EVIDENCE');
+  const checked = await evidenceText(url, call.frame.runId, args.evidence, args.task);
+  if ('refusal' in checked) return refused('MISSING_EVIDENCE', checked.refusal);
+  const taskMessage = checked.text;
   if ((await parentMode(url, call.frame.runId)) !== 'loop') return refused('STEP_MODE');
   const depth = Math.max(await ancestorDepth(url, call.frame.runId), deps.nestingLevel);
   if (depth >= 2) return refused('NESTING_LIMIT');
