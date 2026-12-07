@@ -108,6 +108,19 @@ test('MISSING_EVIDENCE labels artifact text and unregistered sha256 ids as artif
   expect(text).not.toContain('"notes" (an artifact id)');
 });
 
+test('MISSING_EVIDENCE does not call a bare sha256 id an artifact id when it is an evidence id of another run', async () => {
+  const foreign = 'a1'.repeat(32);
+  const text = await guidedRefusal([foreign], async parentId => {
+    const otherId = randomUUID();
+    await (await import('./support.js')).insertParent(db.client, cfg({ script: 'text', parentId: otherId, evidence: [], taskText: 'x' }));
+    await evidenceRow(otherId, foreign, 1);
+    await evidenceRow(parentId, 'ev-1', 1);
+  });
+  expect(text).not.toContain('(an artifact id)');
+  expect(text).toContain(`"${foreign}" (not an id of this session; it may be an artifact id or an evidence id of another session)`);
+  expect(text).toContain('Evidence ids of this session (1 of 1, oldest first): ev-1');
+});
+
 test('MISSING_EVIDENCE with one valid and one invalid id names only the invalid one and starts no child', async () => {
   const text = await guidedRefusal(['ev-1', 'missing-1'], async parentId => { await evidenceRow(parentId, 'ev-1', 1); });
   expect(text).toContain('"missing-1"');

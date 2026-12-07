@@ -265,8 +265,14 @@ async function evidenceText(connectionString: string, runId: string, ids: string
     } else {
       const shown = missing.slice(0, ECHO_LIMIT).map((entry, index) => {
         const candidate = candidates[index] ?? '';
-        const artifact = artifacts.has(candidate) || /^[0-9a-f]{64}$/.test(candidate);
-        return `${echo(entry)}${artifact ? ' (an artifact id)' : ''}`;
+        const sha = /^[0-9a-f]{64}$/.test(candidate);
+        // Evidence ids are sha256 hex too, so a bare sha is only called an artifact when linked to this run or
+        // written as an artifact reference (`artifact <sha>`, `[artifact <sha> · ...]`, e.g. inherited by a fork).
+        const artifact = artifacts.has(candidate) || (sha && /^\[?artifact /i.test(entry.trim()));
+        const label = artifact
+          ? ' (an artifact id)'
+          : sha ? ' (not an id of this session; it may be an artifact id or an evidence id of another session)' : '';
+        return `${echo(entry)}${label}`;
       });
       const more = missing.length > ECHO_LIMIT ? `, and ${missing.length - ECHO_LIMIT} more` : '';
       sentences.push(`These evidence entries are not evidence ids of this session: ${shown.join(', ')}${more}.`);
