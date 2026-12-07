@@ -65,10 +65,17 @@ async function readInside(dir: string, requestPath: string): Promise<string> {
   return readFile(fileReal, 'utf8');
 }
 
-function findSkill(skills: readonly Skill[], name: string): Skill {
-  const skill = skills.find(item => item.name === name);
-  if (!skill) throw new Error('UNKNOWN_SKILL');
-  return skill;
+const UNKNOWN_SKILL_NAMES = 50;
+
+/**
+ * The result for a name that is not a skill: the run continues and the model learns the skill names. The sentence
+ * about tools is always true; this extension does not see the offered tool list.
+ */
+function unknownSkill(skills: readonly Skill[], name: string): { error: 'UNKNOWN_SKILL'; message: string } {
+  const names = skills.slice(0, UNKNOWN_SKILL_NAMES).map(skill => skill.name);
+  const more = skills.length > names.length ? `, and ${skills.length - names.length} more` : '';
+  const listed = names.length ? `Skills: ${names.join(', ')}${more}.` : 'This session has no skills.';
+  return { error: 'UNKNOWN_SKILL', message: `${JSON.stringify(name)} is not a skill. ${listed} Tools are called directly by their own name; load_skill and read_skill_file only read skills.` };
 }
 
 function loadTool(skills: readonly Skill[]) {
@@ -79,7 +86,8 @@ function loadTool(skills: readonly Skill[]) {
     sideEffect: false,
     async run(args, ctx) {
       const parsed = loadSchema.parse(args);
-      const skill = findSkill(skills, parsed.name);
+      const skill = skills.find(item => item.name === parsed.name);
+      if (!skill) return unknownSkill(skills, parsed.name);
       const loaded = await readSkillMarkdown(skill);
       queueSkillLoad(ctx.runId, skill.name, loaded.sha256, ctx.actionKey);
       return loaded.body;
@@ -95,7 +103,9 @@ function readTool(skills: readonly Skill[]) {
     sideEffect: false,
     async run(args) {
       const parsed = readSchema.parse(args);
-      return readInside(findSkill(skills, parsed.name).dir, parsed.path);
+      const skill = skills.find(item => item.name === parsed.name);
+      if (!skill) return unknownSkill(skills, parsed.name);
+      return readInside(skill.dir, parsed.path);
     },
   });
 }
@@ -107,5 +117,8 @@ export function skillsExtension(skills: Skill[]): HarnessExtension {
     name: 'skills',
     systemPromptSection: () => indexPrompt(ordered),
     internalTools: () => [loadTool(ordered), readTool(ordered)],
+    unknownToolHint: name => ordered.some(skill => skill.name === name)
+      ? `${JSON.stringify(name)} is a skill, not a tool. Call load_skill with {"name": ${JSON.stringify(name)}} to read its instructions; it grants no tools.`
+      : undefined,
   };
 }

@@ -22,6 +22,20 @@ export interface ServerConfig {
 
 type ListedTool = Awaited<ReturnType<Client['listTools']>>['tools'][number];
 
+/**
+ * The codes a Holdfast MCP server sends for a failed tool call (server.ts safeCodes) plus its fallback TOOL_ERROR.
+ * Only a read-only call passes one of these through; any other text, and every side-effecting call, stays
+ * MCP_CALL_FAILED. Kept equal to server.ts by a test.
+ */
+export const PASS_THROUGH_CODES: ReadonlySet<string> = new Set([
+  'APPROVAL_REQUIRED', 'TOOL_DENIED', 'SCOPE_MISSING', 'IDENTITY_MISMATCH',
+  'REPOSITORY_DENIED', 'ACTION_UNKNOWN', 'BINDING_MISMATCH', 'PROVIDER_UNAVAILABLE',
+  'PROVIDER_REJECTED', 'STORE_ERROR', 'TASK_NOT_FOUND', 'TASK_INPUT_LATE', 'PRECONDITION_FAILED',
+  'TOOL_ERROR',
+]);
+/** Same key as runtime/kernel's RETURNS_READ_FAILURE (Symbol.for is process-global); no runtime import of the kernel. */
+const RETURNS_READ_FAILURE = Symbol.for('holdfast.tool.returnsReadFailure');
+
 type Inflight = {
   generation: number;
   client: Client;
@@ -104,7 +118,7 @@ export class McpClientPool {
     const lookup = task
       ? async () => 'absent' as const
       : approval && slot.config.transport.kind === 'http' ? (actionKey: string) => this.lookup(slot, name, actionKey) : undefined;
-    return {
+    const tool: Tool = {
       name,
       schema,
       sideEffect,
@@ -114,6 +128,9 @@ export class McpClientPool {
         : this.call(slot, listed.name, name, schema, args, ctx, sideEffect),
       ...(lookup ? { lookup } : {}),
     };
+    // Enumerable, so the hosts' `{ ...tool, run }` wrappers keep it; the kernel returns a failed call of a marked
+    // tool to the model instead of ending the run.
+    return sideEffect ? tool : Object.assign(tool, { [RETURNS_READ_FAILURE]: true as const });
   }
 
   /** Listed-tool facts for callToolAsTask. Task tools are recognized from holdfast/task, not from a prior tools() call. */
@@ -222,7 +239,7 @@ export class McpClientPool {
         } catch { /* The provider wrote nothing; a sink error still returns PRECONDITION_FAILED. */ }
         throw new Error('PRECONDITION_FAILED');
       }
-      throw new Error('MCP_CALL_FAILED');
+      throw new Error(!sideEffect && PASS_THROUGH_CODES.has(text) ? text : 'MCP_CALL_FAILED');
     }
     const content = result.content[0];
     if (!content || content.type !== 'text') throw new Error('MCP_CALL_FAILED');

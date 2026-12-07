@@ -53,7 +53,97 @@ test('refuses UNKNOWN_AGENT', async () => {
 test('refuses MISSING_EVIDENCE', async () => {
   const parentId = randomUUID();
   const result = await execute(cfg({ script: 'text', parentId, evidence: ['e1'], taskText: 'x' }));
-  expect(result).toMatchObject({ result: 'refused: MISSING_EVIDENCE' });
+  expect(result).toMatchObject({ status: 'failed' });
+  expect((result as { result: string }).result).toMatch(/^refused: MISSING_EVIDENCE\. /);
+  expect((result as { result: string }).result).toContain('"e1"');
+  expect((result as { result: string }).result).toContain('This session has no evidence ids yet.');
+});
+
+async function evidenceRow(parentId: string, id: string, seq: number): Promise<void> {
+  await db.client.query(`INSERT INTO evidence (run_id, evidence_id, resource_uri, version, captured_seq, provenance) VALUES ($1, $2, $3, 'v1', $4, 'structured')`, [parentId, id, `github://acme/repo/issues/${seq}`, seq]);
+}
+async function artifactRow(parentId: string, sha: string): Promise<void> {
+  await db.client.query(`INSERT INTO artifacts (sha256, size_bytes, media_type, content) VALUES ($1, 1, 'text/plain', 'a') ON CONFLICT (sha256) DO NOTHING`, [sha]);
+  await db.client.query(`INSERT INTO run_artifacts (run_id, sha256, tenant_id) VALUES ($1, $2, $3)`, [parentId, sha, TENANT]);
+}
+async function guidedRefusal(evidence: string[], setup: (parentId: string) => Promise<void>): Promise<string> {
+  const parentId = randomUUID();
+  const base = cfg({ script: 'text', parentId, evidence, taskText: 'x' });
+  await (await import('./support.js')).insertParent(db.client, base);
+  await setup(parentId);
+  const before = await budgetOf(db.client, parentId);
+  const result = await execute({ ...base, insertParent: false });
+  expect(result).toMatchObject({ status: 'failed', artifacts: [] });
+  const text = (result as { result: string }).result;
+  expect(text).toMatch(/^refused: MISSING_EVIDENCE\. /);
+  expect((await db.client.query('SELECT id FROM runs WHERE parent_run_id=$1', [parentId])).rowCount).toBe(0);
+  expect(await budgetOf(db.client, parentId)).toEqual(before);
+  return text;
+}
+
+test('MISSING_EVIDENCE names an artifact id as an artifact, lists the valid evidence ids and starts no child', async () => {
+  const sha = 'ab'.repeat(32);
+  const text = await guidedRefusal([sha], async parentId => {
+    await artifactRow(parentId, sha);
+    await evidenceRow(parentId, 'ev-2', 2);
+    await evidenceRow(parentId, 'ev-1', 1);
+  });
+  expect(text).toContain(`"${sha}" (an artifact id)`);
+  expect(text).toContain('Artifacts are not evidence');
+  expect(text).toContain('Evidence ids of this session (2 of 2, oldest first): ev-1, ev-2');
+  expect(text).toContain('leave evidence out and put every fact the subagent needs in task');
+});
+
+test('MISSING_EVIDENCE labels artifact text and unregistered sha256 ids as artifacts', async () => {
+  const registered = 'cd'.repeat(32);
+  const inherited = 'ef'.repeat(32);
+  const text = await guidedRefusal([`artifact ${registered}`, `[artifact ${inherited} · 120 tokens]`, 'notes'], async parentId => {
+    await artifactRow(parentId, registered);
+    await evidenceRow(parentId, 'ev-1', 1);
+  });
+  expect(text).toContain(`"artifact ${registered}" (an artifact id)`);
+  expect(text).toContain(`(an artifact id)`);
+  expect(text.match(/\(an artifact id\)/g)).toHaveLength(2);
+  expect(text).toContain('"notes"');
+  expect(text).not.toContain('"notes" (an artifact id)');
+});
+
+test('MISSING_EVIDENCE with one valid and one invalid id names only the invalid one and starts no child', async () => {
+  const text = await guidedRefusal(['ev-1', 'missing-1'], async parentId => { await evidenceRow(parentId, 'ev-1', 1); });
+  expect(text).toContain('"missing-1"');
+  expect(text).not.toContain('"ev-1"');
+  expect(text).toContain('Evidence ids of this session (1 of 1, oldest first): ev-1');
+});
+
+test('MISSING_EVIDENCE bounds the listed evidence ids and the echoed entries', async () => {
+  const supplied = Array.from({ length: 12 }, (_, i) => `bad-${i}-${'y'.repeat(100)}`);
+  const text = await guidedRefusal(supplied, async parentId => {
+    for (let i = 0; i < 25; i++) await evidenceRow(parentId, `ev-${String(i).padStart(2, '0')}`, i);
+  });
+  expect(text).toContain('Evidence ids of this session (20 of 25, oldest first): ev-00, ev-01');
+  expect(text).toContain('ev-19');
+  expect(text).not.toContain('ev-20');
+  expect(text).toContain('and 2 more');
+  expect(text).not.toContain('bad-10-');
+  expect(text).not.toContain('y'.repeat(90));
+});
+
+test('MISSING_EVIDENCE refuses a duplicated valid id, as before, and says so', async () => {
+  const text = await guidedRefusal(['ev-1', 'ev-1'], async parentId => { await evidenceRow(parentId, 'ev-1', 1); });
+  expect(text).toContain('evidence lists the same id more than once.');
+});
+
+test('a valid evidence id reaches the child exactly as task plus resource and version', async () => {
+  requests.length = 0;
+  const parentId = randomUUID();
+  const base = cfg({ script: 'prompt', parentId, mode: 'direct', definition: agent({ systemPrompt: 'Body.', tools: [] }), taskText: 'inspect', evidence: ['ev-b', 'ev-a'], spawnMode: 'isolated' });
+  await (await import('./support.js')).insertParent(db.client, base);
+  await evidenceRow(parentId, 'ev-a', 1);
+  await evidenceRow(parentId, 'ev-b', 2);
+  await execute({ ...base, insertParent: false });
+  const child = requests.find(item => item.runId !== parentId);
+  const user = child?.messages.filter(message => message.role === 'user');
+  expect(user?.[0]?.content).toBe('inspect\n- ev-b: github://acme/repo/issues/2 @ v1\n- ev-a: github://acme/repo/issues/1 @ v1');
 });
 
 test('refuses STEP_MODE', async () => {

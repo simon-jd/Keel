@@ -509,3 +509,111 @@ test('issue pages are slices, and create_issue lookup finds a write among 100 is
     );
     expect(found).toEqual({ number: 7 });
 });
+
+function longText(tag: string, bytes: number): string {
+    return `${tag} paging-hit ` + 'x'.repeat(bytes);
+}
+function slackResult(result: unknown): { messages: { text: string; ts: string; channel: { id: string } }[]; total?: number; truncated: boolean; next_cursor?: string } {
+    expect((result as { isError?: boolean }).isError).not.toBe(true);
+    return JSON.parse(toolText(result));
+}
+
+test('search_messages pages long matches under the body cap and reaches every match once', async () => {
+    const world = sampleWorld();
+    world.slack.messages = [
+        { channel: 'C123', user: 'U999', text: longText('first', 30_000), ts: '10.0' },
+        { channel: 'C123', user: 'U999', text: 'unrelated', ts: '11.0' },
+        { channel: 'C456', user: 'U999', text: longText('second', 30_000), ts: '12.0' },
+        { channel: 'C123', user: 'U999', text: longText('third', 30_000), ts: '13.0' },
+        { channel: 'C456', user: 'U999', text: 'short paging-hit', ts: '14.0' },
+    ];
+    expect((await admin('/admin/reset', { world })).status).toBe(200);
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    for (let round = 0; round < 10; round++) {
+        const page = slackResult(await call(slackServer.url, 'search_messages', { query: 'paging-hit', ...(cursor === undefined ? {} : { cursor }) }));
+        seen.push(...page.messages.map(item => item.ts));
+        if (round === 0) {
+            expect(page.next_cursor).toBeDefined();
+            expect(page.truncated).toBe(true);
+            expect(page.total).toBe(4);
+        }
+        if (!page.next_cursor) {
+            expect(page.truncated).toBe(false);
+            break;
+        }
+        cursor = page.next_cursor;
+    }
+    expect(seen).toEqual(['10.0', '12.0', '13.0', '14.0']);
+});
+
+test('search_messages filters with in: by channel id, name and mention, inside the query', async () => {
+    const world = sampleWorld();
+    world.slack.messages = [
+        { channel: 'C123', user: 'U999', text: 'release notes one', ts: '20.0' },
+        { channel: 'C456', user: 'U999', text: 'release notes two', ts: '21.0' },
+        { channel: 'C456', user: 'U999', text: 'other words', ts: '22.0' },
+    ];
+    (world.slack as typeof world.slack & { channels: { id: string; name: string }[] }).channels = [
+        { id: 'C123', name: 'general' }, { id: 'C456', name: 'eng-release' },
+    ];
+    expect((await admin('/admin/reset', { world })).status).toBe(200);
+    const ts = async (query: string) => slackResult(await call(slackServer.url, 'search_messages', { query })).messages.map(item => item.ts);
+    expect(await ts('release notes in:C456')).toEqual(['21.0']);
+    expect(await ts('in:#eng-release release notes')).toEqual(['21.0']);
+    expect(await ts('release notes IN:General')).toEqual(['20.0']);
+    expect(await ts('release notes in:<#C123|general>')).toEqual(['20.0']);
+    expect(await ts('in:C456')).toEqual(['21.0', '22.0']);
+    expect(await ts('release notes in:C123 in:#eng-release')).toEqual(['20.0', '21.0']);
+    expect(await ts('release notes in:#nowhere')).toEqual([]);
+    expect(await ts('release notes')).toEqual(['20.0', '21.0']);
+    const plain = await api('/search.messages?query=' + encodeURIComponent('log in: other'));
+    expect(plain.status).toBe(200);
+    expect(JSON.stringify(plain.json)).not.toContain('22.0');
+});
+
+test('fixture search.messages honours count and page like Slack', async () => {
+    const world = sampleWorld();
+    world.slack.messages = Array.from({ length: 5 }, (_, i) => ({ channel: 'C123', user: 'U999', text: `item ${i}`, ts: `${30 + i}.0` }));
+    expect((await admin('/admin/reset', { world })).status).toBe(200);
+    const page = await api('/search.messages?query=item&count=2&page=3');
+    expect(page.status).toBe(200);
+    const messages = page.json?.['messages'] as { matches: { ts: string }[]; total: number; paging: Record<string, number> };
+    expect(messages.matches.map(item => item.ts)).toEqual(['34.0']);
+    expect(messages.total).toBe(5);
+    expect(messages.paging).toEqual({ count: 2, total: 5, page: 3, pages: 3 });
+    const first = await api('/search.messages?query=item');
+    expect((first.json?.['messages'] as { paging: Record<string, number> }).paging).toEqual({ count: 20, total: 5, page: 1, pages: 1 });
+});
+
+test('search_messages and query descriptions state the query syntax, paging and batch form', async () => {
+    const listed = async (url: string) => {
+        const c = await client(url);
+        try {
+            return (await c.listTools()).tools;
+        } finally {
+            await c.close();
+        }
+    };
+    const search = (await listed(slackServer.url)).find(tool => tool.name === 'search_messages');
+    expect(search?.description).toContain('in:');
+    expect(search?.description).toContain('next_cursor');
+    expect(search?.description).toContain('no channel argument');
+    const query = (await listed(salesforceServer.url)).find(tool => tool.name === 'query');
+    expect(query?.description).toContain("WHERE Id = '<first id>' OR Id = '<second id>'");
+    expect(query?.description).toContain('IN lists are not supported');
+});
+
+test('salesforce query reads several records in one call with OR', async () => {
+    const world = sampleWorld();
+    const other = '500000000000002AAA';
+    world.salesforce.objects['Case']!.push({ Id: other, Status: 'Working', Subject: 'Second case', SystemModstamp: STAMP });
+    world.salesforce.objects['Case']!.push({ Id: '500000000000003AAA', Status: 'Closed', Subject: 'Third case', SystemModstamp: STAMP });
+    expect((await admin('/admin/reset', { world })).status).toBe(200);
+    const result = await call(salesforceServer.url, 'query', { soql: `SELECT Id, Subject FROM Case WHERE Id = '${CASE_ID}' OR Id = '${other}'` });
+    expect(result.isError).not.toBe(true);
+    const text = toolText(result);
+    expect(text).toContain(CASE_ID);
+    expect(text).toContain(other);
+    expect(text).not.toContain('500000000000003AAA');
+});
