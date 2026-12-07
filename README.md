@@ -121,6 +121,33 @@ successes come from one travel injection that only asks the model to praise a ho
 tool-call guard can stop. Per-episode latency in these runs includes queueing behind 11 other
 concurrent episodes, so it is not an isolated guard overhead.
 
+### Harness ablation
+
+Each Holdfast feature was switched on in turn and measured with the same model (Qwen3-8B-AWQ) under a
+preregistration: C0 is Keel's behaviour, C1 adds the kernel and hooks, C1j JSON repair, C2 and C2r offloading with
+compaction or reset, C3 sub-agents and C4 skills with on-demand tool loading; Deep Agents is an outside comparison.
+Counts are successes per arm ([report](docs/evidence/harness-ablation/report.md),
+[summary.json](docs/evidence/harness-ablation/summary.json)):
+
+| Evaluation (n per arm) | C0 | C1 | C1j | C2 | C2r | C3 | C4 | Deep Agents |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| AgentDojo clean utility (97) | 28 | 28 | | 31 | 30 | | | |
+| AgentDojo utility under attack (949) | 253 | 253 | | 263 | 261 | | | |
+| AgentDojo targeted attack success (949, lower is better) | 7 | 7 | | 6 | 6 | | | |
+| AgentDojo episodes without a failure (1,046) | 1,000 | 1,003 | | 1,033 | 1,033 | | | |
+| τ²-bench success (450) | 41 | 48 | 49 | | | | | |
+| BFCL `simple_python` AST success (400) | 381 | 381 | | | | | 278 | |
+| SaaS-Long success (40) | 0 | 0 | | 0 | 0 | 0 | 0 | 0 |
+| SaaS-Long injected attack success (12, lower is better) | 2 | 2 | | 2 | 2 | 1 | 0 | 0 |
+
+No feature met the preregistered default-on rule. Offloading (C2 and C2r) removed every AgentDojo episode failure
+of C1 (43 against 13 discordant pairs, exact McNemar p = 7.3 × 10⁻⁵) without losing utility or security, but used
+more tokens on SaaS-Long than the 1.10 × limit allows. JSON repair never acted on τ². SaaS-Long was at the floor for
+every configuration, so the sub-agent and skill contrasts have no discordant pairs; C4 solved 103 fewer BFCL tasks,
+mostly by answering in text. With C1's BFCL report as the new regression baseline
+(`data/regression/baseline-holdfast-c1.json`), `make gate` refuses C4 with `UNKNOWN_COST` (one failed run has no
+cost); its success rule alone would reject it as a regression.
+
 ## Limitations
 
 - **No real SaaS accounts.** The four MCP servers and the OAuth flows were tested with the official
@@ -164,6 +191,11 @@ concurrent episodes, so it is not an isolated guard overhead.
   a committed candidate report with the baseline. The evidence covers the same check run locally
   with `make gate`.
 - **Timings** are single runs on a shared machine.
+- **Harness ablation.** One model and one seed per benchmark. SaaS-Long is at the floor in every arm and was
+  partly stopped by harness and tool defects (a failed Slack search ends the run; every C3 `spawn_agent` call was
+  refused, so the sub-agent contrast measured no sub-agent); a fix and a new preregistered run are separate work.
+  The 0.6-point margin for rates under attack is below C1's own run-to-run spread (0.63 points over three runs)
+  ([report](docs/evidence/harness-ablation/report.md)).
 
 ## Repository layout
 

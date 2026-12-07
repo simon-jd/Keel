@@ -7,7 +7,7 @@ import { hash } from '../../packages/runtime/src/actions.js';
 import { createRace, type Race, type Timing } from './race.js';
 import type { SessionWorkload, SessionWorkloadInput } from './session.js';
 import type { Profile } from '../../packages/runtime/src/profiles.js';
-import { rereadBeforeWrite, summaryCitations } from './rereadBeforeWrite.js';
+import { citesRow, rereadBeforeWrite, summaryCitations } from './rereadBeforeWrite.js';
 
 const fixtureWrites = new Set<string>(PRECONDITION_WRITE_TOOLS);
 export const writeStalenessProfiles = ['W0', 'W1', 'W2', 'W3'];
@@ -96,7 +96,7 @@ export function createSaasStaleness(options: FixtureBinding & {
       const cited = summaryCitations(state.compactionId, visible);
       const latest = (await registry.rows(runId)).filter(row =>
         row.resourceUri === resource && !row.stale && row.capturedSeq < pending.seq - index &&
-        (cited.has(row.evidenceId) || visible.some(m => m.role === 'tool' && messageMatchesEvidence(m, row))))
+        (citesRow(cited, row) || visible.some(m => m.role === 'tool' && messageMatchesEvidence(m, row))))
         .sort((a, b) => b.capturedSeq - a.capturedSeq)[0];
       return [{ resource, expected: latest?.version ?? null }];
     },

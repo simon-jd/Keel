@@ -1,4 +1,4 @@
-import type { HoldfastEvidenceRegistry } from '../../packages/context/src/evidence.js';
+import { evidenceGroupCite, type HoldfastEvidenceRegistry } from '../../packages/context/src/evidence.js';
 import { parseCarriedSummary } from '../../packages/context/src/exchanges.js';
 import { actionKey, hash } from '../../packages/runtime/src/actions.js';
 import type { Hook, PreToolPayload } from '../../packages/runtime/src/hooks.js';
@@ -24,6 +24,14 @@ export function summaryCitations(id: string | undefined, messages: SessionState[
     }
   }
   return cited;
+}
+
+/**
+ * Whether a summary's cites name this evidence row: by its evidence id, or by the group cite a condensed summary
+ * uses for every row of the row's tool call (`evidenceGroupCite`). A row without a tool call has no group.
+ */
+export function citesRow(cited: ReadonlySet<string>, row: { evidenceId: string; toolCallId: string | null }): boolean {
+  return cited.has(row.evidenceId) || (row.toolCallId !== null && cited.has(evidenceGroupCite(row.toolCallId)));
 }
 
 export function rereadBeforeWrite(options: {
@@ -133,7 +141,7 @@ export function rereadBeforeWrite(options: {
       const rows = (await registry.rows(runId)).filter(row => sameResource(row.resourceUri) && !row.stale);
       if (!race.receipt) {
         const ids = summaryCitations(state.compactionId, state.checkpoint.messages);
-        const cites = rows.map(row => row.evidenceId).filter(id => ids.has(id));
+        const cites = rows.filter(row => citesRow(ids, row)).map(row => row.evidenceId);
         if (cites.length) await race.reach('iii', cites);
       }
       // Also closes the interruption window between the competitor receipt
