@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import type { ChatRequest, ModelClient } from 'models/types';
-import { createHarness } from '../../../packages/runtime/src/kernel.js';
+import { createHarness, NOT_EXECUTED_NOTE } from '../../../packages/runtime/src/kernel.js';
+import { runAgent } from '../../../packages/runtime/src/loop.js';
 import type { Profile } from '../../../packages/runtime/src/profiles.js';
 import type { Tool } from '../../../packages/runtime/src/tools.js';
 import { PostgresStore } from '../../../packages/runtime/src/store.js';
@@ -125,4 +126,44 @@ test('the sessions route (C1, real pool tool) returns the failed read to the mod
   expect((await db.pool.query<{ status: string }>('SELECT status FROM runs WHERE id = $1', [runId])).rows[0]?.status).toBe('DONE');
   const content = model.requests.map(request => toolResult(request, 'search')).find(value => value !== undefined);
   expect(JSON.parse(content!)).toMatchObject({ error: 'PROVIDER_UNAVAILABLE' });
+});
+
+// A5.6-fix2, through the real Slack server and pool: the published schema accepts cursor "" as the first page, and a
+// rejected turn tells the model which argument was wrong (channel) without echoing any value.
+test('the real Slack tool: channel is named as not an argument, the cursor "" sibling gets the note, and "" then reads the first page', async () => {
+  await reset(longMatches());
+  const model = scripted(request => {
+    const fixed = toolResult(request, 'retry');
+    if (fixed !== undefined) return { text: 'read the first page' };
+    if (toolResult(request, 'with-channel') !== undefined) return { text: '', toolCalls: [{ id: 'retry', name: 'slack.search_messages', args: { query: 'paging-hit', cursor: '' } }] };
+    return { text: '', toolCalls: [
+      { id: 'with-channel', name: 'slack.search_messages', args: { query: 'paging-hit', channel: 'C0SECRET' } },
+      { id: 'empty-cursor', name: 'slack.search_messages', args: { query: 'paging-hit', cursor: '' } },
+    ] };
+  });
+  const result = await createHarness({ profile, store, model, tools: [search] }).run(randomUUID(), task);
+  expect(result).toMatchObject({ status: 'DONE', budget: { modelCalls: 3, toolCalls: 1 } });
+  const correction = model.requests[1]!;
+  expect(JSON.parse(toolResult(correction, 'with-channel')!)).toEqual({ error: 'INVALID_TOOL_ARGS', problems: [{ argument: 'channel', problem: 'not an argument of this tool' }] });
+  expect(JSON.parse(toolResult(correction, 'empty-cursor')!)).toEqual({ error: 'INVALID_TOOL_ARGS', note: NOT_EXECUTED_NOTE });
+  expect(JSON.stringify(model.requests)).not.toContain('C0SECRET');
+  // The same search without a cursor, in its own run, gives the model the same first page.
+  const noCursor = scripted(request => toolResult(request, 'plain') !== undefined
+    ? { text: 'read the first page' }
+    : { text: '', toolCalls: [{ id: 'plain', name: 'slack.search_messages', args: { query: 'paging-hit' } }] });
+  expect(await createHarness({ profile, store, model: noCursor, tools: [search] }).run(randomUUID(), task)).toMatchObject({ status: 'DONE' });
+  const firstPage = toolResult(model.requests[2]!, 'retry')!;
+  expect(firstPage).toBe(toolResult(noCursor.requests[1]!, 'plain'));
+  expect((JSON.parse(firstPage) as { messages: { ts: string }[] }).messages[0]?.ts).toBe('10.0');
+});
+
+test('the real Slack tool under C0/legacy: an invalid turn keeps the bare code for every call', async () => {
+  const model = scripted(() => ({ text: '', toolCalls: [
+    { id: 'with-channel', name: 'slack.search_messages', args: { query: 'paging-hit', channel: 'C0SECRET' } },
+    { id: 'plain', name: 'slack.search_messages', args: { query: 'paging-hit' } },
+  ] }));
+  const result = await runAgent(randomUUID(), task, { store, model, tools: [search] });
+  expect(result).toMatchObject({ status: 'FAILED', errorCode: 'INVALID_TOOL_ARGS', budget: { modelCalls: 3, toolCalls: 0 } });
+  expect(toolResult(model.requests[1]!, 'with-channel')).toBe('{"error":"INVALID_TOOL_ARGS"}');
+  expect(toolResult(model.requests[1]!, 'plain')).toBe('{"error":"INVALID_TOOL_ARGS"}');
 });

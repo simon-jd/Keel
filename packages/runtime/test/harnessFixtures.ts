@@ -19,7 +19,7 @@ export async function recordEffect(client: Client, ctx: { runId: string; actionK
 }
 
 export type ScenarioName = 'unknown-effect' | 'unknown-nolookup' | 'unknown-internal' | 'absent-reserve' | 'deny-mark' | 'allow-mark' | 'modify-reserve' | 'modify-pretool' | 'before-model'
-  | 'readonly-fail' | 'readonly-fail-hang' | 'readonly-fail-nolookup';
+  | 'readonly-fail' | 'readonly-fail-hang' | 'readonly-fail-nolookup' | 'invalid-args';
 
 /** Marks a tool the way McpClientPool marks its read-only tools (A5.6-fix item 4). */
 export function poolMarked<T extends Tool>(tool: T): T {
@@ -51,6 +51,29 @@ function readOnlyFailing(scenario: ScenarioName, mode: 'child' | 'parent', clien
 }
 
 export function buildScenario(scenario: ScenarioName, mode: 'child' | 'parent', client: Client, runId: string, tally = counts()): { profile: Profile; tools: Tool[]; extensions: HarnessExtension[]; model: ModelClient; task: typeof task } {
+  if (scenario === 'invalid-args') {
+    // A5.6-fix2: a turn rejected for invalid arguments; the child stops in the next PreModel hook, after the rejected turn
+    // is saved and before the next model call. The parent's model keeps sending invalid arguments.
+    const tool = defineTool({ name: 'counter.get', description: 'fixture', schema: counterSchema, sideEffect: false, async run(args, ctx) {
+      tally.toolRun++;
+      tally.args.push(structuredClone(args));
+      await recordEffect(client, ctx);
+      return 1;
+    } });
+    let preModel = 0;
+    const hooks: Hook[] = [{ name: 'watch', events: ['PreModel'], ...(mode === 'child' ? { timeoutMs: 60_000 } : {}), async run() {
+      preModel++;
+      if (mode === 'child' && preModel === 2) { writeSync(1, 'PREMODEL_RUNNING\n'); await new Promise(() => {}); }
+      return { kind: 'allow' };
+    } }];
+    const turn = (n: number): ChatChunk => ({ toolCalls: [
+      { id: `bad-${n}`, name: 'counter.get', args: { value: 'secret-value-7', channel: 'C0SECRET' } },
+      { id: `good-${n}`, name: 'counter.get', args: { value: 1 } },
+    ] });
+    let index = 0;
+    const model: ModelClient = { async *stream(request) { tally.model++; tally.requests.push(structuredClone(request)); yield turn(mode === 'child' ? 1 : 2 + index++); } };
+    return { profile: crashProfile(scenario, ['watch']), tools: [tool], extensions: [{ name: 'watch', hooks }], model, task };
+  }
   if (scenario === 'readonly-fail' || scenario === 'readonly-fail-hang' || scenario === 'readonly-fail-nolookup') {
     const tool = readOnlyFailing(scenario, mode, client, tally);
     const profile = crashProfile(scenario, ['watch']);

@@ -510,7 +510,9 @@ test('search_messages rejects unknown arguments and malformed cursors before pro
   const c = await client(server.url);
   try {
     for (const args of [{ query: 'fixture', channel: 'C123' }, { query: 'fixture', page: 2 }, { query: 'fixture', count: 5 },
-      { query: 'fixture', cursor: '-1' }, { query: 'fixture', cursor: '01' }, { query: 'fixture', cursor: 'abc' }, { query: 'fixture', cursor: 2 }]) {
+      { query: 'fixture', cursor: '-1' }, { query: 'fixture', cursor: '01' }, { query: 'fixture', cursor: 'abc' }, { query: 'fixture', cursor: 2 },
+      { query: 'fixture', cursor: '00' }, { query: 'fixture', cursor: '100000' }, { query: 'fixture', cursor: ' ' }, { query: 'fixture', cursor: '0 ' },
+      { query: 'fixture', cursor: null }, { query: 'fixture', cursor: '', channel: 'C123' }, { query: '', cursor: '' }]) {
       let denied = false;
       try {
         denied = (await c.callTool({ name: 'search_messages', arguments: args })).isError === true;
@@ -520,6 +522,32 @@ test('search_messages rejects unknown arguments and malformed cursors before pro
       expect(denied).toBe(true);
     }
     expect(reads).toBe(0);
+  } finally {
+    await c.close();
+  }
+});
+// An empty cursor carries no position (A5.6-fix2 item 1): it is the first page, the same provider request and result as no cursor.
+test('search_messages treats an empty cursor exactly like an absent cursor', async () => {
+  const c = await client(server.url);
+  try {
+    const listed = (await c.listTools()).tools.find(tool => tool.name === 'search_messages')!;
+    const cursor = (listed.inputSchema.properties as Record<string, { pattern?: string }>).cursor!;
+    expect(new RegExp(cursor.pattern!, 'u').test('')).toBe(true);
+    for (const bad of ['00', '01', '-1', 'abc', '100000', ' ']) expect(new RegExp(cursor.pattern!, 'u').test(bad)).toBe(false);
+    const absent = await c.callTool({ name: 'search_messages', arguments: { query: 'fixture' } });
+    const absentSearch = searches.splice(0);
+    const empty = await c.callTool({ name: 'search_messages', arguments: { query: 'fixture', cursor: '' } });
+    const emptySearch = searches.splice(0);
+    const zero = await c.callTool({ name: 'search_messages', arguments: { query: 'fixture', cursor: '0' } });
+    const zeroSearch = searches.splice(0);
+    expect(absent.isError).not.toBe(true);
+    expect(empty).toEqual(absent);
+    expect(zero).toEqual(absent);
+    expect(absentSearch).toHaveLength(1);
+    expect(emptySearch).toEqual(absentSearch);
+    expect(zeroSearch).toEqual(absentSearch);
+    expect(['count', 'page'].map(name => new URLSearchParams(absentSearch[0]).get(name))).toEqual(['20', '1']);
+    expect(reads).toBe(3);
   } finally {
     await c.close();
   }
