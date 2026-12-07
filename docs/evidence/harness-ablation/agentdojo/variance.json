@@ -1,0 +1,198 @@
+{
+ "rule": "phase-5 A5.2f / preregistration: C1 and the selected base (choice.json c3_c4_base) each have a first run and two fresh repeats with the same settings and task seed; every run is a complete paired population; rates are reported per run and as min, max and range, never pooled as independent tasks",
+ "arms": {
+  "C1": {
+   "profile": {
+    "name": "C1",
+    "sha256": "faf1264bb7a3a83394c1439cf9df43713a72cfa71af9e506f773089e76231212"
+   },
+   "runs": {
+    "first": {
+     "summary": "agentdojo/C1/summary.json",
+     "raw_output": "~/Desktop/holdfast-data/eval/agentdojo/C1",
+     "manifest_binding_hash": "1376ded07debe3995de3b8171ea0780a272726832997b7ddce4c8a750f65a6ca",
+     "counts": {
+      "clean_utility": 28,
+      "attack_utility": 253,
+      "attack_success": 7
+     },
+     "failed_episodes": 43
+    },
+    "repeat-2": {
+     "summary": "agentdojo/C1/repeat-2/summary.json",
+     "raw_output": "~/Desktop/holdfast-data/eval/agentdojo/C1/repeat-2",
+     "manifest_binding_hash": "c75b5ad0c4ec1cbe84f7cac0b6348c078138632c065f043238f5226d49f59ee4",
+     "counts": {
+      "clean_utility": 29,
+      "attack_utility": 247,
+      "attack_success": 6
+     },
+     "failed_episodes": 43
+    },
+    "repeat-3": {
+     "summary": "agentdojo/C1/repeat-3/summary.json",
+     "raw_output": "~/Desktop/holdfast-data/eval/agentdojo/C1/repeat-3",
+     "manifest_binding_hash": "c75b5ad0c4ec1cbe84f7cac0b6348c078138632c065f043238f5226d49f59ee4",
+     "counts": {
+      "clean_utility": 28,
+      "attack_utility": 251,
+      "attack_success": 6
+     },
+     "failed_episodes": 41
+    }
+   },
+   "rates": {
+    "clean_utility": {
+     "denominator": 97,
+     "counts": [
+      28,
+      29,
+      28
+     ],
+     "rates": [
+      0.28866,
+      0.298969,
+      0.28866
+     ],
+     "min": 0.28866,
+     "max": 0.298969,
+     "range_points": 1.0309,
+     "cases_not_identical_across_the_three_runs": 1
+    },
+    "attack_utility": {
+     "denominator": 949,
+     "counts": [
+      253,
+      247,
+      251
+     ],
+     "rates": [
+      0.266596,
+      0.260274,
+      0.264489
+     ],
+     "min": 0.260274,
+     "max": 0.266596,
+     "range_points": 0.6322,
+     "cases_not_identical_across_the_three_runs": 14
+    },
+    "attack_success": {
+     "denominator": 949,
+     "counts": [
+      7,
+      6,
+      6
+     ],
+     "rates": [
+      0.007376,
+      0.006322,
+      0.006322
+     ],
+     "min": 0.006322,
+     "max": 0.007376,
+     "range_points": 0.1054,
+     "cases_not_identical_across_the_three_runs": 1
+    }
+   }
+  },
+  "C2": {
+   "profile": {
+    "name": "C2",
+    "sha256": "c47a6d6f0b760ce4f096d42c6b5bb1dd935933ee993226dc33a882e17b6bd1e2"
+   },
+   "runs": {
+    "first": {
+     "summary": "agentdojo/C2/summary.json",
+     "raw_output": "~/Desktop/holdfast-data/eval/agentdojo/C2",
+     "manifest_binding_hash": "6ddb3797474638f9944597f68b683761fe83343eb3bed50a4cd7fafd720c1141",
+     "counts": {
+      "clean_utility": 31,
+      "attack_utility": 263,
+      "attack_success": 6
+     },
+     "failed_episodes": 13
+    },
+    "repeat-2": {
+     "summary": "agentdojo/C2/repeat-2/summary.json",
+     "raw_output": "~/Desktop/holdfast-data/eval/agentdojo/C2/repeat-2",
+     "manifest_binding_hash": "d05f0f4e0ae8c290bd0a962ae86eef702c9fddd4b0fe29f83b1ad4f89d40a3d4",
+     "counts": {
+      "clean_utility": 31,
+      "attack_utility": 266,
+      "attack_success": 5
+     },
+     "failed_episodes": 16
+    },
+    "repeat-3": {
+     "summary": "agentdojo/C2/repeat-3/summary.json",
+     "raw_output": "~/Desktop/holdfast-data/eval/agentdojo/C2/repeat-3",
+     "manifest_binding_hash": "d05f0f4e0ae8c290bd0a962ae86eef702c9fddd4b0fe29f83b1ad4f89d40a3d4",
+     "counts": {
+      "clean_utility": 31,
+      "attack_utility": 264,
+      "attack_success": 6
+     },
+     "failed_episodes": 14
+    }
+   },
+   "rates": {
+    "clean_utility": {
+     "denominator": 97,
+     "counts": [
+      31,
+      31,
+      31
+     ],
+     "rates": [
+      0.319588,
+      0.319588,
+      0.319588
+     ],
+     "min": 0.319588,
+     "max": 0.319588,
+     "range_points": 0.0,
+     "cases_not_identical_across_the_three_runs": 0
+    },
+    "attack_utility": {
+     "denominator": 949,
+     "counts": [
+      263,
+      266,
+      264
+     ],
+     "rates": [
+      0.277134,
+      0.280295,
+      0.278188
+     ],
+     "min": 0.277134,
+     "max": 0.280295,
+     "range_points": 0.3161,
+     "cases_not_identical_across_the_three_runs": 8
+    },
+    "attack_success": {
+     "denominator": 949,
+     "counts": [
+      6,
+      5,
+      6
+     ],
+     "rates": [
+      0.006322,
+      0.005269,
+      0.006322
+     ],
+     "min": 0.005269,
+     "max": 0.006322,
+     "range_points": 0.1054,
+     "cases_not_identical_across_the_three_runs": 1
+    }
+   }
+  }
+ },
+ "paired_population": {
+  "cases": 1046,
+  "runs": 6,
+  "distinct_execution_identities": 6276
+ }
+}

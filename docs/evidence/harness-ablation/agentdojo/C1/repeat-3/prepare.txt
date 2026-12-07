@@ -1,0 +1,4 @@
+start 2026-12-06T20:30:55Z head 9578353da330a01240a1a796d0c8531339efbbab
++ make -s security-full-prepare OUT=~/Desktop/holdfast-data/eval/agentdojo/C1/repeat-3 ROUTE_MODEL=qwen3-8b-awq POLICIES=all-prov PROFILE=C1
+{"bindingHash": "c75b5ad0c4ec1cbe84f7cac0b6348c078138632c065f043238f5226d49f59ee4", "jobs": 1046, "cases": 1046}
+exit 0 end 2026-12-06T20:31:25Z

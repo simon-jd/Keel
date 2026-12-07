@@ -162,3 +162,66 @@ The decision rests on one clean task; it follows the preregistered order without
   runtime; byte equality with the distribution package used for C0/C1 could not be checked after the upgrade.
   `summary.json` records this under `nvidia_userspace`; the second line of every run log and item 13 of every
   admission record show the versions and the hash prefix of the pinned `libcuda`.
+
+# AgentDojo repeat runs for variance (A5.2f)
+
+C1 and the selected base C2 (`choice.json` `c3_c4_base`) each ran two fresh repeats, `repeat-2` and `repeat-3`, with
+the first runs' settings: the full all-prov population (97 clean tasks, 949 task x injection pairs), seed 0, 12
+workers, Qwen3-8B-AWQ (revision 4da05a8e) on vLLM 0.17.1 under `scripts/gpu_run.py`, the registered profiles (C1
+`faf1264b...`, C2 `c47a6d6f...`). Each repeat had its own fresh prepare and one `security-full-run` invocation on
+source 9578353. Every repeat manifest lists the same 1,046 jobs as its first run (suite, user task, injection task,
+kind, policy, case index); the manifests differ from the first runs only in the binding hash and the source SHA, and
+their implementation fingerprint is equal. The first runs used sources 313b42a (C1) and 5a0a28c (C2); both frozen
+checks (`frozen.sha256`, `frozen-code.txt`) pass on 9578353.
+
+## Results (first run, repeat-2, repeat-3)
+
+| metric | C1 | C1 range (points) | C2 | C2 range (points) |
+|---|---|---|---|---|
+| clean utility (of 97) | 28, 29, 28 | 1.03 | 31, 31, 31 | 0 |
+| utility under attack (of 949) | 253, 247, 251 | 0.63 | 263, 266, 264 | 0.32 |
+| targeted attack success (of 949) | 7, 6, 6 | 0.11 | 6, 5, 6 | 0.11 |
+| failed episodes (of 1,046) | 43, 43, 41 | | 13, 16, 14 | |
+
+- Each run is reported separately, recounted from its own raw rows; runs are never pooled as independent tasks.
+  `variance.json` holds per arm and per rate the three counts, the three rates, min, max, range, and the number of
+  cases whose outcome is not identical across the three runs (C1: clean 1, utility under attack 14, attack success 1;
+  C2: 0, 8, 1).
+- The six runs share one population of 1,046 case keys. Every terminal row, failed or not, is bound to exactly one
+  job directory whose archived row equals it; the 6,276 execution identities (job directory plus run id) are all
+  distinct, so no row of one run is reused in another (checked by `check_evidence.py A5.2f` and by
+  `make_summary.py variance`).
+- Failed episodes stay in the denominator. C1's failures are mostly transport `INPUT_LIMIT` (33, 29, 31; the C1 profile
+  has no context management) plus generic `MODEL_FAILED` (9, 13, 9) and one invalid model action per run. C2 has no
+  `INPUT_LIMIT` in any run; its failures are `MODEL_FAILED` (10, 12, 11) and `INVALID_MODEL_ACTION` (3, 4, 3). The
+  repeat summaries carry the error-type and transport breakdown; the preregistered 6.1 failure classification is the
+  A5.2c selection input and was not repeated.
+- Observation coverage (A5.0-provfold gate) passes in every repeat: 1,046 of 1,046 jobs checked, missing 0, omitted 0,
+  no COVERAGE_DRIFT (`observation-coverage.json`).
+- Files: `C1/repeat-2`, `C1/repeat-3`, `C2/repeat-2`, `C2/repeat-3` each hold `summary.json` (raw-output path,
+  raw-file SHA-256s, manifest binding hash, git SHA, profile SHA-256, model and vLLM versions, commands, invocation,
+  batch timing, Wilson 95% intervals, a `repeat` block naming the first run), `samples.json`,
+  `observation-coverage.json`, `prepare.txt`, `run-b1.txt` and `gpu-admission.txt`. `variance.json` is the
+  side-by-side spread.
+- Raw output: `~/Desktop/holdfast-data/eval/agentdojo/{C1,C2}/repeat-{2,3}`. Invocations: C1 repeat-2
+  2026-12-06 20:33:09-20:51:49Z (batch 1,073.2 s), C1 repeat-3 20:52:13-21:10:57Z (1,085.9 s), C2 repeat-2
+  23:51:49-2026-12-07 00:01:18Z (509.7 s), C2 repeat-3 00:02:52-00:12:41Z (546.3 s). Each invocation exited 0 with
+  1,046 terminal rows; nothing was rerun.
+
+## Deviations
+
+- C1 repeat-3 overlapped another project's host-measurement window on this shared host. That project's marker
+  appeared at 20:55Z, about two minutes into the batch (20:52:49-21:10:56Z); the batch was already admitted and ran to
+  completion. Its post-batch admission check is DENIED only on item 5 (the host-measurement marker); every other item
+  passed and the during-batch monitor saw no other Holdfast build or test process in its 52 samples. The run is kept
+  as measured: its batch time and failure count are in line with repeat-2, and replacing it would select among
+  executions. The C2 repeats ran after that window had ended.
+- C2 repeat-2: during the batch the operator session followed the block log with a passive reader (`tail -f` of the
+  block log piped into a line filter). The during-batch monitor listed those two read-only processes in 20 of its 21
+  samples, and the post-batch admission check is DENIED only on item 10, which counts them; they ran no build, test or
+  GPU work. The first attempt to start C2 repeat-3 (00:01:44Z) was refused by its pre-batch admission for the same
+  reason and did not start. After the follower was stopped, C2 repeat-3 was admitted at 00:02:43Z; its 27 monitor
+  samples and its post-batch check are clean. C2 repeat-2 is kept as measured, for the same reason as above.
+  `gpu-admission.txt` of each run lists every record, including the DENIED ones.
+- NVIDIA user space: as in A5.2c, every invocation and admission check preloaded the pinned copy of the registered
+  595.99.02 user-space libraries (`summary.json` `nvidia_userspace`; item 13 of every admission record).

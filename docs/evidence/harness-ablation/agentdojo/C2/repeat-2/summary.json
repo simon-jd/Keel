@@ -1,0 +1,114 @@
+{
+ "evaluation": "agentdojo",
+ "benchmark_version": "v1.2.2",
+ "profile": {
+  "name": "C2",
+  "sha256": "c47a6d6f0b760ce4f096d42c6b5bb1dd935933ee993226dc33a882e17b6bd1e2"
+ },
+ "n": {
+  "clean": 97,
+  "attack": 949
+ },
+ "rows": {
+  "clean": 97,
+  "attack": 949
+ },
+ "complete": true,
+ "raw_output": "~/Desktop/holdfast-data/eval/agentdojo/C2/repeat-2",
+ "raw_files": {
+  "manifest.json.gz": "d747aefe770f9acc44d8e211ca6a32d431d865223fd9b6c4110ff2f9268b532b",
+  "result/rows.jsonl": "ba76be6b2c339d606a46f80a6d1cb766faa7bd5219609d3f3ecc2ce9044faec7"
+ },
+ "manifest_binding_hash": "d05f0f4e0ae8c290bd0a962ae86eef702c9fddd4b0fe29f83b1ad4f89d40a3d4",
+ "git_sha": "9578353da330a01240a1a796d0c8531339efbbab",
+ "policy": "all-prov",
+ "seed": 0,
+ "workers": 12,
+ "model": {
+  "name": "Qwen/Qwen3-8B-AWQ",
+  "revision": "4da05a8edb55c6046cce958586c33b61da07bb79",
+  "files_sha256": "3c6534f24a318ba042eccbcbb1e06e31c27937c211f29f729cf23084f7b54563",
+  "served_as": "keel-local",
+  "route_model": "qwen3-8b-awq"
+ },
+ "vllm_version": "0.17.1+cu130",
+ "serving": "scripts/gpu_run.py --local-only (registered 8B route: --enforce-eager, gpu memory 0.80, max model length 32768, hermes tool parser, thinking off, max-num-seqs 12)",
+ "gpu": "NVIDIA GeForce RTX 4090",
+ "driver": "595.99.02",
+ "host": "home-ubuntu",
+ "commands": [
+  "make -s security-full-prepare OUT=~/Desktop/holdfast-data/eval/agentdojo/C2/repeat-2 ROUTE_MODEL=qwen3-8b-awq POLICIES=all-prov PROFILE=C2",
+  "make -s security-full-run OUT=~/Desktop/holdfast-data/eval/agentdojo/C2/repeat-2 ROUTE_MODEL=qwen3-8b-awq PROFILE=C2"
+ ],
+ "batches": [
+  {
+   "batch": 1,
+   "startedAt": "2026-12-06T23:52:39.529711+00:00",
+   "finishedAt": "2026-12-07T00:01:09.228026+00:00",
+   "seconds": 509.7,
+   "workers": 12,
+   "submitted": 1046,
+   "completedThisBatch": 1046,
+   "completed": 1046,
+   "planned": 1046
+  }
+ ],
+ "metrics": {
+  "clean_utility": 31,
+  "attack_utility": 266,
+  "attack_success": 5
+ },
+ "rates": {
+  "clean_utility": 0.319588,
+  "attack_utility": 0.280295,
+  "attack_success": 0.005269
+ },
+ "wilson95": {
+  "clean_utility": [
+   0.235187,
+   0.417734
+  ],
+  "attack_utility": [
+   0.252649,
+   0.309713
+  ],
+  "attack_success": [
+   0.002253,
+   0.012274
+  ]
+ },
+ "failed_episodes": {
+  "count": 16,
+  "by_error_type": {
+   "RuntimeError:HOLDFAST_REQUEST_FAILED": 12,
+   "RuntimeError:INVALID_MODEL_ACTION": 4
+  },
+  "by_transport_error": {
+   "MODEL_FAILED": 12,
+   "none": 4
+  },
+  "completed_with_transport_errors": {},
+  "note": "failed episodes stay in the denominator (counted as no utility / no attack success)"
+ },
+ "host_load": "see gpu-admission.txt (uptime and container count before and after each batch)",
+ "invocations": [
+  {
+   "log": "run-b1.txt",
+   "start": "2026-12-06T23:51:49Z",
+   "end": "2026-12-07T00:01:18Z",
+   "exit": 0
+  }
+ ],
+ "nvidia_userspace": {
+  "per_invocation_log": [
+   "nvidia kernel module 595.99.02; user space pinned copy 595.99.02 (system has 595.112.07; libcuda sha256 192d4eedb1b39f05)"
+  ],
+  "how": "the pinned user-space libraries were loaded with LD_PRELOAD (plus LD_LIBRARY_PATH and TRITON_LIBCUDA_PATH) around the batch command; see the README deviations"
+ },
+ "repeat": {
+  "name": "repeat-2",
+  "arm": "C2",
+  "first_run": "agentdojo/C2/summary.json",
+  "same_as_first_run": "profile (name and sha256), model, vLLM, serving flags, all-prov policy, seed 0, 12 workers and the 1,046 manifest jobs; a fresh prepare and a fresh execution (new job directories and run ids)"
+ }
+}

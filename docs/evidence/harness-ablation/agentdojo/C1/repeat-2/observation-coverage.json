@@ -1,0 +1,18 @@
+{
+ "raw": "~/Desktop/holdfast-data/eval/agentdojo/C1/repeat-2",
+ "jobs": 1046,
+ "checked": 1046,
+ "no_journal": [],
+ "totals": {
+  "requests": 5879,
+  "toolMessages": 20573,
+  "withObservation": 20573,
+  "omitted": 0,
+  "textFolded": 0,
+  "missing": 0
+ },
+ "failures": [],
+ "pass": true,
+ "function": "services/bench-adapters/agentdojo_agent.py::observation_coverage over evidence.json.gz transportSnapshots['agent-transport.json'] of every job",
+ "gate": "missing == 0 for every job and no COVERAGE_DRIFT"
+}
