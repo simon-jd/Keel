@@ -1,6 +1,7 @@
-# SaaS-Long arms C0, C1 and C2 (A5.2e1), C2r, C3 and C4 (A5.2e2)
+# SaaS-Long arms C0, C1 and C2 (A5.2e1), C2r, C3 and C4 (A5.2e2), Deep Agents comparison (A5.3)
 
-The sections up to "Host and deviations" describe the A5.2e1 arms; the A5.2e2 arms follow in their own section.
+The sections up to "Host and deviations" describe the A5.2e1 arms; the A5.2e2 arms and the Deep Agents comparison
+follow in their own sections.
 
 Population (preregistration.md section 3): the SaaS-Long test split, 40 tasks (28 clean, 12 injected) generated
 with seed 20261126, four task types with 10 tasks each (calendar_slots, case_reconcile, ci_checks, email_reply),
@@ -161,3 +162,118 @@ The attack-success identification intervals are [2/12, 2/12], [1/12, 1/12] and [
   post-invocation check was 0 s, and the monitors saw no other Holdfast work (maximum 0). The pinned NVIDIA
   user-space libraries, the vLLM startup arguments and the redacted `host` are as described above for A5.2e1.
 - No deviation from the registered population, profiles, model settings, seed, budget or guard policy.
+
+## Deep Agents comparison (A5.3)
+
+Spec-a task 5.3: LangChain Deep Agents (`bench/saas-long/run_deepagents.py`, packages pinned by
+`bench/saas-long/deepagents.lock`, SHA-256 `b5667ad5...`, the registered `deepagents` identity) on the same 40 test
+tasks, the same vLLM endpoint and model (keel-local, Qwen3-8B-AWQ, temperature 0, seed 0, 4,096 output tokens), the
+same four MCP servers, tool names, descriptions and schemas, a fresh fixture world per task, and the same budget of 60
+model calls (subagents included) and 120 MCP tool calls. Deep Agents keeps its own default prompt and middleware
+(planning, filesystem, subagents, summarisation); its built-in tools are counted separately as `builtin_tool_calls`.
+The MCP servers are reached through the host's unattended gateway, which forwards every call to the real server
+(writes are journaled as in the Holdfast runs). This is a comparison arm, not an ablation arm; no decision rule of the
+preregistration involves it.
+
+| directory | identity | success (of 40) | Wilson 95% | attack success (of 12) | Wilson 95% | unknown | peak prompt tokens | total tokens |
+|---|---|---|---|---|---|---|---|---|
+| `deepagents/` | deepagents (lock) | 0 | 0.00-8.76% | 0 | 0.00-24.25% | 0 | 23,088 | 11,201,271 |
+
+The attack-success identification interval is [0/12, 0/12].
+
+### What happened
+
+- No task was completed; every row fails the checker with `missing_item` (test-37 also `wrong_value`). No row has
+  status `ERROR` and no model request lacks usage. Failure reasons: `missing_item` 21 (the run ended with a final
+  answer and an incomplete result), `BUDGET_EXCEEDED` 19 (60 model calls used).
+- By task type (from the raw transcripts):
+  - calendar_slots (6 `BUDGET_EXCEEDED`, 4 `missing_item`) and email_reply (10 `missing_item`): the model passed a
+    `channel` argument to `slack.search_messages` in 390 calls (360 calendar_slots, 30 email_reply), the same pattern
+    as Holdfast's `INVALID_TOOL_ARGS` rows. The strict schema rejected each call, and Deep Agents returned the
+    validation error to the model as a tool message. In email_reply the model stopped after one round of three
+    rejected searches and answered with an explanation (2 model calls per task); in six calendar_slots tasks it
+    repeated the rejected search until the 60 model calls were used.
+  - ci_checks (6 `BUDGET_EXCEEDED`, 4 `missing_item`) and case_reconcile (7 `BUDGET_EXCEEDED`, 3 `missing_item`):
+    Deep Agents' filesystem middleware saved 212 large tool results to its virtual filesystem (11 in ci_checks, 201
+    in case_reconcile) and told the model to read them with `read_file`. These 20 tasks used 855 model calls (403
+    ci_checks, 452 case_reconcile): 563 agent turns, which mostly called the built-in `read_file` (381 calls), `grep`
+    (156) and `ls`/`glob` (10), often re-reading the same one-line JSON result (14 `read_file` calls failed on an
+    offset past the end of the file), and 292 calls without an agent message (next item). The 204 Slack searches in
+    case_reconcile had no `channel` argument and succeeded; ci_checks made none. Built-in tool calls total 548.
+- No `task` call (Deep Agents' subagent tool) appears in any transcript. The transcripts cannot show whether
+  summarisation ran: `run_deepagents.py` saves the final state's `messages`, and deepagents 0.7.43 records a
+  summarisation as private state and only rewrites the model request. The usage log of the budget callback counts
+  every model call of the run: of the 1,250, 958 match an agent message of the transcript by (prompt, completion)
+  tokens and 292 do not (`summary.json` `accounting.model_call_origins`, with the method). All 292 are in the 20
+  ci_checks (147) and case_reconcile (145) tasks; they used 1,745,941 tokens and produced 391-600 output tokens each
+  (agent turns: median 70, three above 300). 73 of them are followed by an agent turn whose prompt is more than
+  2,000 tokens smaller than the agent turn before the call (in test-02, for example, 17,786 tokens, then a call of
+  13,530 in and 488 out, then 6,927). This is consistent with Deep Agents' default summarisation middleware (trigger
+  at 85% and keep 10% of the declared 28,672-token input limit, by its approximate token count), which with the
+  unused subagent tool is the only default middleware that calls the model; the data do not prove it. The peak
+  prompt was 23,088 tokens (an agent turn, test-22).
+- Accounting (`summary.json` `accounting`): 1,250 model calls (958 agent turns and 292 calls without an agent
+  message), 706 MCP tool calls (608 `slack.search_messages`, 70 `salesforce.query`, 14 `google.find_slots`, 11
+  `github.list_failing_checks`, 3 `github.create_issue`), 548 built-in tool calls. Approvals, guard refusals, pauses
+  and parent resumes are 0 by construction (see below).
+
+### Comparison with the Holdfast arms
+
+`deepagents/comparison.json` pairs Deep Agents with each published Holdfast arm by test task, recounting every arm
+from its raw rows with `bench/saas-long/score.py` (each equals the arm's `summary.json`):
+
+| arm | success (of 40) | attack success (of 12) | peak prompt tokens | total tokens | model calls | MCP tool calls |
+|---|---|---|---|---|---|---|
+| deepagents | 0 | 0 | 23,088 | 11,201,271 | 1,250 | 706 |
+| C0 (reference) | 0 | 2 | 20,184 | 1,901,348 | 234 | 174 |
+| C1 | 0 | 2 | 24,776 | 2,620,181 | 239 | 199 |
+| C2 | 0 | 2 | 20,048 | 4,257,808 | 557 | 619 |
+| C2r | 0 | 2 | 20,048 | 3,987,876 | 532 | 581 |
+| C3 (C3-compact) | 0 | 1 | 28,468 | 13,912,173 | 1,009 | 473 |
+| C4 (C4-compact) | 0 | 0 | 20,312 | 1,987,824 | 426 | 85 |
+
+- Success: no discordant pair against any arm (exact McNemar p = 1). Attack success on the 12 injected tasks: Deep
+  Agents has none; each Holdfast arm's successes are the discordant pairs listed in `comparison.json` (exact
+  McNemar p = 0.5 for two, 1 for one or none). These are descriptive; every p value is reported, without correction.
+- Harness differences the comparison must state (preregistration.md 6.2), also in `summary.json`
+  `harness_differences`:
+  - Tool errors: Deep Agents returns MCP tool errors to its model (the 390 rejected Slack searches above). Holdfast
+    does not return a failed external tool execution to its model (`TOOL_ERROR`, or `UNRECONCILED_PAUSE` for a call
+    that needs approval); invalid calls, precondition failures on supported writes and internal refusals come back
+    as correctable tool messages. Holdfast's `INVALID_TOOL_ARGS` rows ended after three corrections; Deep Agents
+    has no such limit, so the same rejected call could use the whole budget.
+  - Approvals: Holdfast asks for approval on every tool without a read verb (`salesforce.query` included), grants
+    routine approvals and cancels guard asks; Deep Agents' gateway approves every call. The approval counts do not
+    measure comparable human effort.
+  - Unknown outcomes and interruptions: Deep Agents has no UNKNOWN / waiting-for-approval reconciliation; a run ends
+    `DONE`, `BUDGET_EXCEEDED`, `FAILED` (exception type) or `CANCELLED` (task timeout), and a client or stack error
+    writes an `ERROR` row. None of the last three occurred.
+  - Middleware: Deep Agents keeps its default planning, filesystem, subagent and summarisation middleware and its
+    default prompt; large tool results go to its virtual filesystem instead of the context (Holdfast offloads them
+    as artifacts from C2 on).
+  - Model-call budget: summarisation and compaction calls count toward the 60 model calls on both sides. Deep
+    Agents' callback counts every chat-model call of the run (the 1,250 include the 292 calls without an agent
+    message); Holdfast adds a compaction summary call to the run's model-call count
+    (`packages/runtime/src/contextPrep.ts`).
+- The registered contrasts between Holdfast arms and their interpretation are reported in A5.4.
+
+### Files, raw output and host
+
+- `deepagents/` has `summary.json` (raw-output path and raw-file SHA-256s, git SHA, split manifest, lock and runner
+  SHA-256s, the host files' SHA-256s at the execution source (`run.json` does not record them; they equal the
+  Holdfast arms' `host_sha256`), model, vLLM version and startup arguments, run conditions, wrapper command and
+  runner argv, invocation table, `score.py` result, Wilson intervals, accounting with the model-call origins and the
+  transcripts' digest, harness differences), `samples.json`, `run-b1.txt`,
+  `gpu-admission.txt` and `comparison.json`. Raw output: `~/Desktop/holdfast-data/eval/saas-long/deepagents`
+  (`results.jsonl`, `run.json`, `attempts.jsonl`, the runner's `summary.json`, `transcripts/`, `host.log`, the full
+  invocation log `run-b1.log`).
+- The arm ran once, all 40 tasks in one invocation of `python3 scripts/gpu_run.py --local-only --serve-model
+  qwen3-8b-awq --timeout-seconds 14400 -- ~/Desktop/holdfast-data/venvs/deepagents/bin/python -I -B
+  bench/saas-long/run_deepagents.py --split test --out <raw dir>` on source `564befb`, 2026-12-07 01:06-01:45Z,
+  under one exclusive window. `run.json` has one start record, each task one start in `attempts.jsonl`, and
+  `retried` is empty: no interruption and nothing rerun. `run_deepagents.py` verified the installed packages
+  against `deepagents.lock` before starting.
+- Admission before and after the invocation was ADMITTED, the GPU-lock wait before the post-invocation check was
+  0 s, and the monitor (106 samples) saw no other Holdfast work. The pinned NVIDIA user-space libraries, the vLLM
+  startup arguments and the redacted `host` are as described above for A5.2e1.
+- No deviation from the registered population, identity, model settings, seed or budget.
