@@ -600,7 +600,7 @@ describe.skipIf(process.env.HOLDFAST_REAL_RUNNER !== '1' || process.env.HOLDFAST
     }, 1_800_000);
 
     test('R2 a non-citing summary compacts without reaching', async () => {
-      const out = await makeOut('window-iii-cite');
+      const out = await makeOut('iii-cite');
       try {
         const built = await buildScript('W0');
         const body = JSON.parse(await readFile(built.path, 'utf8')) as { turns: unknown[] };
