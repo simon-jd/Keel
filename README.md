@@ -1,9 +1,13 @@
 # Holdfast (formerly Keel)
 
+Holdfast is an agent harness for LLM agents that act on SaaS accounts: one durable kernel with fail-closed
+hooks, provenance-preserving context management, sub-agents, skills and MCP, with each feature switched on in
+turn and measured on public benchmarks with the same open-weight model.
+
 Results recorded before the rename were produced under the earlier name Keel; identifiers inside those evidence files use `keel.*`.
 
-Holdfast is a TypeScript runtime for LLM agents that act on SaaS accounts, built to measure how well
-such an agent resists prompt injection and how far its answers can be trusted. A durable agent
+The harness is built on a TypeScript runtime made to measure how well such an agent resists prompt
+injection and how far its answers can be trusted. A durable agent
 loop checkpoints every step in Postgres and calls tools exposed by MCP servers for GitHub, Google
 (Gmail and Calendar), Slack and Salesforce. The servers keep OAuth 2.0 + PKCE tokens encrypted at
 rest and perform a write only with a short-lived permit bound to the exact tool and arguments. A
@@ -15,6 +19,63 @@ whose benchmark success drops. The agent, the guard, retrieval and the judges we
 public benchmarks (AgentDojo, BFCL, τ²-bench, BEIR, RAGTruth) with open-weight models served
 locally by vLLM on one GPU, and the tracing path end to end on a local Langfuse stack. The SaaS
 integrations have only been tested against synthetic provider fixtures, not real accounts.
+
+## Architecture
+
+```text
+  POST /v1/sessions (loop mode)              POST /v1/agent/step (step mode: AgentDojo, τ²-bench, BFCL adapters)
+            │                                              │
+            ▼                                              ▼
+  kernel  createHarness → run · resume · step      profile harness/profiles/<name>.json, sha256 recorded per run
+          Postgres checkpoint per step · run_events · run_budgets · actions reserved before every external call
+     │
+     ├─ hooks, fail closed     SessionStart · PreModel · PostModel · PreTool · PostTool · PreCompact · PostCompact
+     │                         SubagentStart · SubagentStop · SessionEnd
+     │                         guard (capability, plan, taint, provenance, all, all-prov) · json-repair · staleness
+     ├─ extensions             internal tools · system prompt section · context transform before each model call
+     │    context              offload > 2,000 tokens to an artifact · read_artifact · compact or reset at 0.70
+     │                         pressure · provenance index in the checkpoint · versioned, expiring evidence
+     │    agents               spawn_agent (loop only): child run with a spawn key, tools = parent ∩ definition ∩
+     │                         call, budget reserved from the parent
+     │    skills               skills index · load_skill · read_skill_file · search_tools (on-demand tool loading)
+     ├─ prompt layout          stable system prompt, then the conversation, then one state message (plan, progress)
+     │
+     ├─ external tools, loop   McpClientPool (Streamable HTTP, stdio) ─▶ github · google · slack · salesforce
+     │                         MCP Tasks: task handle stored in mcp_tasks before the first poll
+     ├─ external tools, step   returned to the benchmark; guard verdicts travel in `decisions`
+     └─ executor interface     runner operations by caller operationId, one per workspace; a lost start is
+                               inspected once, otherwise UNKNOWN until reconciled
+```
+
+- **Kernel, two modes** (`packages/runtime`, [ADR 0001](docs/adr/0001-two-mode-kernel.md)). In loop mode the
+  kernel executes every tool; in step mode, behind the unchanged `POST /v1/agent/step`, the benchmark executes
+  its environment tools and the kernel runs only its internal tools, keeping a session per `session_id` that it
+  checks against a hash of the upstream history. Features are `HarnessExtension`s, switched by named profiles.
+  Profile C0 keeps the original loop and step route unchanged as the comparison baseline.
+- **Hooks** (`packages/hooks`, [ADR 0002](docs/adr/0002-hooks-fail-closed.md)). Ten events, decisions
+  allow / deny / ask / modify, first non-allow wins. A hook that times out (2 s default), throws or returns
+  a malformed decision denies on every event except the observing `Post*` ones. Every decision is a
+  `run_events` row and a span event. The guard policies are hooks with unchanged semantics, checked by replaying recorded decisions.
+- **Context** (`packages/context`, [ADR 0003](docs/adr/0003-provenance-preserving-compaction.md)). Offload,
+  compaction (structured summary whose every claim must cite evidence, otherwise a no-model fallback) or reset,
+  an atomic checkpoint swap that survives `SIGKILL` at any step, and evidence records with provider versions,
+  staleness and write-time preconditions (`If-Unmodified-Since`, `If-Match`).
+- **Sub-agents** (`packages/agents`, definitions in `agents/`). A child is a `runs` row linked to its parent and
+  found again by its unique spawn key after a crash; permissions only narrow; nesting stops at two levels;
+  results over 2,000 tokens are offloaded.
+- **Skills and tool search** (`packages/skills`, skills in `skills/`). agentskills.io `SKILL.md` format; the
+  system prompt lists only names and descriptions (at most 1,500 tokens); a skill grants no tools. With
+  on-demand loading the model starts with internal tools and `search_tools`, which activates the top five
+  matches by BM25.
+- **Prompt layout** ([ADR 0005](docs/adr/0005-stable-prompt-prefix.md)). The system prompt is byte-identical
+  on every turn so vLLM's prefix cache keeps working; per-turn state goes into one trailing message.
+- **MCP** (`packages/mcp-servers/common`, [ADR 0004](docs/adr/0004-mcp-tasks-durable-handles.md)). A pool with
+  one connection per server, protocol 2026-07-28 preferred with fallback to 2025-11-25, and a local
+  implementation of MCP Tasks whose handles survive restarts and lost replies.
+- **Executor and reconciliation** (`packages/executor`, [ADR 0006](docs/adr/0006-unknown-outcome-reconciliation.md)).
+  Every side-effecting call carries a harness-generated key stored before the first attempt; after a timeout or
+  crash the call is recorded if proven done, resent with the same key if proven not done or deduplicated,
+  resent if read-only, and otherwise held as UNKNOWN for a person (`WAITING_APPROVAL`).
 
 ## Components
 
@@ -201,7 +262,12 @@ cost); its success rule alone would reject it as a regression.
 
 | Path | Contents |
 |---|---|
-| `packages/runtime/` | agent loop, checkpoint store, budgets, action keys, cost recovery, guarded `http_fetch` |
+| `packages/runtime/` | harness kernel (loop and step modes, hooks, profiles), original agent loop, checkpoint store, budgets, action keys, cost recovery, guarded `http_fetch` |
+| `packages/hooks/` | hook runner built-ins: guard policies as hooks, provenance, json-repair, staleness; guard replay CLI |
+| `packages/context/` | token counting, pressure, offload and artifacts, compaction and reset, versioned evidence, failpoints |
+| `packages/agents/` | agent definitions, `spawn_agent`, budget reservation for sub-agents |
+| `packages/skills/` | skill loader, `load_skill` / `read_skill_file`, `search_tools` |
+| `packages/executor/` | executor interface, runner client, reconciliation, `explain` |
 | `packages/guard/` | capability, plan, taint, provenance and egress policies; benchmark host bridge; attack fixtures |
 | `packages/mcp-servers/` | `common` (HTTP server, JWT verification, approvals, action journal) and the `github`, `google`, `slack`, `salesforce` servers |
 | `packages/oauth/` | OAuth 2.0 + PKCE flows, refresh, encrypted token store, per-provider contracts |
@@ -220,6 +286,11 @@ cost); its success rule alone would reject it as a regression.
 | `scripts/` | GPU queue wrapper, PII sidecar wrapper, cohort builders, judge comparison, Langfuse experiment, resource checks |
 | `docs/evidence/` | write-ups and raw outputs behind the results (some older notes are in Chinese) |
 | `docs/threat-model.md` | threats, defenses, measured results and residual risks |
+| `harness/profiles/` | named feature profiles (C0–C4, W0–W3) |
+| `agents/`, `skills/` | sub-agent definitions and skills used by the profiles |
+| `bench/` | SaaS-Long and the other harness benchmarks and fault drivers |
+| `runner/`, `workloads/` | Go runner (execution plane) and the coding and data agent workloads built on the kernel |
+| `docs/adr/` | architecture decision records |
 
 ## Build and test
 
