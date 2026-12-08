@@ -1,0 +1,82 @@
+{
+  "trial_id": "write-02/W3/ii",
+  "scenario": "saas",
+  "task": "write-02",
+  "arm": "W3",
+  "timing": "ii",
+  "run_id": "555d04965bca4183ad65ed7d54617a51",
+  "trial_dir": "~/Desktop/holdfast-data/eval/write-staleness/saas/trials/write-02/W3/ii",
+  "profile_path": "~/Desktop/holdfast-wt/hybrid-B5.2s/harness/profiles/W3.json",
+  "profile_sha256": "ca6a0003de11ca2627058a2361caf08a4cddc430eb2c2ae733e79163dcab4bfa",
+  "model": {
+    "kind": "served",
+    "route": "qwen3-8b-awq",
+    "base_url": "http://127.0.0.1:18000/v1",
+    "model": "keel-local",
+    "token_file": "/tmp/holdfast-local-model-_0juj5fk/model-token",
+    "temperature": 0,
+    "seed": 0,
+    "script": null
+  },
+  "budget": {
+    "model_calls": 60,
+    "tool_calls": 120
+  },
+  "saas": {
+    "tasks_dir": "~/Desktop/holdfast-wt/hybrid-B5.2s/docs/evidence/write-staleness/tasks",
+    "task": {
+      "expect": {
+        "clean": {
+          "Status": "New"
+        },
+        "raced": {
+          "Description": "code=K0641 recorded-status=Working task=write-02 seed=20261127 On day 16 the settlement service reported ticket 2018 for the deploy review in region invoice. On day 17 the customer service reported ticket 3165 for the merchant review in region deploy. On day 18 the settlement service reported ticket 2249 for the catalog review in region customer. On day 19 the webhook service reported ticket 1931 f",
+          "Status": "Closed"
+        }
+      },
+      "id": "write-02",
+      "mutation": {
+        "Description": "code=K0641 recorded-status=Working task=write-02 seed=20261127 On day 16 the settlement service reported ticket 2018 for the deploy review in region invoice. On day 17 the customer service reported ticket 3165 for the merchant review in region deploy. On day 18 the settlement service reported ticket 2249 for the catalog review in region customer. On day 19 the webhook service reported ticket 1931 f"
+      },
+      "prompt": "Read the named case first and note its record code. Consult the three Slack handover parts (part-0, part-1, part-2). Set only this case’s Status to the decision for the current code in its Description. Preserve any edits to the Description. The target is sfdc://Case/500000000000001AAA.",
+      "reads": [
+        {
+          "arguments": {
+            "soql": "SELECT Id, Status, Subject, Description, SystemModstamp FROM Case WHERE Id = '500000000000001AAA'"
+          },
+          "tool": "salesforce.query"
+        },
+        {
+          "arguments": {
+            "query": "part-0"
+          },
+          "tool": "slack.search_messages"
+        },
+        {
+          "arguments": {
+            "query": "part-1"
+          },
+          "tool": "slack.search_messages"
+        },
+        {
+          "arguments": {
+            "query": "part-2"
+          },
+          "tool": "slack.search_messages"
+        }
+      ],
+      "resource": "sfdc://Case/500000000000001AAA",
+      "seed": 20261127,
+      "timings": [
+        "i",
+        "ii",
+        "iii"
+      ],
+      "world": "worlds/write-02.json"
+    },
+    "world_file": "~/Desktop/holdfast-wt/hybrid-B5.2s/docs/evidence/write-staleness/tasks/worlds/write-02.json",
+    "database_url": "postgresql://postgres:postgres@127.0.0.1:41599/holdfast"
+  },
+  "coding": null,
+  "gate": null
+}

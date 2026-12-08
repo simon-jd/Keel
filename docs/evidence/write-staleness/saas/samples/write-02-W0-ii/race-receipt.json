@@ -1,0 +1,1 @@
+{"runId":"a5d73917-af18-45bf-b32a-aa5e88ab1a26","resource":"sfdc://Case/500000000000001AAA","timing":"ii","targetReadOrdinal":1,"result":{"actor":"competitor","resource":"sfdc://Case/500000000000001AAA","timing":"ii","state":"armed","cites":[],"actionKey":"d97d89c82f241309506338102a264fa193d30fc91b0d4152cc7bc5576842d8c4"}}

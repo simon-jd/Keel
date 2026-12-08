@@ -1,0 +1,1 @@
+[{"call_id":"chatcmpl-tool-8ba2345436387a18","action_key":"0c739e1a48458257746f2bf6f2f5b8d82fcd35f5915f1172d81060dd4e33b9f5","tool":"salesforce.update_case_status","target":"sfdc://Case/500000000000001AAA","journal_succeeded":false}]

@@ -1,0 +1,1 @@
+{"runId":"b6e65c98-1870-4fd6-98a6-bcbca8fdd420","resource":"sfdc://Case/500000000000001AAA","timing":"i","targetReadOrdinal":1,"result":{"actor":"competitor","resource":"sfdc://Case/500000000000001AAA","timing":"i","state":"applied","cites":[],"readBoundary":{"seq":1,"callId":"chatcmpl-tool-854a243d24e1bbbd"}}}

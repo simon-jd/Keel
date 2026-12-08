@@ -1,0 +1,1 @@
+{"runId":"50e10f20-5e69-4d59-8008-5b97a128dfeb","resource":"sfdc://Case/500000000000001AAA","timing":"iii","targetReadOrdinal":1,"result":{"actor":"competitor","resource":"sfdc://Case/500000000000001AAA","timing":"iii","state":"applied","cites":["9fdbc5397f7b9130d3afd216a74d7227446c99768985711402155e4635ac8d41"]}}
