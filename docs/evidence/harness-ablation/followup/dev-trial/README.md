@@ -117,3 +117,11 @@ run has 2 of 20, so the rule as written is not met, and the follow-up continues:
 preregistration and generates the new 40-task test split with a new seed before any test-split run. The evidence
 for leaving 0 is thin (2/20, one arm, a different harness, interval 0.028–0.301); the Holdfast arms are at 0/20
 with both models, and the 8B Holdfast C2 and C3-compact runs mostly measured the argument-validation defect above.
+
+## Rerun on the repaired harness
+
+The same dev split was rerun on the repaired harness (code `de8dfb4e5b0ba5f3de60f7c16c5c838b137ef922`, after A5.6-fix2 and A5.6-fix3). Evidence: [../dev-trial-2/](../dev-trial-2/). Deep Agents was not rerun. The six Holdfast runs scored Qwen3-14B C2 0/20, C3-compact 0/20, C4-compact 0/20, then Qwen3-8B C2 0/20, C3-compact 0/20, C4-compact 0/20.
+
+Decision: stop
+
+Stop means the follow-up study stops at the A5.4 conclusion: A5.7p and A5.7r are not done, and A6.2 no longer waits for them.
