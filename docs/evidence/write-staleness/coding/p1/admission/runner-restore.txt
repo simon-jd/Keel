@@ -1,0 +1,18 @@
+before batch1-20261208T061024Z:
+  ts: 2026-12-08T06:10:24Z
+  runner.sh status: holdfast runner: running <runtime dir>/holdfast-runner.sock
+  deployed binary sha256: eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527
+  runner.json sha256: 0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8
+  unreleased leases (slot, workspace): [('slot-001', 'fault-e1ab50cc49c7')]
+after batch1:
+  ts: 2026-12-08T06:36:53Z
+  runner.sh status: holdfast runner: running <runtime dir>/holdfast-runner.sock
+  deployed binary sha256: eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527
+  runner.json sha256: 0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8
+  unreleased leases (slot, workspace): [('slot-001', 'fault-e1ab50cc49c7')]
+after the run (post-cleanup):
+  ts: 2026-12-08T06:37:05Z
+  runner.sh status: holdfast runner: running <runtime dir>/holdfast-runner.sock
+  deployed binary sha256: eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527
+  runner.json sha256: 0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8
+  unreleased leases (slot, workspace): [('slot-001', 'fault-e1ab50cc49c7')]
