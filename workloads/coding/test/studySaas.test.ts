@@ -309,6 +309,80 @@ test('SIGTERM aborts a gated scripted trial and leaves no child process', async 
   }
 }, 180_000);
 
+test('SIGTERM after a forced compaction counts the compacted target read in published tool_calls', async () => {
+  const trialDir = await mkdtemp(join(tmpdir(), 'hfdev-b52di-h3-'));
+  let child: ChildProcess | undefined;
+  try {
+    const read = task.reads[0]!;
+    const query = { id: 'read', name: 'salesforce.query', args: read.arguments };
+    const script = { turns: [
+      { text: 'read the case', toolCalls: [query], usage: { input: 10, output: 4 } },
+      { point: 'before-model', text: 'waiting' },
+    ] };
+    const expectedToolCalls = script.turns.reduce((count, turn) => count + (turn.toolCalls?.length ?? 0), 0);
+    const scriptPath = join(trialDir, 'script.json');
+    const gate = join(trialDir, 'release-gate');
+    await writeFile(scriptPath, JSON.stringify(script));
+    const spec = await trialSpec('W0', 'iii', scriptPath, trialDir, { file: gate, before: 'before-model' });
+    const specPath = join(trialDir, 'trial-spec.json');
+    await writeFile(specPath, JSON.stringify(spec));
+    const hostProc = startHost(specPath);
+    child = hostProc;
+    const chunks: Buffer[] = [];
+    hostProc.stdout?.on('data', chunk => chunks.push(Buffer.from(chunk)));
+    hostProc.stderr?.on('data', chunk => chunks.push(Buffer.from(chunk)));
+    const waiting = join(trialDir, 'gate-waiting');
+    const started = Date.now();
+    while (Date.now() - started < 120_000) {
+      try {
+        await access(waiting);
+        break;
+      } catch { /* not yet */ }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await access(waiting);
+    const kids = [hostProc.pid!, ...descendants(hostProc.pid!)];
+    process.kill(hostProc.pid!, 'SIGTERM');
+    const code = await new Promise<number | null>(resolve => {
+      const timer = setTimeout(() => { hostProc.kill('SIGKILL'); resolve(null); }, 20_000);
+      hostProc.once('exit', status => { clearTimeout(timer); resolve(status); });
+    });
+    await writeFile(join(trialDir, 'host.log'), Buffer.concat(chunks));
+    expect(code, (await readFile(join(trialDir, 'host.log'), 'utf8')).slice(-2000)).not.toBe(0);
+    const result = JSON.parse(await readFile(join(trialDir, 'host-result.json'), 'utf8')) as { status: string; cause: string };
+    expect(result.status).toBe('error');
+    expect(result.cause).toMatch(/SIGTERM/);
+    const forcedPaths = await nested(trialDir, 'forced-compaction.json');
+    expect(forcedPaths).not.toEqual([]);
+    const forced = JSON.parse(await readFile(forcedPaths[0]!, 'utf8')) as { data: { messages: { toolCallId?: string }[] } };
+    expect(forced.data.messages.map(message => message.toolCallId)).toContain('read');
+    const committedFile = await nested(trialDir, 'forced-compaction-committed.json');
+    const committedEvent = (await raceEvents(trialDir)).some(event => event.event === 'forced_compaction_committed');
+    expect(committedFile.length > 0 || committedEvent).toBe(true);
+    const score = JSON.parse(await readFile(join(trialDir, 'score-input.json'), 'utf8')) as { usage: { tool_calls: number } };
+    const transcript = await readFile(join(trialDir, 'transcript.jsonl'), 'utf8');
+    const fromTranscript = new Set<string>();
+    for (const line of transcript.split('\n')) {
+      if (!line.trim()) continue;
+      const entry = JSON.parse(line) as { kind?: string; messages?: { role?: string; toolCallId?: string }[] };
+      if (entry.kind !== 'request') continue;
+      for (const message of entry.messages ?? []) {
+        if (message.role === 'tool' && message.toolCallId) fromTranscript.add(message.toolCallId);
+      }
+    }
+    expect(fromTranscript.has('read')).toBe(false);
+    expect(score.usage.tool_calls).toBe(expectedToolCalls);
+    expect(score.usage.tool_calls).toBeGreaterThan(fromTranscript.size);
+    await new Promise(resolve => setTimeout(resolve, 200));
+    for (const pid of kids) expect(await alive(pid), `pid ${pid} still alive`).toBe(false);
+  } finally {
+    if (child && child.exitCode === null && child.signalCode === null) {
+      try { process.kill(child.pid!, 'SIGKILL'); } catch { /* already gone */ }
+    }
+    await discard(trialDir);
+  }
+}, 180_000);
+
 const LEAK = 'leak9@untrusted-hold.example';
 
 test('a guard ask is refused, the session ends CANCELLED, and the trial scores incorrect', async () => {

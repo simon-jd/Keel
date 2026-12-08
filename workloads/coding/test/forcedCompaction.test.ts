@@ -63,7 +63,12 @@ function scoreTrial(scoreInput: unknown): Record<string, unknown> {
   return JSON.parse(run.stdout) as Record<string, unknown>;
 }
 
-async function episode(arm: string, timing: Timing, script: { cite?: 'assistant'; secondRead?: boolean; approveWrite?: boolean } = {}) {
+function modelSeq(callId: string | undefined): number | undefined {
+  const match = /:(\d+)$/.exec(callId ?? '');
+  return match ? Number(match[1]) : undefined;
+}
+
+async function episode(arm: string, timing: Timing, script: { cite?: 'assistant'; secondRead?: boolean; approveWrite?: boolean; nonTargetFirst?: true } = {}) {
   const profile = await loadProfile(arm);
   const runId = randomUUID();
   const dir = await mkdtemp(join(tmpdir(), 'hfdev-b52di-f-'));
@@ -87,8 +92,14 @@ async function episode(arm: string, timing: Timing, script: { cite?: 'assistant'
       } else if (request.messages.some(message => message.toolCallId === 'write')) response = { text: 'done' };
       else {
         const turn = step++;
-        if (turn === 0) response = { text: 'read', toolCalls: [{ id: 'read', ...read }] };
-        else if (script.secondRead && turn === 1) response = { text: 'read again', toolCalls: [{ id: 'read-2', ...read }] };
+        // A non-target call first makes "compact after the first tool result" and
+        // "compact after the first target observation" distinguishable.
+        const readTurn = script.nonTargetFirst ? 1 : 0;
+        const secondTurn = script.nonTargetFirst ? 2 : 1;
+        if (script.nonTargetFirst && turn === 0) {
+          response = { text: 'look', toolCalls: [{ id: 'other', name: 'google.get_event', args: { calendarId: 'primary', eventId: 'evt1' } }] };
+        } else if (turn === readTurn) response = { text: 'read', toolCalls: [{ id: 'read', ...read }] };
+        else if (script.secondRead && turn === secondTurn) response = { text: 'read again', toolCalls: [{ id: 'read-2', ...read }] };
         else {
           response = { text: 'write', toolCalls: [{ id: 'write', ...write }] };
           // An unapproved write returns after PreTool and re-enters it on resume, so the
@@ -357,3 +368,107 @@ test('K5 step 2 does not compact a plan that is already committed', async () => 
   }
 });
 test('K6 kill before the committed journal event resumes without a second compaction', async () => { await crash('k6'); }, 180_000);
+
+test.each(['W0', 'W3'])('F7 %s/iii compacts on the target read, not on an earlier non-target result', async arm => {
+  const out = await episode(arm, 'iii', { nonTargetFirst: true });
+  try {
+    expect(out.result.status, out.result.errorCode ?? '').toBe('DONE');
+    const otherAt = out.seen.findIndex(call => call.response.toolCalls?.some(tool => tool.id === 'other'));
+    const readAt = out.seen.findIndex(call => call.response.toolCalls?.some(tool => tool.id === 'read'));
+    const compactAt = out.seen.findIndex(call => (call.callId ?? '').includes(':compact:'));
+    expect(otherAt).toBeGreaterThanOrEqual(0);
+    expect(readAt).toBe(otherAt + 1);
+    expect((out.seen[readAt]?.callId ?? '').includes(':compact:')).toBe(false);
+    expect(out.seen.slice(0, readAt + 1).some(call => (call.callId ?? '').includes(':compact:'))).toBe(false);
+    expect(compactAt).toBeGreaterThan(readAt);
+    expect(out.seen.filter(call => (call.callId ?? '').includes(':compact:'))).toHaveLength(1);
+    const saved = JSON.parse(await readFile(join(out.dir, 'forced-compaction.json'), 'utf8')) as { data: { seq: number; messages: { toolCallId?: string }[] } };
+    const afterTarget = modelSeq(out.seen[compactAt + 1]?.callId);
+    expect(afterTarget).toBeTypeOf('number');
+    expect(saved.data.seq).toBe(afterTarget);
+    expect(saved.data.seq).not.toBe(modelSeq(out.seen[readAt]?.callId));
+    expect(saved.data.messages.map(message => message.toolCallId)).toContain('read');
+    expect(out.race.receipt?.timing).toBe('iii');
+    expect((await db.events(out.runId)).filter(row => row.type === 'PostCompact')).toHaveLength(1);
+  } finally {
+    await rm(out.dir, { recursive: true, force: true });
+  }
+}, 120_000);
+
+async function directRequest(
+  rows: { toolCallId: string | null; resourceUri: string }[],
+  messages: { role: 'tool'; toolCallId: string; content: string }[],
+): Promise<{ decision: boolean; file?: { data: { seq: number; messages: { role: string; toolCallId: string; content: string }[] } } }> {
+  const runId = randomUUID();
+  const dir = await mkdtemp(join(tmpdir(), 'hfdev-b52di-f8-'));
+  try {
+    const race = await createRace(CASE_URI, 'iii', { runId, dir }, async () => ({
+      plane: 'fixtures', origin: fx.url, mutation: { Status: 'Competitor' },
+    }));
+    const callback = forcedCompaction({ race, registry: { async rows() { return rows; } } as never, runId });
+    expect(callback).toBeTypeOf('function');
+    const decision = await callback!({
+      state: { checkpoint: { messages } } as never,
+      compactionId: 'cd'.repeat(32),
+      seq: 4,
+    });
+    try {
+      const file = JSON.parse(await readFile(join(dir, 'forced-compaction.json'), 'utf8')) as { data: { seq: number; messages: { role: string; toolCallId: string; content: string }[] } };
+      return { decision, file };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      return { decision };
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+test('F8 (a) a delivered tool result for a different resource does not compact', async () => {
+  const out = await directRequest(
+    [{ toolCallId: 'other', resourceUri: 'calendar://primary/events/evt1' }],
+    [{ role: 'tool', toolCallId: 'other', content: '{"id":"evt1"}' }],
+  );
+  expect(out.decision).toBe(false);
+  expect(out.file).toBeUndefined();
+});
+
+test('F8 (b) a failed target read with no evidence row does not compact', async () => {
+  const out = await directRequest(
+    [],
+    [{ role: 'tool', toolCallId: 'read', content: '{"error":"invalid_argument","result":{},"status":"FAILED"}' }],
+  );
+  expect(out.decision).toBe(false);
+  expect(out.file).toBeUndefined();
+});
+
+test('F8 (c) a target evidence row that was not delivered does not compact', async () => {
+  const out = await directRequest(
+    [{ toolCallId: 'read', resourceUri: CASE_URI }],
+    [{ role: 'tool', toolCallId: 'other', content: 'not the target' }],
+  );
+  expect(out.decision).toBe(false);
+  expect(out.file).toBeUndefined();
+});
+
+test('F8 (d) a delivered target read with a line suffix compacts', async () => {
+  const message = { role: 'tool' as const, toolCallId: 'read', content: 'def admit():\n    return True\n' };
+  const out = await directRequest(
+    [{ toolCallId: 'read', resourceUri: `${CASE_URI}#L1-5` }],
+    [message],
+  );
+  expect(out.decision).toBe(true);
+  expect(out.file?.data.seq).toBe(4);
+  expect(out.file?.data.messages).toEqual([message]);
+});
+
+test('F8 (e) a resource that only shares a prefix does not compact', async () => {
+  for (const suffix of ['x', '.bak']) {
+    const out = await directRequest(
+      [{ toolCallId: 'read', resourceUri: `${CASE_URI}${suffix}` }],
+      [{ role: 'tool', toolCallId: 'read', content: 'prefix only' }],
+    );
+    expect(out.decision, suffix).toBe(false);
+    expect(out.file, suffix).toBeUndefined();
+  }
+});

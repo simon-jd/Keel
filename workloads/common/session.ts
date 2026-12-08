@@ -41,7 +41,7 @@ export interface SessionWorkloadInput {
 export interface SessionWorkload {
   tools: Tool[];
   extensions: HarnessExtension[];
-  /** Timing iii only. Compose passes it to context; child bindings do not forward it. */
+  /** Timing iii only. Compose passes it to context. Without a factory, child bindings drop it; with one, the factory rebuilds it per child (W profiles have no subagents). */
   compaction?: CompactionRequest;
 }
 
