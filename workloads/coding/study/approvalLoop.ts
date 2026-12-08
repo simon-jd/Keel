@@ -14,7 +14,7 @@ export interface ResumeReply {
 
 export interface SettleApprovalsOptions {
   state: ApprovalState;
-  /** POST /v1/sessions/<run>/resume. A 409 is retried and does not consume a round. */
+  /** POST /v1/sessions/<run>/resume. A 409 while approval is still stored is retried and does not consume a round. */
   resume: () => Promise<ResumeReply>;
   readState: () => Promise<ApprovalState>;
   sleep?: (ms: number) => Promise<void>;
@@ -46,7 +46,11 @@ function awaitingApproval(state: ApprovalState): boolean {
   return state.status === 'NEEDS_APPROVAL' && state.errorCode === 'APPROVAL_REQUIRED';
 }
 
-/** A missing status is the old loop's FAILED fallback. A missing code stays omitted. */
+/**
+ * A missing status becomes FAILED. Callers use this only for a state that is
+ * already final: the 2xx path reads after the HTTP resume has awaited its own
+ * drive. A 409 whose checkpoint has no result yet is still being driven.
+ */
 function observed(state: ApprovalState): ApprovalState {
   const status = state.status ?? 'FAILED';
   if (state.errorCode === undefined) return { status };
@@ -96,8 +100,11 @@ export async function retryBusy(options: RetryBusyOptions): Promise<ResumeReply>
 
 /**
  * Approves while the run is NEEDS_APPROVAL / APPROVAL_REQUIRED.
- * A 409 RUN_BUSY drains, waits, and re-reads without counting a round.
- * Consecutive 409 waits stop at maxBusyMs. Any other non-2xx throws.
+ * A 409 whose stored state still awaits approval drains, waits, and retries
+ * without counting a round. Consecutive 409 waits stop at maxBusyMs.
+ * A 409 whose checkpoint has no status means another drive is running the
+ * resumed run: wait until a status is stored, count the round, and send no
+ * further resume. That wait ends only on SIGTERM. Any other non-2xx throws.
  */
 export async function settleApprovals(options: SettleApprovalsOptions): Promise<ApprovalState> {
   const sleep = options.sleep ?? delay;
@@ -120,7 +127,20 @@ export async function settleApprovals(options: SettleApprovalsOptions): Promise<
         if (now() - startedBusy >= maxBusyMs) throw busyError(maxBusyMs);
         await sleep(BUSY_WAIT_MS);
         if (options.sigterm()) return state;
-        const next = observed(await options.readState());
+        let raw = await options.readState();
+        if (raw.status === undefined) {
+          // No stored result: the resume was staged and another drive is still
+          // running it. maxBusyMs limits repeated 409s, not a live drive.
+          while (raw.status === undefined) {
+            await sleep(BUSY_WAIT_MS);
+            if (options.sigterm()) return state;
+            raw = await options.readState();
+          }
+          rounds += 1;
+          state = observed(raw);
+          break;
+        }
+        const next = observed(raw);
         if (!awaitingApproval(next)) return next;
         if (now() - startedBusy >= maxBusyMs) throw busyError(maxBusyMs);
         state = next;

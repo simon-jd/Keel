@@ -29,7 +29,7 @@ import { forcedCompaction } from '../../common/forcedCompaction.js';
 import { createRace } from '../../common/race.js';
 import { createCodingLoop } from '../loop.js';
 import { forgeExpectation, readVerification } from '../verification.js';
-import { approvalRoundBound, mapOutcome, settleApprovals } from './approvalLoop.js';
+import { approvalRoundBound, mapOutcome, settleApprovals, type ApprovalBudget, type ResumeReply } from './approvalLoop.js';
 import { fileContent, finalOutcome } from './finalRead.js';
 import { selectFinishVerification } from './finishVerify.js';
 import { isoNow, readJson, readJsonl } from './io.js';
@@ -179,6 +179,41 @@ export function resultOf(checkpoint: Record<string, unknown> | null): LoopResult
   return {
     ...(typeof result.status === 'string' ? { status: result.status } : {}),
     ...(typeof result.errorCode === 'string' ? { errorCode: result.errorCode } : {}),
+  };
+}
+
+export async function settleCodingRun(options: {
+  outcome: LoopResult;
+  budget: ApprovalBudget;
+  sigterm: () => boolean;
+  beforeResume?: () => void;
+  resume: () => Promise<ResumeReply>;
+  readCheckpoint: () => Promise<Record<string, unknown> | null>;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+}): Promise<{ status: string | undefined; errorCode: string | undefined; checkpoint: Record<string, unknown> | null }> {
+  // The round limit stays the trial budget: one round per tool call and one per model call.
+  const spec = { budget: options.budget };
+  const decided = await settleApprovals({
+    state: {
+      ...(options.outcome.status === undefined ? {} : { status: options.outcome.status }),
+      ...(options.outcome.errorCode === undefined ? {} : { errorCode: options.outcome.errorCode }),
+    },
+    bound: approvalRoundBound(spec.budget),
+    maxBusyMs: 120_000,
+    sigterm: options.sigterm,
+    ...(options.beforeResume ? { beforeResume: options.beforeResume } : {}),
+    ...(options.sleep ? { sleep: options.sleep } : {}),
+    ...(options.now ? { now: options.now } : {}),
+    resume: options.resume,
+    readState: async () => resultOf(await options.readCheckpoint()),
+  });
+  const checkpoint = await options.readCheckpoint();
+  const settled = resultOf(checkpoint);
+  return {
+    status: options.sigterm() ? 'FAILED' : settled.status ?? decided.status,
+    errorCode: settled.errorCode ?? decided.errorCode,
+    checkpoint,
   };
 }
 
@@ -383,18 +418,12 @@ async function main(): Promise<void> {
     releaseForTerm = release;
     await sessionHost.start();
     if (sigterm) throw new Error('trial host received SIGTERM');
-    let outcome = await sessionHost.startScheduled(coding.run_id, task, 'coding', AbortSignal.any([hostAbort.signal]));
-    let status: string | undefined = outcome.status;
-    let errorCode: string | undefined = outcome.errorCode;
+    const outcome = await sessionHost.startScheduled(coding.run_id, task, 'coding', AbortSignal.any([hostAbort.signal]));
     if (!pool) throw new Error('session database is not open');
     const sessionPool = pool;
-    const decided = await settleApprovals({
-      state: {
-        ...(status === undefined ? {} : { status }),
-        ...(errorCode === undefined ? {} : { errorCode }),
-      },
-      bound: approvalRoundBound(spec.budget),
-      maxBusyMs: 120_000,
+    const settledRun = await settleCodingRun({
+      outcome,
+      budget: spec.budget,
       sigterm: () => sigterm,
       beforeResume() {
         const ask = guard.asked.current;
@@ -405,14 +434,11 @@ async function main(): Promise<void> {
         headers: { authorization: 'Bearer ' + SESSION_TOKEN, 'content-type': 'application/json' },
         body: JSON.stringify({ input: 'Approved' }),
       })),
-      readState: async () => resultOf(await storedCheckpoint(sessionPool, coding.run_id)),
+      readCheckpoint: () => storedCheckpoint(sessionPool, coding.run_id),
     });
-    status = decided.status;
-    errorCode = decided.errorCode;
-    const checkpoint = pool ? await storedCheckpoint(pool, coding.run_id) : null;
-    const settled = resultOf(checkpoint);
-    status = sigterm ? 'FAILED' : settled.status ?? status;
-    errorCode = settled.errorCode ?? errorCode;
+    const status = settledRun.status;
+    const errorCode = settledRun.errorCode;
+    const checkpoint = settledRun.checkpoint;
     let content: string | null = null;
     let readError: unknown = null;
     let verification: CodingScoreParts['verification'] = 'unverified';

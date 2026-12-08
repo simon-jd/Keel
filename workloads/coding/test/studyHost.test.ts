@@ -6,10 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'vitest';
+import { mapOutcome } from '../study/approvalLoop.js';
+import { settleCodingRun } from '../study/codingTrial.js';
 import { selectFinishVerification, type VerifyRow } from '../study/finishVerify.js';
 import { publishHostFiles } from '../study/publish.js';
 import { pauseAction } from '../study/saasPolicy.js';
-import { assembleScoreInput, emptyUsage, finalHasSuffix, sha256Text } from '../study/score.js';
+import { assembleScoreInput, emptyUsage, finalHasSuffix, sha256Text, usageFromCheckpoint } from '../study/score.js';
 import { parseTrialSpec } from '../study/spec.js';
 
 const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -209,4 +211,73 @@ test('a SIGTERM blank counts tool results that exist only in the forced compacti
   } finally {
     await rm(trialDir, { recursive: true, force: true });
   }
+});
+
+function runningCheckpoint(): Record<string, unknown> {
+  return {
+    used: { modelCalls: 27, toolCalls: 4 },
+    deliveries: [{ accounting: { usage: { input: 100, output: 20 } } }],
+  };
+}
+
+function finishedCheckpoint(result: { status: string; errorCode?: string }): Record<string, unknown> {
+  return {
+    used: { modelCalls: 28, toolCalls: 5 },
+    deliveries: [
+      { accounting: { usage: { input: 100, output: 20 } } },
+      { accounting: { usage: { input: 11, output: 3 } } },
+    ],
+    result,
+  };
+}
+
+async function backgroundWins(result: { status: string; errorCode?: string }): Promise<{
+  status: string | undefined;
+  errorCode: string | undefined;
+  checkpoint: Record<string, unknown> | null;
+  resumes: number;
+  final: Record<string, unknown>;
+}> {
+  let resumes = 0;
+  let reads = 0;
+  const final = finishedCheckpoint(result);
+  const settled = await settleCodingRun({
+    outcome: { status: 'NEEDS_APPROVAL', errorCode: 'APPROVAL_REQUIRED' },
+    budget: { tool_calls: 4, model_calls: 8 },
+    sigterm: () => false,
+    now: () => 0,
+    sleep: async () => undefined,
+    resume: async () => {
+      resumes += 1;
+      if (resumes > 1) throw new Error('resumed while the background drive was running');
+      return { status: 409, async text() { return '{"error":"RUN_BUSY"}'; } };
+    },
+    // The first two reads are the 409 re-read and the host's checkpoint read on the
+    // unfixed path. A later read is the stored result after the drive finishes.
+    readCheckpoint: async () => {
+      reads += 1;
+      return reads <= 2 ? runningCheckpoint() : final;
+    },
+  });
+  return { ...settled, resumes, final };
+}
+
+test('H1 a 409 lost to the background drive publishes the final checkpoint', async () => {
+  const raced = await backgroundWins({ status: 'DONE' });
+  expect(raced.resumes).toBe(1);
+  expect(raced.status).toBe('DONE');
+  const usage = usageFromCheckpoint(raced.checkpoint);
+  expect(usage).toEqual(usageFromCheckpoint(raced.final));
+  expect(usage).toEqual({ model_calls: 28, tool_calls: 5, prompt_tokens: 111, completion_tokens: 23 });
+  const mapped = mapOutcome({ budget: { model_calls: 60 } }, raced.status, raced.errorCode, false, raced.checkpoint);
+  expect(mapped).toEqual({ status: 'completed', terminal: 'finish', cause: null, exit: 0 });
+  expect(mapped.cause).not.toBe('FAILED');
+});
+
+test('H2 a real model failure after the 409 race keeps MODEL_ERROR', async () => {
+  const raced = await backgroundWins({ status: 'FAILED', errorCode: 'MODEL_ERROR' });
+  expect(raced.status).toBe('FAILED');
+  expect(raced.errorCode).toBe('MODEL_ERROR');
+  const mapped = mapOutcome({ budget: { model_calls: 60 } }, raced.status, raced.errorCode, false, raced.checkpoint);
+  expect(mapped).toEqual({ status: 'error', terminal: 'error', cause: 'MODEL_ERROR', exit: 0 });
 });

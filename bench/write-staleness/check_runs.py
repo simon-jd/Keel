@@ -1169,7 +1169,35 @@ def _write_evidence(directory, entries):
             "conflict_behavior": behavior}
 
 
-def unpublished_score(directory, observation=None, *, entries=None, rereads=None, include_writes=True):
+# The kernel counts a model call before its stream. A stream that dies records
+# one trailing response with usage null and ends FAILED with one of these codes.
+_STREAM_FAILURE_CAUSES = ("MODEL_ERROR", "INVALID_MODEL_RESPONSE", "CANCELLED")
+
+
+def _is_last_exchange(response, responses, entries):
+    """True when response is the last response and no request follows it."""
+    if not responses or response is not responses[-1]:
+        return False
+    passed = False
+    for entry in entries:
+        if entry is response:
+            passed = True
+            continue
+        if passed and entry.get("kind") == "request":
+            return False
+    return passed
+
+
+def _failed_stream_response(response, responses, entries, cause):
+    """That trailing response counts as a call and adds no tokens."""
+    if cause not in _STREAM_FAILURE_CAUSES:
+        return False
+    if not _is_last_exchange(response, responses, entries):
+        return False
+    return response.get("usage") is None
+
+
+def unpublished_score(directory, observation=None, *, entries=None, rereads=None, include_writes=True, cause=None):
     """Count durable model responses and delivered tools. Unobserved totals stay unknown."""
     if entries is None:
         entries = list(transcript_entries(directory))
@@ -1206,7 +1234,11 @@ def unpublished_score(directory, observation=None, *, entries=None, rereads=None
         fields["tool_calls"] = len(delivered) if requested <= delivered else None
         fields["tokens"] = {}
         for key, name in (("prompt", "input"), ("completion", "output")):
-            values = [(r.get("usage") or {}).get(name) for r in responses]
+            values = []
+            for response in responses:
+                if _failed_stream_response(response, responses, entries, cause):
+                    continue
+                values.append((response.get("usage") or {}).get(name))
             fields["tokens"][key] = sum(values) if all(type(n) is int and n >= 0 for n in values) else None
     return fields
 
@@ -1333,7 +1365,9 @@ def _check_score(transcript, row, problems, attempts, records):
             return
         entries = list(transcript_entries(transcript))
         rereads, forced_tokens = _reread_evidence(transcript, entries)
-        actual_usage = unpublished_score(transcript, entries=entries, rereads=rereads, include_writes=False)
+        actual_usage = unpublished_score(
+            transcript, entries=entries, rereads=rereads, include_writes=False, cause=row.get("cause"),
+        )
         forced = [e for e in score_input.get("events", []) if _target(e, "forced_read")]
         if (rereads["forced_rereads"] is not None or forced) and len(forced) != rereads["forced_rereads"]:
             problems.append(f"forced_rereads disagrees with durable observations for {trial_id}")

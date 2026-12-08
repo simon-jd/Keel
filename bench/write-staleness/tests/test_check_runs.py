@@ -1521,3 +1521,156 @@ class ForcedCompactionCheckTests(unittest.TestCase):
     def test_committed_compaction_without_a_compact_request_is_accepted(self):
         problems = self._served(self._pair(), {"committed": True, "compaction_id": "ab" * 32})
         self.assertFalse(any("lacks a matched served summarizer response" in item for item in problems), problems)
+
+
+# A served coding trial whose last model call fails inside the stream. The kernel
+# counted the call; the response has usage null, empty text and no tool calls.
+ROUTE = "qwen3-14b-awq"
+STREAM_CALLS = 28
+DELIVERED_INPUT = 10
+DELIVERED_OUTPUT = 2
+
+
+def _stream_entries(session, null_at, trailing_request=False, last_usage=None):
+    entries = []
+    delivered = 0
+    for index in range(1, STREAM_CALLS + 1):
+        call = "c%d" % index
+        entries.append({
+            "kind": "request", "served_route": ROUTE, "call_id": call, "run_id": session,
+            "messages": [], "tools": [],
+        })
+        # last_usage replaces only the final response. Callers that omit it
+        # build the same transcript as before.
+        if last_usage is not None and index == STREAM_CALLS:
+            entries.append({
+                "kind": "response", "call_id": call, "text": "ok", "toolCalls": [],
+                "usage": last_usage,
+            })
+        elif index == null_at:
+            entries.append({
+                "kind": "response", "call_id": call, "text": "", "toolCalls": [], "usage": None,
+            })
+        else:
+            delivered += 1
+            entries.append({
+                "kind": "response", "call_id": call, "text": "ok", "toolCalls": [],
+                "usage": {"input": DELIVERED_INPUT, "output": DELIVERED_OUTPUT},
+            })
+    if trailing_request:
+        entries.append({
+            "kind": "request", "served_route": ROUTE, "call_id": "c-after", "run_id": session,
+            "messages": [], "tools": [],
+        })
+    prompt = delivered * DELIVERED_INPUT
+    completion = delivered * DELIVERED_OUTPUT
+    if last_usage is not None:
+        prompt += last_usage["input"]
+        completion += last_usage["output"]
+    return entries, prompt, completion
+
+
+def _stream_problems(directory, cause, null_at, model_calls, trailing_request=False, row_overrides=None,
+                     last_usage=None):
+    import check_runs
+    trial_id = "window-admission/W3/ii"
+    session = "session-window-admission-W3-ii"
+    task, arm, timing = trial_id.split("/")
+    entries, prompt, completion = _stream_entries(session, null_at, trailing_request, last_usage)
+    directory.mkdir(parents=True, exist_ok=True)
+    spec = {
+        "trial_id": trial_id, "scenario": "coding", "timing": timing, "run_id": session,
+        "model": {"kind": "served", "route": ROUTE, "model": "keel-local", "script": None},
+        "coding": {"workspace_id": "workspace", "path": "limiter.py"},
+    }
+    _write_json(directory / "trial-spec.json", spec)
+    _write_jsonl(directory / "transcript.jsonl", entries)
+    score_input = {
+        "trial_id": trial_id, "scenario": "coding", "arm": arm, "timing": timing,
+        "status": "error", "cause": cause, "terminal": "error", "receipt": None, "events": [],
+        "usage": {
+            "model_calls": model_calls, "tool_calls": 0,
+            "prompt_tokens": prompt, "completion_tokens": completion,
+        },
+        "wall_s": 1.25,
+        "started_at": "2026-12-03T00:00:00Z", "ended_at": "2026-12-03T00:00:02Z",
+        "saas": None,
+        "coding": {
+            "verification": "unverified", "suffix": "s", "original_sha256": "a" * 64,
+            "final_sha256": None, "final_has_suffix": False, "agent_patch_applied": False,
+        },
+    }
+    _write_json(directory / "score-input.json", score_input)
+    host = {
+        "trial_id": trial_id, "session_id": session, "status": "error",
+        "cause": cause, "terminal": "error",
+    }
+    _write_json(directory / "host-result.json", host)
+    scored = score_trial(score_input)
+    row = {
+        "trial_id": trial_id, "scenario": "coding", "task": task, "arm": arm, "timing": timing,
+        "session_id": session, "invocation": "inv-coding-stream",
+        "status": score_input["status"], "cause": score_input["cause"], "terminal": score_input["terminal"],
+        "score_status": score_input["status"], "forced_compaction": None,
+    }
+    for key in SCORED_KEYS:
+        row[key] = scored[key]
+    if row_overrides:
+        row.update(row_overrides)
+    problems = []
+    check_runs._check_score(directory, row, problems, [
+        {"event": "start", "trial_id": trial_id, "invocation": "inv-coding-stream"},
+        {"event": "host_exit", "kind": "exit", "code": 0, "invocation": "inv-coding-stream", "trial_id": trial_id},
+    ], [])
+    return problems
+
+
+class StreamFailureUsageTests(unittest.TestCase):
+    """Honest stream failures and the null-usage cases the checker still rejects."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.directory = Path(self.tmp.name) / "trials" / "window-admission" / "W3" / "ii"
+
+    def test_c1_trailing_null_usage_with_model_error_is_accepted(self):
+        problems = _stream_problems(self.directory, "MODEL_ERROR", STREAM_CALLS, STREAM_CALLS)
+        self.assertEqual(problems, [])
+
+    def test_c2_invalid_model_response_and_cancelled_are_accepted(self):
+        for cause in ("INVALID_MODEL_RESPONSE", "CANCELLED"):
+            with self.subTest(cause=cause):
+                problems = _stream_problems(self.directory, cause, STREAM_CALLS, STREAM_CALLS)
+                self.assertEqual(problems, [])
+
+    def test_c3_other_causes_still_disagree_on_tokens(self):
+        failed = _stream_problems(
+            self.directory, "MODEL_ERROR", STREAM_CALLS, STREAM_CALLS, row_overrides={"cause": "FAILED"},
+        )
+        self.assertIn("tokens disagrees with durable model responses", "\n".join(failed))
+        completed = _stream_problems(
+            self.directory, "MODEL_ERROR", STREAM_CALLS, STREAM_CALLS,
+            row_overrides={"status": "completed", "cause": None, "terminal": "finish"},
+        )
+        self.assertIn("tokens disagrees with durable model responses", "\n".join(completed))
+
+    def test_c4_a_null_usage_response_that_is_not_the_last_exchange_is_rejected(self):
+        middle = _stream_problems(self.directory, "MODEL_ERROR", STREAM_CALLS - 1, STREAM_CALLS)
+        self.assertIn("tokens disagrees with durable model responses", "\n".join(middle))
+        followed = _stream_problems(
+            self.directory, "MODEL_ERROR", STREAM_CALLS, STREAM_CALLS, trailing_request=True,
+        )
+        self.assertIn("tokens disagrees with durable model responses", "\n".join(followed))
+
+    def test_c5_omitting_the_failed_call_from_model_calls_is_rejected(self):
+        problems = _stream_problems(self.directory, "MODEL_ERROR", STREAM_CALLS, STREAM_CALLS - 1)
+        self.assertIn("model_calls disagrees with durable model responses", "\n".join(problems))
+
+    def test_c6_a_trailing_response_with_usage_still_counts_its_tokens(self):
+        # MODEL_ERROR and a last exchange are not enough: a trailing response
+        # that carries usage still counts, tokens included.
+        problems = _stream_problems(
+            self.directory, "MODEL_ERROR", STREAM_CALLS, STREAM_CALLS,
+            last_usage={"input": 7, "output": 5},
+        )
+        self.assertEqual(problems, [])

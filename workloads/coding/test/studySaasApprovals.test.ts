@@ -143,3 +143,33 @@ test('an unreconciled pause cancels and a 409 does not consume the decision', as
   expect(result.decision).toBe('unreconciled');
   expect(result.view.status).toBe('FAILED');
 });
+
+test('S1 a 409 while the view is RUNNING still ends at DONE', async () => {
+  const pauses: SaasPause[] = [];
+  let resumes = 0;
+  let views = 0;
+  const result = await settleSaasApprovals({
+    budget: { tool_calls: 1, model_calls: 0 },
+    sigterm: () => false,
+    view: waiting(),
+    readView: async () => {
+      views += 1;
+      if (views <= 2) return { status: 'RUNNING' };
+      return { status: 'DONE' };
+    },
+    describePause: async () => 'approval',
+    resume: async () => {
+      resumes += 1;
+      if (resumes > 1) throw new Error('resumed again');
+      return reply(409, '{"error":"RUN_BUSY"}');
+    },
+    cancel: async () => { throw new Error('cancelled an approval'); },
+    pauses,
+    sleep: async () => undefined,
+    now: () => 0,
+  });
+  expect(views).toBe(3);
+  expect(resumes).toBe(1);
+  expect(pauses).toEqual([{ pause: 'approval', action: 'resume' }]);
+  expect(result).toEqual({ view: { status: 'DONE' }, decision: null });
+});

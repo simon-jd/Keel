@@ -287,3 +287,152 @@ test('the default 409 bound is 120 seconds when maxBusyMs is omitted', async () 
   expect(t).toBe(120_000);
   expect(resumes).toBe(240);
 });
+
+test('U1 a 409 whose checkpoint has no status waits for the stored result', async () => {
+  let resumes = 0;
+  let reads = 0;
+  const result = await settleApprovals({
+    state: needsApproval(),
+    bound: 4,
+    maxBusyMs: 1_000,
+    now: () => 0,
+    sigterm: () => false,
+    sleep: async () => undefined,
+    resume: async () => {
+      resumes += 1;
+      if (resumes > 1) throw new Error('resumed while another drive was running');
+      return reply(409, '{"error":"RUN_BUSY"}');
+    },
+    readState: async () => {
+      reads += 1;
+      if (reads <= 2) return {};
+      return { status: 'DONE' };
+    },
+  });
+  expect(result).toEqual({ status: 'DONE' });
+  expect(resumes).toBe(1);
+  expect(reads).toBe(3);
+});
+
+test('U2 a 409 with no stored status consumes the round', async () => {
+  async function drive(bound: number): Promise<{ result: ApprovalState; resumes: number; rounds: number }> {
+    let resumes = 0;
+    let reads = 0;
+    let rounds = 0;
+    const result = await settleApprovals({
+      state: needsApproval(),
+      bound,
+      maxBusyMs: 120_000,
+      now: () => 0,
+      sigterm: () => false,
+      sleep: async () => undefined,
+      beforeResume: () => { rounds += 1; },
+      resume: async () => {
+        resumes += 1;
+        if (resumes === 1) return reply(409, '{"error":"RUN_BUSY"}');
+        if (resumes === 2) return reply(200, '');
+        throw new Error('resumed past the script');
+      },
+      readState: async () => {
+        reads += 1;
+        if (reads <= 2) return {};
+        if (resumes === 1) return needsApproval();
+        return { status: 'DONE' };
+      },
+    });
+    return { result, resumes, rounds };
+  }
+  // The busy drive consumed the only round, so the new pause is not resumed.
+  const stopped = await drive(1);
+  expect(stopped.result).toEqual(needsApproval());
+  expect(stopped.resumes).toBe(1);
+  expect(stopped.rounds).toBe(1);
+  const settled = await drive(2);
+  expect(settled.rounds).toBe(2);
+  expect(settled.resumes).toBe(2);
+  expect(settled.result).toEqual({ status: 'DONE' });
+});
+
+test('U3 SIGTERM during a running wait returns the pre-resume approval state', async () => {
+  let resumes = 0;
+  let sleeps = 0;
+  let stop = false;
+  const result = await settleApprovals({
+    state: needsApproval(),
+    bound: 4,
+    maxBusyMs: 120_000,
+    now: () => 0,
+    sigterm: () => stop,
+    sleep: async () => {
+      sleeps += 1;
+      if (sleeps >= 2) stop = true;
+    },
+    resume: async () => {
+      resumes += 1;
+      if (resumes > 1) throw new Error('resumed after SIGTERM');
+      return reply(409, '{"error":"RUN_BUSY"}');
+    },
+    readState: async () => ({}),
+  });
+  expect(resumes).toBe(1);
+  expect(result).toEqual(needsApproval());
+});
+
+test('U4 a run with no stored status is waited out past the busy ceiling', async () => {
+  let t = 0;
+  let resumes = 0;
+  let reads = 0;
+  const maxBusyMs = 1_000;
+  const result = await settleApprovals({
+    state: needsApproval(),
+    bound: 3,
+    maxBusyMs,
+    now: () => t,
+    sigterm: () => false,
+    sleep: async ms => { t += ms; },
+    resume: async () => {
+      resumes += 1;
+      if (resumes > 1) throw new Error('resumed while the run was still being driven');
+      return reply(409, '{"error":"RUN_BUSY"}');
+    },
+    readState: async () => {
+      reads += 1;
+      if (t <= maxBusyMs || reads < 6) return {};
+      return { status: 'DONE' };
+    },
+  });
+  expect(result).toEqual({ status: 'DONE' });
+  expect(resumes).toBe(1);
+  expect(t).toBeGreaterThan(maxBusyMs);
+});
+
+test('U5 a running wait does not spend the next round busy ceiling', async () => {
+  let t = 0;
+  let resumes = 0;
+  let reads = 0;
+  const maxBusyMs = 1_000;
+  let newRoundAt: number | null = null;
+  const run = settleApprovals({
+    state: needsApproval(),
+    bound: 5,
+    maxBusyMs,
+    now: () => t,
+    sigterm: () => false,
+    sleep: async ms => { t += ms; },
+    resume: async () => {
+      resumes += 1;
+      if (resumes === 2) newRoundAt = t;
+      if (resumes > 20) throw new Error('did not stop at the busy bound');
+      return reply(409, '{"error":"RUN_BUSY"}');
+    },
+    readState: async () => {
+      reads += 1;
+      if (reads <= 4) return {};
+      return needsApproval();
+    },
+  });
+  await expect(run).rejects.toThrow(/^resume failed: 409 RUN_BUSY for 1 s$/);
+  if (newRoundAt === null) throw new Error('the new pause was not resumed');
+  expect(newRoundAt).toBeGreaterThan(maxBusyMs);
+  expect(t - newRoundAt).toBe(maxBusyMs);
+});
