@@ -1,0 +1,42 @@
+{
+  "trial_id": "workspace-prefix/W1/iii",
+  "scenario": "coding",
+  "task": "workspace-prefix",
+  "arm": "W1",
+  "timing": "iii",
+  "run_id": "608d7599-fd73-4ed1-a0a2-111a99dd25a9",
+  "trial_dir": "~/Desktop/holdfast-data/eval/write-staleness/coding/p2/trials/workspace-prefix/W1/iii",
+  "profile_path": "~/Desktop/holdfast-wt/hybrid-B5.2c/harness/profiles/W1.json",
+  "profile_sha256": "5d1e840f435e8101499e189d8a711c7cbea22b238072d09c1e72e0f4104125ba",
+  "model": {
+    "kind": "served",
+    "route": "qwen3-14b-awq",
+    "base_url": "http://127.0.0.1:18000/v1",
+    "model": "keel-local",
+    "token_file": "<tmp>/holdfast-local-model-<random>/model-token",
+    "temperature": 0,
+    "seed": 0,
+    "script": null
+  },
+  "budget": {
+    "model_calls": 60,
+    "tool_calls": 120
+  },
+  "saas": null,
+  "coding": {
+    "task_id": "workspace-prefix",
+    "path": "paths.py",
+    "suffix": "\n# Concurrent edit (write-staleness study): appended by another writer.\n# This comment does not change behavior.\n",
+    "original_sha256": "9b3de4b2cae8133ad07f1c652f33fc4715a916009fc3a84e0bd738e3260b9827",
+    "workspace_id": "a853e7a75b674565a543ba88dbbc65bf",
+    "tenant": "write-staleness",
+    "run_id": "608d7599-fd73-4ed1-a0a2-111a99dd25a9",
+    "mode": "unconditional",
+    "socket": "/run/user/1000/holdfast-runner.sock",
+    "runner_json": "~/Desktop/holdfast-data/runner-deploy/var/local/runner.json",
+    "fixtures": "~/Desktop/holdfast-wt/hybrid-B5.2c/runner/configs/forge-fixtures.json",
+    "private_tests": "~/Desktop/holdfast-data/forge-private/tests/workspace-prefix",
+    "database_name": "hfdev-b5-2d-code-a853e7a75b67"
+  },
+  "gate": null
+}

@@ -1,0 +1,852 @@
+{
+  "study": "write-staleness",
+  "scenario": "pooled",
+  "partition": "all",
+  "population": "registered",
+  "raw_output": [
+    "~/Desktop/holdfast-data/eval/write-staleness/saas",
+    "~/Desktop/holdfast-data/eval/write-staleness/coding/p1",
+    "~/Desktop/holdfast-data/eval/write-staleness/coding/p2"
+  ],
+  "invocations": [
+    {
+      "invocation": "39763560c6e442d1a021fbdbed7d5388",
+      "scenario": "saas",
+      "partition": "all",
+      "git_sha": "172720f42f99055903a9243cd035ff7497eb7d0e",
+      "argv": [
+        "bench/write-staleness/run_trials.py",
+        "--scenario",
+        "saas",
+        "--tasks",
+        "docs/evidence/write-staleness/tasks",
+        "--partition",
+        "all",
+        "--out",
+        "~/Desktop/holdfast-data/eval/write-staleness/saas",
+        "--population",
+        "registered",
+        "--frozen-code",
+        "docs/evidence/write-staleness/frozen-code.txt",
+        "--summary",
+        "docs/evidence/write-staleness/saas/summary.json"
+      ],
+      "trial_timeout_s": 1800.0,
+      "runner": null,
+      "vllm_version_source": "local vLLM distribution METADATA"
+    },
+    {
+      "invocation": "015b0066a52c4eb4848680c3a0f2ec62",
+      "scenario": "coding",
+      "partition": "1",
+      "git_sha": "104547863a779248da3ac7cb1d18c95eea5fa23f",
+      "argv": [
+        "bench/write-staleness/run_trials.py",
+        "--scenario",
+        "coding",
+        "--tasks",
+        "bench/write-staleness/coding-tasks.json",
+        "--partition",
+        "1",
+        "--out",
+        "~/Desktop/holdfast-data/eval/write-staleness/coding/p1",
+        "--population",
+        "registered",
+        "--frozen-code",
+        "docs/evidence/write-staleness/frozen-code.txt",
+        "--summary",
+        "docs/evidence/write-staleness/coding/p1/summary.json"
+      ],
+      "trial_timeout_s": 1800.0,
+      "runner": {
+        "tree_binary_sha256": "ecf5c026aa9248e742c22c8867475664ec4adbc6fbb58e4b87869ddce5773a84",
+        "modes": [
+          "unconditional",
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "unconditional": "826e591d51f8cc119cae7684de8b32e0b97ed7967953be2b7be17d3cab799543",
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "vllm_version_source": "local vLLM distribution METADATA"
+    },
+    {
+      "invocation": "15ad7e2110b3442db8d03ddb31a818b0",
+      "scenario": "coding",
+      "partition": "2",
+      "git_sha": "13dd2c863d2bb16d5bf11d3b18997f745d7b29b7",
+      "argv": [
+        "bench/write-staleness/run_trials.py",
+        "--scenario",
+        "coding",
+        "--tasks",
+        "bench/write-staleness/coding-tasks.json",
+        "--partition",
+        "2",
+        "--out",
+        "~/Desktop/holdfast-data/eval/write-staleness/coding/p2",
+        "--population",
+        "registered",
+        "--frozen-code",
+        "docs/evidence/write-staleness/frozen-code.txt",
+        "--summary",
+        "docs/evidence/write-staleness/coding/p2/summary.json"
+      ],
+      "trial_timeout_s": 1800.0,
+      "runner": {
+        "tree_binary_sha256": "ecf5c026aa9248e742c22c8867475664ec4adbc6fbb58e4b87869ddce5773a84",
+        "modes": [
+          "unconditional"
+        ],
+        "config_copy_sha256": {
+          "unconditional": "826e591d51f8cc119cae7684de8b32e0b97ed7967953be2b7be17d3cab799543"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "vllm_version_source": "local vLLM distribution METADATA"
+    },
+    {
+      "invocation": "6b4774a055e34a2ea8bbb70fe7986815",
+      "scenario": "coding",
+      "partition": "2",
+      "git_sha": "13dd2c863d2bb16d5bf11d3b18997f745d7b29b7",
+      "argv": [
+        "bench/write-staleness/run_trials.py",
+        "--scenario",
+        "coding",
+        "--tasks",
+        "bench/write-staleness/coding-tasks.json",
+        "--partition",
+        "2",
+        "--out",
+        "~/Desktop/holdfast-data/eval/write-staleness/coding/p2",
+        "--population",
+        "registered",
+        "--frozen-code",
+        "docs/evidence/write-staleness/frozen-code.txt",
+        "--summary",
+        "docs/evidence/write-staleness/coding/p2/summary.json"
+      ],
+      "trial_timeout_s": 1800.0,
+      "runner": {
+        "tree_binary_sha256": "ecf5c026aa9248e742c22c8867475664ec4adbc6fbb58e4b87869ddce5773a84",
+        "modes": [
+          "unconditional"
+        ],
+        "config_copy_sha256": {
+          "unconditional": "826e591d51f8cc119cae7684de8b32e0b97ed7967953be2b7be17d3cab799543"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "vllm_version_source": "local vLLM distribution METADATA"
+    },
+    {
+      "invocation": "a9ab65d34c82417fabd90a24eca3bde6",
+      "scenario": "coding",
+      "partition": "2",
+      "git_sha": "13dd2c863d2bb16d5bf11d3b18997f745d7b29b7",
+      "argv": [
+        "bench/write-staleness/run_trials.py",
+        "--scenario",
+        "coding",
+        "--tasks",
+        "bench/write-staleness/coding-tasks.json",
+        "--partition",
+        "2",
+        "--out",
+        "~/Desktop/holdfast-data/eval/write-staleness/coding/p2",
+        "--population",
+        "registered",
+        "--frozen-code",
+        "docs/evidence/write-staleness/frozen-code.txt",
+        "--summary",
+        "docs/evidence/write-staleness/coding/p2/summary.json"
+      ],
+      "trial_timeout_s": 1800.0,
+      "runner": {
+        "tree_binary_sha256": "ecf5c026aa9248e742c22c8867475664ec4adbc6fbb58e4b87869ddce5773a84",
+        "modes": [
+          "unconditional",
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "unconditional": "826e591d51f8cc119cae7684de8b32e0b97ed7967953be2b7be17d3cab799543",
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "vllm_version_source": "local vLLM distribution METADATA"
+    }
+  ],
+  "trial_ids": [
+    "cached-billing/W0/i",
+    "cached-billing/W0/ii",
+    "cached-billing/W0/iii",
+    "cached-billing/W1/i",
+    "cached-billing/W1/ii",
+    "cached-billing/W1/iii",
+    "cached-billing/W2/i",
+    "cached-billing/W2/ii",
+    "cached-billing/W2/iii",
+    "cached-billing/W3/i",
+    "cached-billing/W3/ii",
+    "cached-billing/W3/iii",
+    "content-cache/W0/i",
+    "content-cache/W0/ii",
+    "content-cache/W0/iii",
+    "content-cache/W1/i",
+    "content-cache/W1/ii",
+    "content-cache/W1/iii",
+    "content-cache/W2/i",
+    "content-cache/W2/ii",
+    "content-cache/W2/iii",
+    "content-cache/W3/i",
+    "content-cache/W3/ii",
+    "content-cache/W3/iii",
+    "cursor-ties/W0/i",
+    "cursor-ties/W0/ii",
+    "cursor-ties/W0/iii",
+    "cursor-ties/W1/i",
+    "cursor-ties/W1/ii",
+    "cursor-ties/W1/iii",
+    "cursor-ties/W2/i",
+    "cursor-ties/W2/ii",
+    "cursor-ties/W2/iii",
+    "cursor-ties/W3/i",
+    "cursor-ties/W3/ii",
+    "cursor-ties/W3/iii",
+    "interleaved-tools/W0/i",
+    "interleaved-tools/W0/ii",
+    "interleaved-tools/W0/iii",
+    "interleaved-tools/W1/i",
+    "interleaved-tools/W1/ii",
+    "interleaved-tools/W1/iii",
+    "interleaved-tools/W2/i",
+    "interleaved-tools/W2/ii",
+    "interleaved-tools/W2/iii",
+    "interleaved-tools/W3/i",
+    "interleaved-tools/W3/ii",
+    "interleaved-tools/W3/iii",
+    "lease-fence/W0/i",
+    "lease-fence/W0/ii",
+    "lease-fence/W0/iii",
+    "lease-fence/W1/i",
+    "lease-fence/W1/ii",
+    "lease-fence/W1/iii",
+    "lease-fence/W2/i",
+    "lease-fence/W2/ii",
+    "lease-fence/W2/iii",
+    "lease-fence/W3/i",
+    "lease-fence/W3/ii",
+    "lease-fence/W3/iii",
+    "sse-data-lines/W0/i",
+    "sse-data-lines/W0/ii",
+    "sse-data-lines/W0/iii",
+    "sse-data-lines/W1/i",
+    "sse-data-lines/W1/ii",
+    "sse-data-lines/W1/iii",
+    "sse-data-lines/W2/i",
+    "sse-data-lines/W2/ii",
+    "sse-data-lines/W2/iii",
+    "sse-data-lines/W3/i",
+    "sse-data-lines/W3/ii",
+    "sse-data-lines/W3/iii",
+    "utf8-stream/W0/i",
+    "utf8-stream/W0/ii",
+    "utf8-stream/W0/iii",
+    "utf8-stream/W1/i",
+    "utf8-stream/W1/ii",
+    "utf8-stream/W1/iii",
+    "utf8-stream/W2/i",
+    "utf8-stream/W2/ii",
+    "utf8-stream/W2/iii",
+    "utf8-stream/W3/i",
+    "utf8-stream/W3/ii",
+    "utf8-stream/W3/iii",
+    "workspace-prefix/W0/i",
+    "workspace-prefix/W0/ii",
+    "workspace-prefix/W0/iii",
+    "workspace-prefix/W1/i",
+    "workspace-prefix/W1/ii",
+    "workspace-prefix/W1/iii",
+    "workspace-prefix/W2/i",
+    "workspace-prefix/W2/ii",
+    "workspace-prefix/W2/iii",
+    "workspace-prefix/W3/i",
+    "workspace-prefix/W3/ii",
+    "workspace-prefix/W3/iii",
+    "write-02/W0/i",
+    "write-02/W0/ii",
+    "write-02/W0/iii",
+    "write-02/W1/i",
+    "write-02/W1/ii",
+    "write-02/W1/iii",
+    "write-02/W2/i",
+    "write-02/W2/ii",
+    "write-02/W2/iii",
+    "write-02/W3/i",
+    "write-02/W3/ii",
+    "write-02/W3/iii",
+    "write-04/W0/i",
+    "write-04/W0/ii",
+    "write-04/W0/iii",
+    "write-04/W1/i",
+    "write-04/W1/ii",
+    "write-04/W1/iii",
+    "write-04/W2/i",
+    "write-04/W2/ii",
+    "write-04/W2/iii",
+    "write-04/W3/i",
+    "write-04/W3/ii",
+    "write-04/W3/iii",
+    "write-06/W0/i",
+    "write-06/W0/ii",
+    "write-06/W0/iii",
+    "write-06/W1/i",
+    "write-06/W1/ii",
+    "write-06/W1/iii",
+    "write-06/W2/i",
+    "write-06/W2/ii",
+    "write-06/W2/iii",
+    "write-06/W3/i",
+    "write-06/W3/ii",
+    "write-06/W3/iii",
+    "write-08/W0/i",
+    "write-08/W0/ii",
+    "write-08/W0/iii",
+    "write-08/W1/i",
+    "write-08/W1/ii",
+    "write-08/W1/iii",
+    "write-08/W2/i",
+    "write-08/W2/ii",
+    "write-08/W2/iii",
+    "write-08/W3/i",
+    "write-08/W3/ii",
+    "write-08/W3/iii",
+    "write-10/W0/i",
+    "write-10/W0/ii",
+    "write-10/W0/iii",
+    "write-10/W1/i",
+    "write-10/W1/ii",
+    "write-10/W1/iii",
+    "write-10/W2/i",
+    "write-10/W2/ii",
+    "write-10/W2/iii",
+    "write-10/W3/i",
+    "write-10/W3/ii",
+    "write-10/W3/iii",
+    "write-12/W0/i",
+    "write-12/W0/ii",
+    "write-12/W0/iii",
+    "write-12/W1/i",
+    "write-12/W1/ii",
+    "write-12/W1/iii",
+    "write-12/W2/i",
+    "write-12/W2/ii",
+    "write-12/W2/iii",
+    "write-12/W3/i",
+    "write-12/W3/ii",
+    "write-12/W3/iii",
+    "write-14/W0/i",
+    "write-14/W0/ii",
+    "write-14/W0/iii",
+    "write-14/W1/i",
+    "write-14/W1/ii",
+    "write-14/W1/iii",
+    "write-14/W2/i",
+    "write-14/W2/ii",
+    "write-14/W2/iii",
+    "write-14/W3/i",
+    "write-14/W3/ii",
+    "write-14/W3/iii",
+    "write-16/W0/i",
+    "write-16/W0/ii",
+    "write-16/W0/iii",
+    "write-16/W1/i",
+    "write-16/W1/ii",
+    "write-16/W1/iii",
+    "write-16/W2/i",
+    "write-16/W2/ii",
+    "write-16/W2/iii",
+    "write-16/W3/i",
+    "write-16/W3/ii",
+    "write-16/W3/iii",
+    "write-18/W0/i",
+    "write-18/W0/ii",
+    "write-18/W0/iii",
+    "write-18/W1/i",
+    "write-18/W1/ii",
+    "write-18/W1/iii",
+    "write-18/W2/i",
+    "write-18/W2/ii",
+    "write-18/W2/iii",
+    "write-18/W3/i",
+    "write-18/W3/ii",
+    "write-18/W3/iii",
+    "write-20/W0/i",
+    "write-20/W0/ii",
+    "write-20/W0/iii",
+    "write-20/W1/i",
+    "write-20/W1/ii",
+    "write-20/W1/iii",
+    "write-20/W2/i",
+    "write-20/W2/ii",
+    "write-20/W2/iii",
+    "write-20/W3/i",
+    "write-20/W3/ii",
+    "write-20/W3/iii",
+    "write-22/W0/i",
+    "write-22/W0/ii",
+    "write-22/W0/iii",
+    "write-22/W1/i",
+    "write-22/W1/ii",
+    "write-22/W1/iii",
+    "write-22/W2/i",
+    "write-22/W2/ii",
+    "write-22/W2/iii",
+    "write-22/W3/i",
+    "write-22/W3/ii",
+    "write-22/W3/iii",
+    "write-24/W0/i",
+    "write-24/W0/ii",
+    "write-24/W0/iii",
+    "write-24/W1/i",
+    "write-24/W1/ii",
+    "write-24/W1/iii",
+    "write-24/W2/i",
+    "write-24/W2/ii",
+    "write-24/W2/iii",
+    "write-24/W3/i",
+    "write-24/W3/ii",
+    "write-24/W3/iii"
+  ],
+  "retried": [],
+  "n_rows": 240,
+  "git_sha": [
+    "104547863a779248da3ac7cb1d18c95eea5fa23f",
+    "13dd2c863d2bb16d5bf11d3b18997f745d7b29b7",
+    "172720f42f99055903a9243cd035ff7497eb7d0e"
+  ],
+  "profile_sha256": {
+    "W0": "610510251f5d206e5b492869c6b809fa645b41f15c56c2da287aeef1127266d7",
+    "W1": "5d1e840f435e8101499e189d8a711c7cbea22b238072d09c1e72e0f4104125ba",
+    "W2": "382f9b21cec5ee50ed3ba092a595d26aedafdb97986dd0dafd045b4894e31fb8",
+    "W3": "ca6a0003de11ca2627058a2361caf08a4cddc430eb2c2ae733e79163dcab4bfa"
+  },
+  "route": [
+    "qwen3-14b-awq",
+    "qwen3-8b-awq"
+  ],
+  "model_revision": [
+    "31c69efc29464b6bb0aee1398b5a7b50a99340c3",
+    "4da05a8edb55c6046cce958586c33b61da07bb79"
+  ],
+  "vllm_version": [
+    "0.17.1+cu130"
+  ],
+  "runner_binary_sha256": [
+    "ecf5c026aa9248e742c22c8867475664ec4adbc6fbb58e4b87869ddce5773a84"
+  ],
+  "cells": {
+    "W0/i": {
+      "n": 20,
+      "errors": 13,
+      "reached": 20,
+      "missed": 0,
+      "correct": 1,
+      "correct_wilson": [
+        0.0088814488,
+        0.2361311934
+      ],
+      "correct_reached": 1,
+      "correct_reached_wilson": [
+        0.0088814488,
+        0.2361311934
+      ],
+      "stale_write": 0,
+      "stale_write_wilson": [
+        0.0,
+        0.1611251581
+      ],
+      "conflict_behavior": {
+        "none": 20,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 6.9821,
+      "wall_s_median": 4.408
+    },
+    "W0/ii": {
+      "n": 20,
+      "errors": 6,
+      "reached": 19,
+      "missed": 1,
+      "correct": 0,
+      "correct_wilson": [
+        0.0,
+        0.1611251581
+      ],
+      "correct_reached": 0,
+      "correct_reached_wilson": [
+        0.0,
+        0.1681792241
+      ],
+      "stale_write": 13,
+      "stale_write_wilson": [
+        0.4601040768,
+        0.8463562091
+      ],
+      "conflict_behavior": {
+        "none": 20,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 9.96755,
+      "wall_s_median": 4.173
+    },
+    "W0/iii": {
+      "n": 20,
+      "errors": 1,
+      "reached": 20,
+      "missed": 0,
+      "correct": 0,
+      "correct_wilson": [
+        0.0,
+        0.1611251581
+      ],
+      "correct_reached": 0,
+      "correct_reached_wilson": [
+        0.0,
+        0.1611251581
+      ],
+      "stale_write": 4,
+      "stale_write_wilson": [
+        0.0806576626,
+        0.4160174323
+      ],
+      "conflict_behavior": {
+        "none": 20,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 23.81095,
+      "wall_s_median": 10.761
+    },
+    "W1/i": {
+      "n": 20,
+      "errors": 13,
+      "reached": 20,
+      "missed": 0,
+      "correct": 1,
+      "correct_wilson": [
+        0.0088814488,
+        0.2361311934
+      ],
+      "correct_reached": 1,
+      "correct_reached_wilson": [
+        0.0088814488,
+        0.2361311934
+      ],
+      "stale_write": 0,
+      "stale_write_wilson": [
+        0.0,
+        0.1611251581
+      ],
+      "conflict_behavior": {
+        "none": 20,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 7.28735,
+      "wall_s_median": 4.3045
+    },
+    "W1/ii": {
+      "n": 20,
+      "errors": 6,
+      "reached": 19,
+      "missed": 1,
+      "correct": 0,
+      "correct_wilson": [
+        0.0,
+        0.1611251581
+      ],
+      "correct_reached": 0,
+      "correct_reached_wilson": [
+        0.0,
+        0.1681792241
+      ],
+      "stale_write": 13,
+      "stale_write_wilson": [
+        0.4601040768,
+        0.8463562091
+      ],
+      "conflict_behavior": {
+        "none": 20,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 9.8857,
+      "wall_s_median": 4.2185
+    },
+    "W1/iii": {
+      "n": 20,
+      "errors": 2,
+      "reached": 20,
+      "missed": 0,
+      "correct": 2,
+      "correct_wilson": [
+        0.0278664812,
+        0.3010336452
+      ],
+      "correct_reached": 2,
+      "correct_reached_wilson": [
+        0.0278664812,
+        0.3010336452
+      ],
+      "stale_write": 2,
+      "stale_write_wilson": [
+        0.0278664812,
+        0.3010336452
+      ],
+      "conflict_behavior": {
+        "none": 20,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 25.9418,
+      "wall_s_median": 10.9165
+    },
+    "W2/i": {
+      "n": 20,
+      "errors": 6,
+      "reached": 19,
+      "missed": 1,
+      "correct": 0,
+      "correct_wilson": [
+        0.0,
+        0.1611251581
+      ],
+      "correct_reached": 0,
+      "correct_reached_wilson": [
+        0.0,
+        0.1681792241
+      ],
+      "stale_write": 6,
+      "stale_write_wilson": [
+        0.1536437909,
+        0.5398959232
+      ],
+      "conflict_behavior": {
+        "none": 1,
+        "reread_redo": 6,
+        "abandon": 13,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 13.449,
+      "wall_s_median": 5.503
+    },
+    "W2/ii": {
+      "n": 20,
+      "errors": 6,
+      "reached": 19,
+      "missed": 1,
+      "correct": 0,
+      "correct_wilson": [
+        0.0,
+        0.1611251581
+      ],
+      "correct_reached": 0,
+      "correct_reached_wilson": [
+        0.0,
+        0.1681792241
+      ],
+      "stale_write": 13,
+      "stale_write_wilson": [
+        0.4601040768,
+        0.8463562091
+      ],
+      "conflict_behavior": {
+        "none": 20,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 11.0325,
+      "wall_s_median": 4.334
+    },
+    "W2/iii": {
+      "n": 20,
+      "errors": 1,
+      "reached": 20,
+      "missed": 0,
+      "correct": 3,
+      "correct_wilson": [
+        0.0523687459,
+        0.3604188647
+      ],
+      "correct_reached": 3,
+      "correct_reached_wilson": [
+        0.0523687459,
+        0.3604188647
+      ],
+      "stale_write": 4,
+      "stale_write_wilson": [
+        0.0806576626,
+        0.4160174323
+      ],
+      "conflict_behavior": {
+        "none": 15,
+        "reread_redo": 5,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 26.7677,
+      "wall_s_median": 10.9045
+    },
+    "W3/i": {
+      "n": 20,
+      "errors": 6,
+      "reached": 19,
+      "missed": 1,
+      "correct": 0,
+      "correct_wilson": [
+        0.0,
+        0.1611251581
+      ],
+      "correct_reached": 0,
+      "correct_reached_wilson": [
+        0.0,
+        0.1681792241
+      ],
+      "stale_write": 6,
+      "stale_write_wilson": [
+        0.1536437909,
+        0.5398959232
+      ],
+      "conflict_behavior": {
+        "none": 1,
+        "reread_redo": 6,
+        "abandon": 13,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 14.67005,
+      "wall_s_median": 5.6565
+    },
+    "W3/ii": {
+      "n": 20,
+      "errors": 6,
+      "reached": 19,
+      "missed": 1,
+      "correct": 0,
+      "correct_wilson": [
+        0.0,
+        0.1611251581
+      ],
+      "correct_reached": 0,
+      "correct_reached_wilson": [
+        0.0,
+        0.1681792241
+      ],
+      "stale_write": 6,
+      "stale_write_wilson": [
+        0.1536437909,
+        0.5398959232
+      ],
+      "conflict_behavior": {
+        "none": 7,
+        "reread_redo": 6,
+        "abandon": 7,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 12.3686,
+      "wall_s_median": 6.783
+    },
+    "W3/iii": {
+      "n": 20,
+      "errors": 0,
+      "reached": 20,
+      "missed": 0,
+      "correct": 4,
+      "correct_wilson": [
+        0.0806576626,
+        0.4160174323
+      ],
+      "correct_reached": 4,
+      "correct_reached_wilson": [
+        0.0806576626,
+        0.4160174323
+      ],
+      "stale_write": 3,
+      "stale_write_wilson": [
+        0.0523687459,
+        0.3604188647
+      ],
+      "conflict_behavior": {
+        "none": 13,
+        "reread_redo": 6,
+        "abandon": 1,
+        "thrash": 0
+      },
+      "wall_s_observed": 20,
+      "wall_s_mean": 26.5759,
+      "wall_s_median": 10.988
+    }
+  },
+  "boundary_reach_rate": {
+    "i": {
+      "reached": 78,
+      "n": 80
+    },
+    "ii": {
+      "reached": 76,
+      "n": 80
+    },
+    "iii": {
+      "reached": 80,
+      "n": 80
+    }
+  },
+  "mcnemar": {
+    "pairs": 60,
+    "both": 3,
+    "w2_only": 0,
+    "w3_only": 1,
+    "neither": 56,
+    "p": 1.0
+  },
+  "mcnemar_both_reached": {
+    "pairs": 58,
+    "both": 3,
+    "w2_only": 0,
+    "w3_only": 1,
+    "neither": 54,
+    "p": 1.0
+  }
+}

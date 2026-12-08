@@ -249,3 +249,54 @@ test('shortcut: a result end_line past the requested end_line is EVIDENCE_UNAVAI
   const rows = await host.registry.rows(b.runId);
   expect(rows.find(item => item.toolCallId === 'over-reported')).toBeUndefined();
 }, 30000);
+
+test('ranged path: total_lines that disagree with the file are EVIDENCE_UNAVAILABLE', async () => {
+  const b = binding();
+  const seen = { tail: 0, clamped: 0 };
+  const exec = new FakeExecutor({ execute(req) {
+    if (req.toolKind === 'hash_files') {
+      return { files: (req.args as { paths: string[] }).paths.map(name => ({ path: name, sha256: fileSha })) };
+    }
+    if (req.toolKind === 'read_file') {
+      const args = req.args as { start_line?: number; end_line?: number };
+      // Authenticating a ranged read re-reads the whole file with no bounds.
+      if (args.start_line === undefined && args.end_line === undefined) return served(args, true);
+      const base = served(args, true);
+      // First call of each shape reports total_lines one past the file; the second is the control.
+      if (args.start_line === 2 && args.end_line === undefined) {
+        seen.tail += 1;
+        return seen.tail === 1 ? { ...base, total_lines: total + 1 } : base;
+      }
+      if (args.start_line === 1 && args.end_line === huge) {
+        seen.clamped += 1;
+        return seen.clamped === 1 ? { ...base, total_lines: total + 1 } : base;
+      }
+      throw Error('unexpected read_file ' + JSON.stringify(args));
+    }
+    throw Error('unexpected ' + req.toolKind);
+  } });
+  // Neither request is the whole-file shortcut (start 1 or omitted, and end omitted).
+  const host = scripted(db, exec, b, [[
+    call('bad-tail', 'read_file', { path, start_line: 2 }),
+    call('bad-clamped', 'read_file', { path, start_line: 1, end_line: huge }),
+    call('good-tail', 'read_file', { path, start_line: 2 }),
+    call('good-clamped', 'read_file', { path, start_line: 1, end_line: huge }),
+  ]]);
+  expect(await host.run()).toMatchObject({ status: 'DONE' });
+  const messages = host.seen[1]!.messages;
+  expect(shown(messages, 'bad-tail')).toEqual({ error: 'EVIDENCE_UNAVAILABLE' });
+  expect(shown(messages, 'bad-clamped')).toEqual({ error: 'EVIDENCE_UNAVAILABLE' });
+  const rows = await host.registry.rows(b.runId);
+  expect(rows.find(item => item.toolCallId === 'bad-tail')).toBeUndefined();
+  expect(rows.find(item => item.toolCallId === 'bad-clamped')).toBeUndefined();
+  const partial = 'beta\ngamma';
+  expect(shown(messages, 'good-tail')).toMatchObject({ path, start_line: 2, end_line: total, total_lines: total, content: partial, sha256: fileSha });
+  expect(shown(messages, 'good-tail').error).toBeUndefined();
+  expect(shown(messages, 'good-clamped')).toMatchObject({ path, start_line: 1, end_line: total, total_lines: total, content: text, sha256: fileSha });
+  expect(shown(messages, 'good-clamped').error).toBeUndefined();
+  const tail = `file://${b.workspaceId}/note.txt#L2-L${total}`;
+  const whole = `file://${b.workspaceId}/note.txt#L1-L${total}`;
+  expect(rows.find(item => item.toolCallId === 'good-tail')).toMatchObject({ resourceUri: tail, version: fileSha + ':' + sha(partial), stale: false });
+  expect(rows.find(item => item.toolCallId === 'good-clamped')).toMatchObject({ resourceUri: whole, version: fileSha + ':' + sha(text), stale: false });
+  expect(seen).toEqual({ tail: 2, clamped: 2 });
+}, 30000);
