@@ -1,0 +1,7 @@
+ts: 2026-12-07T22:34:18Z
+gpu_lock: free
+gpu: NVIDIA GeForce RTX 4090, 1766 MiB, 24564 MiB, 595.99.02
+compute_apps: desktop graphics processes 8, other processes 0
+listeners_18000_18080: 0
+load average: 4.49 4.21 3.69
+admitted: 1 (free MiB 22798, non-desktop compute apps: 0)
