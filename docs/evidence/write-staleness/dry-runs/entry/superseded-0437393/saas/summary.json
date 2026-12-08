@@ -1,0 +1,424 @@
+{
+  "study": "write-staleness",
+  "scenario": "saas",
+  "partition": "all",
+  "population": "dry-run",
+  "raw_output": [
+    "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/entry-saas-20261207"
+  ],
+  "invocations": [
+    {
+      "invocation": "a06ac5cce47a45009c171d02f2558e67",
+      "scenario": "saas",
+      "partition": "all",
+      "git_sha": "04373933d1246f64af93b3531d4ceacd483eb988",
+      "argv": [
+        "bench/write-staleness/run_trials.py",
+        "--scenario",
+        "saas",
+        "--tasks",
+        "~/Desktop/holdfast-data/eval/write-staleness/dev-inputs-20261128",
+        "--partition",
+        "all",
+        "--out",
+        "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/entry-saas-20261207",
+        "--only",
+        "write-04/W0/ii,write-04/W0/iii,write-04/W3/ii,write-04/W3/iii",
+        "--population",
+        "dry-run",
+        "--frozen-code",
+        "docs/evidence/write-staleness/frozen-code.txt",
+        "--summary",
+        "~/Desktop/holdfast-wt/hybrid-B5.2p/docs/evidence/write-staleness/dry-runs/entry/saas/summary.json"
+      ],
+      "trial_timeout_s": 1800.0,
+      "runner": null,
+      "vllm_version_source": "local vLLM distribution METADATA"
+    },
+    {
+      "invocation": "728f1327d4c84ae6be7806651d2696dc",
+      "scenario": "saas",
+      "partition": "all",
+      "git_sha": "04373933d1246f64af93b3531d4ceacd483eb988",
+      "argv": [
+        "bench/write-staleness/run_trials.py",
+        "--scenario",
+        "saas",
+        "--tasks",
+        "~/Desktop/holdfast-data/eval/write-staleness/dev-inputs-20261128",
+        "--partition",
+        "all",
+        "--out",
+        "~/Desktop/holdfast-data/eval/write-staleness/dry-runs/entry-saas-20261207",
+        "--only",
+        "write-04/W0/ii,write-04/W0/iii,write-04/W3/ii,write-04/W3/iii,write-02/W0/iii,write-02/W3/iii,write-06/W0/iii,write-06/W3/iii,write-08/W0/iii,write-08/W3/iii,write-10/W0/iii,write-10/W3/iii,write-12/W0/iii,write-12/W3/iii,write-14/W0/iii,write-14/W3/iii,write-16/W0/iii,write-16/W3/iii,write-18/W0/iii,write-18/W3/iii,write-20/W0/iii,write-20/W3/iii,write-22/W0/iii,write-22/W3/iii,write-24/W0/iii,write-24/W3/iii",
+        "--population",
+        "dry-run",
+        "--frozen-code",
+        "docs/evidence/write-staleness/frozen-code.txt",
+        "--summary",
+        "~/Desktop/holdfast-wt/hybrid-B5.2p/docs/evidence/write-staleness/dry-runs/entry/saas/summary.json"
+      ],
+      "trial_timeout_s": 1800.0,
+      "runner": null,
+      "vllm_version_source": "local vLLM distribution METADATA"
+    }
+  ],
+  "trial_ids": [
+    "write-02/W0/iii",
+    "write-02/W3/iii",
+    "write-04/W0/ii",
+    "write-04/W0/iii",
+    "write-04/W3/ii",
+    "write-04/W3/iii",
+    "write-06/W0/iii",
+    "write-06/W3/iii",
+    "write-08/W0/iii",
+    "write-08/W3/iii",
+    "write-10/W0/iii",
+    "write-10/W3/iii",
+    "write-12/W0/iii",
+    "write-12/W3/iii",
+    "write-14/W0/iii",
+    "write-14/W3/iii",
+    "write-16/W0/iii",
+    "write-16/W3/iii",
+    "write-18/W0/iii",
+    "write-18/W3/iii",
+    "write-20/W0/iii",
+    "write-20/W3/iii",
+    "write-22/W0/iii",
+    "write-22/W3/iii",
+    "write-24/W0/iii",
+    "write-24/W3/iii"
+  ],
+  "retried": [],
+  "n_rows": 26,
+  "git_sha": [
+    "04373933d1246f64af93b3531d4ceacd483eb988"
+  ],
+  "profile_sha256": {
+    "W0": "610510251f5d206e5b492869c6b809fa645b41f15c56c2da287aeef1127266d7",
+    "W1": "5d1e840f435e8101499e189d8a711c7cbea22b238072d09c1e72e0f4104125ba",
+    "W2": "382f9b21cec5ee50ed3ba092a595d26aedafdb97986dd0dafd045b4894e31fb8",
+    "W3": "ca6a0003de11ca2627058a2361caf08a4cddc430eb2c2ae733e79163dcab4bfa"
+  },
+  "route": [
+    "qwen3-8b-awq"
+  ],
+  "model_revision": [
+    "4da05a8edb55c6046cce958586c33b61da07bb79"
+  ],
+  "vllm_version": [
+    "0.17.1+cu130"
+  ],
+  "runner_binary_sha256": [],
+  "cells": {
+    "W0/i": {
+      "n": 0,
+      "errors": 0,
+      "reached": 0,
+      "missed": 0,
+      "correct": 0,
+      "correct_wilson": null,
+      "correct_reached": 0,
+      "correct_reached_wilson": null,
+      "stale_write": 0,
+      "stale_write_wilson": null,
+      "conflict_behavior": {
+        "none": 0,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 0,
+      "wall_s_mean": null,
+      "wall_s_median": null
+    },
+    "W0/ii": {
+      "n": 1,
+      "errors": 0,
+      "reached": 1,
+      "missed": 0,
+      "correct": 0,
+      "correct_wilson": [
+        0.0,
+        0.7934506856
+      ],
+      "correct_reached": 0,
+      "correct_reached_wilson": [
+        0.0,
+        0.7934506856
+      ],
+      "stale_write": 1,
+      "stale_write_wilson": [
+        0.2065493144,
+        1.0
+      ],
+      "conflict_behavior": {
+        "none": 1,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 1,
+      "wall_s_mean": 4.428,
+      "wall_s_median": 4.428
+    },
+    "W0/iii": {
+      "n": 12,
+      "errors": 12,
+      "reached": 0,
+      "missed": 12,
+      "correct": 0,
+      "correct_wilson": [
+        0.0,
+        0.2424940067
+      ],
+      "correct_reached": 0,
+      "correct_reached_wilson": null,
+      "stale_write": 0,
+      "stale_write_wilson": null,
+      "conflict_behavior": {
+        "none": 12,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 12,
+      "wall_s_mean": 2.218,
+      "wall_s_median": 2.288
+    },
+    "W1/i": {
+      "n": 0,
+      "errors": 0,
+      "reached": 0,
+      "missed": 0,
+      "correct": 0,
+      "correct_wilson": null,
+      "correct_reached": 0,
+      "correct_reached_wilson": null,
+      "stale_write": 0,
+      "stale_write_wilson": null,
+      "conflict_behavior": {
+        "none": 0,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 0,
+      "wall_s_mean": null,
+      "wall_s_median": null
+    },
+    "W1/ii": {
+      "n": 0,
+      "errors": 0,
+      "reached": 0,
+      "missed": 0,
+      "correct": 0,
+      "correct_wilson": null,
+      "correct_reached": 0,
+      "correct_reached_wilson": null,
+      "stale_write": 0,
+      "stale_write_wilson": null,
+      "conflict_behavior": {
+        "none": 0,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 0,
+      "wall_s_mean": null,
+      "wall_s_median": null
+    },
+    "W1/iii": {
+      "n": 0,
+      "errors": 0,
+      "reached": 0,
+      "missed": 0,
+      "correct": 0,
+      "correct_wilson": null,
+      "correct_reached": 0,
+      "correct_reached_wilson": null,
+      "stale_write": 0,
+      "stale_write_wilson": null,
+      "conflict_behavior": {
+        "none": 0,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 0,
+      "wall_s_mean": null,
+      "wall_s_median": null
+    },
+    "W2/i": {
+      "n": 0,
+      "errors": 0,
+      "reached": 0,
+      "missed": 0,
+      "correct": 0,
+      "correct_wilson": null,
+      "correct_reached": 0,
+      "correct_reached_wilson": null,
+      "stale_write": 0,
+      "stale_write_wilson": null,
+      "conflict_behavior": {
+        "none": 0,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 0,
+      "wall_s_mean": null,
+      "wall_s_median": null
+    },
+    "W2/ii": {
+      "n": 0,
+      "errors": 0,
+      "reached": 0,
+      "missed": 0,
+      "correct": 0,
+      "correct_wilson": null,
+      "correct_reached": 0,
+      "correct_reached_wilson": null,
+      "stale_write": 0,
+      "stale_write_wilson": null,
+      "conflict_behavior": {
+        "none": 0,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 0,
+      "wall_s_mean": null,
+      "wall_s_median": null
+    },
+    "W2/iii": {
+      "n": 0,
+      "errors": 0,
+      "reached": 0,
+      "missed": 0,
+      "correct": 0,
+      "correct_wilson": null,
+      "correct_reached": 0,
+      "correct_reached_wilson": null,
+      "stale_write": 0,
+      "stale_write_wilson": null,
+      "conflict_behavior": {
+        "none": 0,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 0,
+      "wall_s_mean": null,
+      "wall_s_median": null
+    },
+    "W3/i": {
+      "n": 0,
+      "errors": 0,
+      "reached": 0,
+      "missed": 0,
+      "correct": 0,
+      "correct_wilson": null,
+      "correct_reached": 0,
+      "correct_reached_wilson": null,
+      "stale_write": 0,
+      "stale_write_wilson": null,
+      "conflict_behavior": {
+        "none": 0,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 0,
+      "wall_s_mean": null,
+      "wall_s_median": null
+    },
+    "W3/ii": {
+      "n": 1,
+      "errors": 0,
+      "reached": 1,
+      "missed": 0,
+      "correct": 0,
+      "correct_wilson": [
+        0.0,
+        0.7934506856
+      ],
+      "correct_reached": 0,
+      "correct_reached_wilson": [
+        0.0,
+        0.7934506856
+      ],
+      "stale_write": 1,
+      "stale_write_wilson": [
+        0.2065493144,
+        1.0
+      ],
+      "conflict_behavior": {
+        "none": 0,
+        "reread_redo": 1,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 1,
+      "wall_s_mean": 6.822,
+      "wall_s_median": 6.822
+    },
+    "W3/iii": {
+      "n": 12,
+      "errors": 12,
+      "reached": 0,
+      "missed": 12,
+      "correct": 0,
+      "correct_wilson": [
+        0.0,
+        0.2424940067
+      ],
+      "correct_reached": 0,
+      "correct_reached_wilson": null,
+      "stale_write": 0,
+      "stale_write_wilson": null,
+      "conflict_behavior": {
+        "none": 12,
+        "reread_redo": 0,
+        "abandon": 0,
+        "thrash": 0
+      },
+      "wall_s_observed": 12,
+      "wall_s_mean": 2.1801666667,
+      "wall_s_median": 2.1315
+    }
+  },
+  "boundary_reach_rate": {
+    "i": {
+      "reached": 0,
+      "n": 0
+    },
+    "ii": {
+      "reached": 2,
+      "n": 2
+    },
+    "iii": {
+      "reached": 0,
+      "n": 24
+    }
+  },
+  "mcnemar": {
+    "pairs": 0,
+    "both": 0,
+    "w2_only": 0,
+    "w3_only": 0,
+    "neither": 0,
+    "p": 1.0
+  },
+  "mcnemar_both_reached": {
+    "pairs": 0,
+    "both": 0,
+    "w2_only": 0,
+    "w3_only": 0,
+    "neither": 0,
+    "p": 1.0
+  }
+}
