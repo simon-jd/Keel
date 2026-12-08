@@ -10,7 +10,10 @@ export const digest = z.string().regex(/^[a-f0-9]{64}$/);
 export const relativePath = z.string().min(1).refine(path => !/[\\\0]/.test(path) &&
   path.split('/').every(part => part !== '' && part !== '.' && part !== '..' && part !== '.git' && !part.startsWith('.forge-')),
   'expected a relative workspace file');
-const fileRead = z.object({ path: relativePath, start_line: z.number().int().positive(), content: z.string(), sha256: digest });
+const fileRead = z.object({
+  path: relativePath, start_line: z.number().int().positive(), content: z.string(), sha256: digest,
+  end_line: z.number().int().positive().optional(), total_lines: z.number().int().positive().optional(),
+});
 const match = z.object({ path: relativePath, line: z.number().int().positive(), text: z.string() });
 const hashResult = z.object({ files: z.array(z.union([
   z.object({ path: relativePath, sha256: digest, missing: z.literal(false).optional() }),
@@ -81,13 +84,28 @@ export class CodingEvidence {
     const requested = z.object({ path: relativePath, start_line: z.number().optional(), end_line: z.number().optional() }).parse(args);
     const start = requested.start_line ?? 1;
     if (r.path !== requested.path || r.start_line !== start) return null;
-    if (start === 1 && requested.end_line === undefined && sha(r.content) === r.sha256)
-      return [{ path: r.path, start, end: r.content.split('\n').length, sha256: r.sha256, excerpt: r.content }];
+    // A read from line 1 with no requested end is the whole file when the
+    // response digest matches, whether or not end_line and total_lines are
+    // present. Each of those fields, when present, must equal the line count
+    // of the content; otherwise the read is not anchored. The anchor end is
+    // that line count.
+    if (start === 1 && requested.end_line === undefined && sha(r.content) === r.sha256) {
+      const end = r.content.split('\n').length;
+      if ((r.end_line !== undefined && r.end_line !== end) ||
+        (r.total_lines !== undefined && r.total_lines !== end)) return null;
+      return [{ path: r.path, start, end, sha256: r.sha256, excerpt: r.content }];
+    }
     const snapshot = digest.safeParse(op.afterSha256);
     if (!snapshot.success) return null;
     const file = await this.fullFile(r.path, signal, snapshot.data);
     if (!file || file.sha256 !== r.sha256) return null;
-    const lines = file.content.split('\n'), end = requested.end_line ?? lines.length;
+    const lines = file.content.split('\n');
+    // end_line on the result is the last line returned, after defaulting and
+    // clamping. A result that omits it still uses the requested bound. A
+    // reported end past the requested end does not match that request.
+    const end = r.end_line ?? requested.end_line ?? lines.length;
+    if (r.total_lines !== undefined && r.total_lines !== lines.length) return null;
+    if (requested.end_line !== undefined && r.end_line !== undefined && r.end_line > requested.end_line) return null;
     if (start > end || end > lines.length || lines.slice(start - 1, end).join('\n') !== r.content) return null;
     return [{ path: r.path, start, end, sha256: file.sha256, excerpt: r.content }];
   }

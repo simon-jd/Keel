@@ -440,10 +440,18 @@ func (e *Engine) fileTool(ctx context.Context, o Operation, before tree) (json.R
 		if end == 0 {
 			end = len(lines)
 		}
-		if start < 1 || end < start || start > len(lines) || end > len(lines) {
+		// start_line past the last line and end_line < start_line stay invalid.
+		// An end_line past the last line is the last line actually returned.
+		if start < 1 || end < start || start > len(lines) {
 			return nil, domain.ErrInvalid
 		}
-		return json.Marshal(map[string]any{"path": args.Path, "sha256": f.SHA256, "start_line": start, "content": strings.Join(lines[start-1:end], "\n")})
+		if end > len(lines) {
+			end = len(lines)
+		}
+		return json.Marshal(map[string]any{
+			"path": args.Path, "sha256": f.SHA256, "start_line": start, "end_line": end,
+			"total_lines": len(lines), "content": strings.Join(lines[start-1:end], "\n"),
+		})
 	case "search_code":
 		var args SearchArgs
 		if err := decodeArgs(o.Request.Args, &args); err != nil {

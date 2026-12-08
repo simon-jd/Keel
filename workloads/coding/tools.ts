@@ -436,7 +436,7 @@ export function createCodingWorkload(config: CodingConfig) {
   }
   const registered = [
     tool('list_files', 'List files in the prepared workspace.', empty),
-    tool('read_file', 'Read an inclusive line range and the SHA-256 of the whole file.', read),
+    tool('read_file', 'Read an inclusive line range and the SHA-256 of the whole file. Both start_line and end_line are optional; omitting them reads the whole file. An end_line past the last line is clamped to the last line. The result\'s end_line and total_lines show whether the read is partial.', read),
     tool('search_code', 'Find literal text and matching line numbers in the workspace.', search),
     tool('apply_patch', 'Replace or delete whole files with matching hashes. Use absent for a new file.', patch, true),
     tool('run_command', 'Run an argument vector in the workspace sandbox.', command, true),
