@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:19:21.282Z",
+  "episode_id": "deadline-clock/E0",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "abd79ee9563a43eea294432ed1e271e6"
+  },
+  "reviewer": null,
+  "session_id": "c5859261-768e-47b5-bef0-1504c11047d3",
+  "started_at": "2026-12-08T21:19:12.700Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 8.582
+}

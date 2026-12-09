@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:36:11.272Z",
+  "episode_id": "deadline-clock/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "73f3274d14404060bbac4efdaf49ff55"
+  },
+  "reviewer": {
+    "completionTokens": 136,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 1013,
+    "toolCalls": 0
+  },
+  "session_id": "74e0970b-0437-49fd-aa70-44cca4014090",
+  "started_at": "2026-12-08T21:35:56.263Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 15.009
+}

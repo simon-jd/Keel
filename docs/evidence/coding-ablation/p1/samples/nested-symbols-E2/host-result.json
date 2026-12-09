@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:32:19.720Z",
+  "episode_id": "nested-symbols/E2",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "94378e61632349f5bcf25886a88ff27b"
+  },
+  "reviewer": null,
+  "session_id": "f7443af9-b866-46bc-aeb3-5e7256b3d507",
+  "started_at": "2026-12-08T21:32:02.786Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 16.934
+}

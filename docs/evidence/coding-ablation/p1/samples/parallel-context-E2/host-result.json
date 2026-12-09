@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:30:35.271Z",
+  "episode_id": "parallel-context/E2",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "f6076730a6b542aa9ef8036ba2c0e53c"
+  },
+  "reviewer": null,
+  "session_id": "716b179b-4999-42e2-b01d-94a2e177af8e",
+  "started_at": "2026-12-08T21:30:21.137Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 14.134
+}

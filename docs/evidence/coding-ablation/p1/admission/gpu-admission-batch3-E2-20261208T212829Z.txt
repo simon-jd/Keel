@@ -1,0 +1,11 @@
+ts: 2026-12-08T21:28:29Z
+gpu_lock: free
+gpu: NVIDIA GeForce RTX 4090, 1766 MiB, 24564 MiB, 595.99.02
+compute_apps: desktop graphics processes 8, other processes 0
+listeners_18000_18080: 0
+fleetrelay_host_measuring: absent
+load average: 3.02 3.02 2.94
+shared_runner_status: running
+unreleased_leases: slot-001
+study_runner recover: exit 0
+admitted: 1 (free MiB 22798, non-desktop compute apps: 0)

@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:22:48.115Z",
+  "episode_id": "subscriber-acks/E1",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "f49a83ae3d6a4fe99dc753ba101a688c"
+  },
+  "reviewer": null,
+  "session_id": "2d92420e-8205-45ac-b4f3-65e26427c103",
+  "started_at": "2026-12-08T21:22:34.144Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 13.971
+}

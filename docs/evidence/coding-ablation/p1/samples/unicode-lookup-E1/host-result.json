@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:27:01.562Z",
+  "episode_id": "unicode-lookup/E1",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "1891103cf30a41e89ed61315fbe71757"
+  },
+  "reviewer": null,
+  "session_id": "5afd91e3-1490-4038-8d78-da018689521d",
+  "started_at": "2026-12-08T21:25:18.816Z",
+  "status": "completed",
+  "terminal": "budget_model",
+  "wall_s": 102.746
+}

@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:34:30.992Z",
+  "episode_id": "patch-preflight/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "2536e4bb56844473b5a344e3f530fc17"
+  },
+  "reviewer": {
+    "completionTokens": 154,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 739,
+    "toolCalls": 0
+  },
+  "session_id": "01451eb6-f611-40b6-a426-65406a1032ab",
+  "started_at": "2026-12-08T21:33:22.562Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 68.43
+}

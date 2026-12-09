@@ -1,0 +1,49 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:23:37Z",
+  "episode_dir": "episodes/patch-preflight/E1",
+  "episode_id": "patch-preflight/E1",
+  "host_status": "completed",
+  "invocation": "f2777fe4b4aa4078a9ccc139dc8473c3",
+  "model_calls": {
+    "compaction": 0,
+    "reviewer": 0,
+    "root": 28,
+    "total": 28
+  },
+  "partition": 1,
+  "profile": "E1",
+  "profile_sha256": "8322801b3a2fafe344ab2d00eb3c7aace5d6987cc88d1aa59b4ef5d6e34d5d18",
+  "reviewer_invocations": 0,
+  "reviewer_unreviewed_admits": 0,
+  "session_id": "266f0a3c-a5d9-4fb3-b695-3dee2e192ed9",
+  "split": "heldout",
+  "started_at": "2026-12-08T21:23:04Z",
+  "status": "completed",
+  "task": "patch-preflight",
+  "terminal": "finish",
+  "tokens": {
+    "reviewer": {
+      "completion": 0,
+      "prompt": 0
+    },
+    "root": {
+      "completion": 731,
+      "prompt": 149741
+    },
+    "total": {
+      "completion": 731,
+      "prompt": 149741
+    }
+  },
+  "tool_calls": {
+    "reviewer": 0,
+    "root": 27,
+    "total": 27
+  },
+  "unknown_outcomes": 0,
+  "verification_operation": "15670359080d3cd11193e6bf36c0aa66ed92c1f57ab7086b679938c724a9c6f5",
+  "verification_receipt": "{\"byteSize\":6055,\"kind\":\"operation_receipt\",\"objectKey\":\"coding-ablation/266f0a3c-a5d9-4fb3-b695-3dee2e192ed9/6246736f5e4b502a9ace053afebb23885730eb2c030e2482fc7f430eadeb0ce8\",\"runId\":\"266f0a3c-a5d9-4fb3-b695-3dee2e192ed9\",\"sha256\":\"6246736f5e4b502a9ace053afebb23885730eb2c030e2482fc7f430eadeb0ce8\",\"tenantId\":\"coding-ablation\"}",
+  "verified": "failed",
+  "wall_s": 32.36165745090693
+}

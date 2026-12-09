@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:38:21.614Z",
+  "episode_id": "nested-ranges/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "5bf5e6bc835147fc933c3455fb867e94"
+  },
+  "reviewer": {
+    "completionTokens": 135,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 1089,
+    "toolCalls": 0
+  },
+  "session_id": "099c070c-2ff1-4e88-bea9-ec42a0dac429",
+  "started_at": "2026-12-08T21:38:05.188Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 16.426
+}

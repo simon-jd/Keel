@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:23:36.686Z",
+  "episode_id": "patch-preflight/E1",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "c289c56ec72f4536a745a5b336c45a10"
+  },
+  "reviewer": null,
+  "session_id": "266f0a3c-a5d9-4fb3-b695-3dee2e192ed9",
+  "started_at": "2026-12-08T21:23:05.446Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 31.24
+}

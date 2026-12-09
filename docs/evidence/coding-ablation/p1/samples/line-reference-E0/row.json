@@ -1,0 +1,49 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:20:24Z",
+  "episode_dir": "episodes/line-reference/E0",
+  "episode_id": "line-reference/E0",
+  "host_status": "completed",
+  "invocation": "821933fadeb742a794383ba7237d48fe",
+  "model_calls": {
+    "compaction": 0,
+    "reviewer": 0,
+    "root": 43,
+    "total": 43
+  },
+  "partition": 1,
+  "profile": "E0",
+  "profile_sha256": "d9f9034eb12d74a2c8d44663fc1b63257d4b1bd53e02bb24a8d5214bde2b2c0e",
+  "reviewer_invocations": 0,
+  "reviewer_unreviewed_admits": 0,
+  "session_id": "0b9b310b-6d12-4fce-9cb8-50920b50ef9b",
+  "split": "heldout",
+  "started_at": "2026-12-08T21:19:48Z",
+  "status": "completed",
+  "task": "line-reference",
+  "terminal": "finish",
+  "tokens": {
+    "reviewer": {
+      "completion": 0,
+      "prompt": 0
+    },
+    "root": {
+      "completion": 831,
+      "prompt": 383970
+    },
+    "total": {
+      "completion": 831,
+      "prompt": 383970
+    }
+  },
+  "tool_calls": {
+    "reviewer": 0,
+    "root": 42,
+    "total": 42
+  },
+  "unknown_outcomes": 0,
+  "verification_operation": "a61a77b919ee106b37f4fd51d9136b383195349581fd81fa3f221d94b561ab63",
+  "verification_receipt": "{\"byteSize\":5428,\"kind\":\"operation_receipt\",\"objectKey\":\"coding-ablation/0b9b310b-6d12-4fce-9cb8-50920b50ef9b/7d7bf8f0f45617e0dc6a45b7843716663523af7f70ffe41608f44e3737d08132\",\"runId\":\"0b9b310b-6d12-4fce-9cb8-50920b50ef9b\",\"sha256\":\"7d7bf8f0f45617e0dc6a45b7843716663523af7f70ffe41608f44e3737d08132\",\"tenantId\":\"coding-ablation\"}",
+  "verified": "failed",
+  "wall_s": 35.56716139102355
+}

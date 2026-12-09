@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:18:42.067Z",
+  "episode_id": "idempotency-body/E0",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "9896fb84f9a646c0a6b7c87c64e9a528"
+  },
+  "reviewer": null,
+  "session_id": "7550a61f-2b19-4085-a073-1be0a2633fe0",
+  "started_at": "2026-12-08T21:18:29.535Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 12.532
+}

@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:32:59.264Z",
+  "episode_id": "subscriber-acks/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "a14f2dee70e34c2db8d08b3952884a55"
+  },
+  "reviewer": {
+    "completionTokens": 184,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 1168,
+    "toolCalls": 0
+  },
+  "session_id": "83140a23-3945-4a90-8fe3-f4613209be3a",
+  "started_at": "2026-12-08T21:32:41.859Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 17.405
+}

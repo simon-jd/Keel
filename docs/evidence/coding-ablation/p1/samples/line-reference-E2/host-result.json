@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:31:11.913Z",
+  "episode_id": "line-reference/E2",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "6ff0f34f4be4425bafe9b7a3fa1c53ee"
+  },
+  "reviewer": null,
+  "session_id": "4167d5a1-2e5f-46b6-ac48-0f496f2c62f3",
+  "started_at": "2026-12-08T21:30:53.343Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 18.57
+}
