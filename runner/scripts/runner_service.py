@@ -14,6 +14,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 SCRIPTS = Path(__file__).resolve().parent
 # Isolated Python does not add the script directory to sys.path.
@@ -115,6 +116,61 @@ def supervise(args):
     return status if status >= 0 else 128 - status
 
 
+def _loopback(url, *, schemes, path_ok):
+    parsed = urlparse(url)
+    if parsed.scheme not in schemes or parsed.hostname != "127.0.0.1" or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError(f"endpoint must use {schemes} on 127.0.0.1 without userinfo, query, or fragment")
+    if not path_ok(parsed.path):
+        raise ValueError("endpoint path is not accepted")
+    return parsed
+
+
+def traced_pair(args):
+    """Both numeric-loopback endpoints, or neither. Never combined with a fault file."""
+    otlp, pii = args.otlp_endpoint, args.pii_endpoint
+    if bool(otlp) != bool(pii):
+        raise ValueError("traced mode requires both otlp and pii endpoints")
+    if otlp and args.fault_file:
+        raise ValueError("traced mode cannot be combined with a fault file")
+    if not otlp:
+        return None
+    _loopback(otlp, schemes={"http", "https"}, path_ok=lambda path: path.endswith("/v1/traces"))
+    try:
+        _loopback(pii, schemes={"http"}, path_ok=lambda path: path == "/redact")
+    except ValueError as err:
+        if urlparse(pii).path != "/redact":
+            raise ValueError("pii endpoint path must be /redact") from err
+        raise
+    return otlp, pii
+
+
+def _flag_value(argv, flag):
+    try:
+        index = list(argv).index(flag)
+    except ValueError:
+        return None
+    if index + 1 >= len(argv) or not argv[index + 1]:
+        return None
+    return argv[index + 1]
+
+
+def same_trace_mode(argv, args):
+    """True when the live process was started with the same traced-mode pair."""
+    otlp = _flag_value(argv, b"-otlp-traces-endpoint")
+    pii = _flag_value(argv, b"-pii-endpoint")
+    want_otlp = None if not args.otlp_endpoint else os.fsencode(args.otlp_endpoint)
+    want_pii = None if not args.pii_endpoint else os.fsencode(args.pii_endpoint)
+    return otlp == want_otlp and pii == want_pii
+
+
+def trace_arguments(args):
+    pair = traced_pair(args)
+    if not pair:
+        return []
+    otlp, pii = pair
+    return ["-otlp-traces-endpoint", otlp, "-pii-endpoint", pii]
+
+
 def main():
     if sys.argv[1:2] == ["--wait-child"]:
         return supervise(sys.argv[2:])
@@ -124,11 +180,15 @@ def main():
     parser.add_argument("--wait-file", type=Path)
     parser.add_argument("--restore-binary", type=Path)
     parser.add_argument("--sha256")
+    parser.add_argument("--otlp-endpoint")
+    parser.add_argument("--pii-endpoint")
     args = parser.parse_args()
     if bool(args.fault_file) != bool(args.wait_file) or bool(args.restore_binary) != bool(args.sha256):
         parser.error("fault-file needs wait-file and restore-binary needs sha256")
-    if args.action != "start" and (args.fault_file or args.restore_binary):
+    if args.action != "start" and (args.fault_file or args.restore_binary or args.otlp_endpoint or args.pii_endpoint):
         parser.error("launch options require start")
+    if args.action == "start":
+        traced_pair(args)
     deploy = Path(os.environ.get("HOLDFAST_RUNNER_DEPLOY", SHARED)).resolve(strict=True)
     local = deploy / "var/local"
     config = local / "runner.json"
@@ -166,6 +226,8 @@ def main():
             argv = Path(f"/proc/{live}/cmdline").read_bytes().split(b"\0")
             armed = b"-fault-file" in argv
             if armed != bool(args.fault_file) or (armed and os.fsencode(args.fault_file) not in argv):
+                raise ValueError("stop the current mode before starting a different runner mode")
+            if not same_trace_mode(argv, args):
                 raise ValueError("stop the current mode before starting a different runner mode")
             if expected and digest(f"/proc/{live}/exe") != expected:
                 raise ValueError("running binary differs from requested restore")
@@ -206,6 +268,7 @@ def main():
             "-config",
             str(config),
         ]
+        cmd.extend(trace_arguments(args))
         if args.fault_file:
             if not args.wait_file.is_absolute() or args.wait_file.exists():
                 raise ValueError("need a unique absolute wait-status path")

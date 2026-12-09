@@ -1,4 +1,4 @@
-import { withSpan } from 'tracing/span';
+import { withSessionTrace, withSpan } from 'tracing/span';
 import { z } from 'zod';
 import type { ChatChunk, Message, ToolCall, ToolDef } from 'models/types';
 import type { ProvenanceState } from '../../guard/src/provenance.js';
@@ -452,6 +452,23 @@ function flushQueuedInput(checkpoint: Checkpoint): void {
   }
 }
 
+/** Action keys the kernel will reserve for this response, in pending-seq order. A response with an unknown tool or
+ * rejected arguments runs none of its calls (the whole batch goes back to the model), so it requests no keys. */
+function actionKeysForCalls(runId: string, startSeq: number, offered: readonly Pick<Tool, 'name' | 'schema'>[], calls: readonly { name: string; args: unknown }[]): string[] {
+  let seq = startSeq;
+  const keys: string[] = [];
+  for (const call of calls) {
+    const known = offered.find(tool => tool.name === call.name);
+    if (!known) return [];
+    let args: unknown;
+    try { args = known.schema.parse(call.args); } catch { return []; }
+    try { canonical(args); } catch { return []; }
+    keys.push(actionKey(runId, seq, call.name, args));
+    seq += 1;
+  }
+  return keys;
+}
+
 async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | undefined): Promise<RunResult> {
   const extensions = cfg.extensions ?? [];
   const resume = rawTask === undefined;
@@ -482,7 +499,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
     if (resume && cfg.resumeSnapshot && !storedTask(cfg.resumeSnapshot.budgetJson, cfg.resumeSnapshot.tenantId)) return failure('RUN_INPUT_MISMATCH');
   } catch { return failure('INVALID_INPUT'); }
   try {
-    return await cfg.store.withRun(runId, async session => {
+    return await withSessionTrace(runId, () => cfg.store.withRun(runId, async session => {
       const loaded = await session.load();
       if (!loaded && resume) return failure('RUN_INPUT_MISMATCH');
       let checkpoint: HarnessCheckpoint;
@@ -786,12 +803,13 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
         if (pre.decision.kind !== 'allow') return finish('FAILED', 'MODEL_ERROR');
         checkpoint.nextSeq++;
         checkpoint.used.modelCalls++;
+        const toolSeq = checkpoint.nextSeq;
         const callId = `${runId}:${seq}`;
         await writer.save(checkpoint, 'RUNNING', { seq, kind: 'model', payload: { callId }, status: 'PENDING' });
         const response: ChatChunk = { text: '', toolCalls: [], invalidToolCalls: [] };
         let hasContent = false;
         try {
-          for await (const raw of cfg.model.stream(request, { signal, run_id: runId, call_id: callId })) {
+          for await (const raw of cfg.model.stream(request, { signal, run_id: runId, call_id: callId, actionKeysFor: calls => actionKeysForCalls(runId, toolSeq, offered, calls) })) {
             const chunk = chunkSchema.parse(raw);
             if (chunk.text !== undefined || chunk.toolCalls?.length || chunk.invalidToolCalls?.length) hasContent = true;
             response.text += chunk.text ?? '';
@@ -855,7 +873,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
         if (!parsed.length) return finish('DONE', undefined, { output: response.text ?? '' }, completedStep);
         await writer.save(checkpoint, 'RUNNING', completedStep);
       }
-    }) ?? failure('RUN_BUSY');
+    })) ?? failure('RUN_BUSY');
   } catch { return failure('STORE_ERROR'); }
 }
 
@@ -890,7 +908,7 @@ export async function runLegacy(rawRunId: string, rawTask: Task, deps: LegacyLoo
   // that write, then check the locked row again to cover concurrent resumes.
   if (deps.resumeFingerprint !== undefined && deps.resumeFingerprint !== fingerprint) return failure('RUN_INPUT_MISMATCH');
   try {
-    return await deps.store.withRun(runId, async session => {
+    return await withSessionTrace(runId, () => deps.store.withRun(runId, async session => {
       const row = await session.load();
       let state: Checkpoint;
       const writer = new EventWriter(session, !!info, () => ({ limit: state.limits, used: state.used, reserved: { modelCalls: 0, toolCalls: 0 } }));
@@ -968,6 +986,7 @@ export async function runLegacy(rawRunId: string, rawTask: Task, deps: LegacyLoo
         flushQueuedInput(state);
         if (!available(state.used, state.limits, 'modelCalls')) return finish('BUDGET_EXCEEDED', 'BUDGET_EXCEEDED');
         const seq = state.nextSeq++;
+        const toolSeq = state.nextSeq;
         const callId = `${runId}:${seq}`;
         state.used.modelCalls++;
         await writer.save(state, 'RUNNING', { seq, kind: 'model', payload: { callId }, status: 'PENDING' });
@@ -978,7 +997,7 @@ export async function runLegacy(rawRunId: string, rawTask: Task, deps: LegacyLoo
           externalTools: deps.tools, internalTools: [], sampling: DEFAULT_SAMPLING,
         });
         try {
-          for await (const raw of deps.model.stream(request, { signal, run_id: runId, call_id: callId })) {
+          for await (const raw of deps.model.stream(request, { signal, run_id: runId, call_id: callId, actionKeysFor: calls => actionKeysForCalls(runId, toolSeq, deps.tools, calls) })) {
             const chunk = chunkSchema.parse(raw);
             if (chunk.text !== undefined || chunk.toolCalls?.length || chunk.invalidToolCalls?.length) hasContent = true;
             response.text += chunk.text ?? '';
@@ -1022,6 +1041,6 @@ export async function runLegacy(rawRunId: string, rawTask: Task, deps: LegacyLoo
         if (!parsed.length) return finish('DONE', undefined, { output: response.text ?? '' }, completedStep);
         await writer.save(state, 'RUNNING', completedStep);
       }
-    }) ?? failure('RUN_BUSY');
+    })) ?? failure('RUN_BUSY');
   } catch { return failure('STORE_ERROR'); }
 }

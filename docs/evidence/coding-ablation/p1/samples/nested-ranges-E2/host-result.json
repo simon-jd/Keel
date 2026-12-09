@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:30:51.862Z",
+  "episode_id": "nested-ranges/E2",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "2cde38f7d7bc4487abdb9269b1fd70bd"
+  },
+  "reviewer": null,
+  "session_id": "e8daef30-dc09-4874-86da-671ec5a60243",
+  "started_at": "2026-12-08T21:30:36.714Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 15.148
+}

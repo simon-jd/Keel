@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:59:26.277Z",
+  "episode_id": "latency-tail/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "479eb09b884944feba9c9416b515dc9e"
+  },
+  "reviewer": {
+    "completionTokens": 244,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 1036,
+    "toolCalls": 0
+  },
+  "session_id": "f78d675b-bd5c-4a96-8271-9fdbdc60ba36",
+  "started_at": "2026-12-09T06:56:48.557Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 157.72
+}

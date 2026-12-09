@@ -1,4 +1,6 @@
+import type { ModelClient } from 'models/types';
 import { createHarness, type Harness, type HarnessConfig } from 'runtime/kernel';
+import { operationIdFor } from '../../packages/executor/src/reconcileTypes.js';
 import { cancelFrame } from 'runtime/frames';
 import { canonical, hash } from 'runtime/actions';
 import type { Task } from 'runtime/types';
@@ -6,6 +8,24 @@ import type { AssignmentRequest } from '../../packages/executor/src/assignment.j
 import type { RegisteredLoop } from '../../packages/executor/src/reconcileHost.js';
 import { activeEntry } from '../../packages/executor/src/reconcileStore.js';
 import { createCodingWorkload, type CodingConfig } from './tools.js';
+
+/** The model span names the runner operations its response requests: first-attempt ids, runner-backed tools only
+ * (the kernel returns either every key of the response or none). */
+export function traceModel(model: ModelClient, runnerTools: ReadonlySet<string>): ModelClient {
+  return {
+    ...(model.localJudgeProfile === undefined ? {} : { localJudgeProfile: model.localJudgeProfile }),
+    ...(model.tokenize ? { tokenize: (messages, tools, alias) => model.tokenize!(messages, tools, alias) } : {}),
+    async *stream(req, opts) {
+      const operationIdOf = opts.operationIdOf ?? ((key: string) => operationIdFor(key, 1));
+      const keysFor = opts.actionKeysFor;
+      const actionKeysFor = keysFor && ((calls: { name: string; args: unknown }[]) => {
+        const keys = keysFor(calls);
+        return keys.length === calls.length ? keys.filter((_, i) => runnerTools.has(calls[i]!.name)) : [];
+      });
+      yield* model.stream(req, { ...opts, operationIdOf, ...(actionKeysFor ? { actionKeysFor } : {}) });
+    },
+  };
+}
 
 /** A scheduler supplies a registered assignment and the identity of its pinned
  * model and optional extensions. The session host validates human decision IDs. */
@@ -47,7 +67,7 @@ export function createCodingLoop(config: Omit<CodingConfig, 'humanApprovals'> & 
       return workload.allowsRead(a, args) || workload.allowsCommand(a, args) ? { kind: 'policy', version: policyVersion } : null;
     },
     bind(store) {
-      harness = createHarness({ store, profile, model, tools: workload.tools, approvals: workload.approvals,
+      harness = createHarness({ store, profile, model: traceModel(model, new Set(workload.adapters.map(pair => pair.tool.name))), tools: workload.tools, approvals: workload.approvals,
         extensions, ...(sampling ? { sampling } : {}) });
     },
     drive(id, requested, invocation, signal) {

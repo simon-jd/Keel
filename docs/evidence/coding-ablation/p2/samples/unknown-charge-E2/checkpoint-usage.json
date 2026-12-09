@@ -1,0 +1,23 @@
+{
+  "limits": {
+    "modelCalls": 60,
+    "toolCalls": 120
+  },
+  "result": {
+    "budget": {
+      "modelCalls": 31,
+      "toolCalls": 28
+    },
+    "cost": {
+      "knownUsd": 0,
+      "status": "known",
+      "totalUsd": 0
+    },
+    "output": "[redacted: model text]",
+    "status": "DONE"
+  },
+  "used": {
+    "modelCalls": 31,
+    "toolCalls": 28
+  }
+}

@@ -5,9 +5,9 @@ import (
 	"sync"
 	"time"
 
-	"holdfast/runner/internal/domain"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
+	"holdfast/runner/internal/domain"
 )
 
 // Identity is trace-only metadata. None of these values becomes a metric label.
@@ -109,13 +109,30 @@ func (t *Telemetry) StartRPC(ctx context.Context, method string, server bool) (c
 // repeated Start. Ending observation is not a durable success assertion.
 func (t *Telemetry) StartRunner(ctx context.Context, i Identity, kind string) (context.Context, func()) {
 	k := effectLabel(kind)
-	ctx, span := t.tracer.Start(ctx, "holdfast.runner.operation", trace.WithAttributes(append(i.attrs(), attribute.String("forge.effect.kind", k))...))
+	attrs := append(i.attrs(), attribute.String("forge.effect.kind", k))
+	if operationIDPattern.MatchString(i.Operation) {
+		attrs = append(attrs, attribute.String("holdfast.operation_id", i.Operation))
+	}
+	if k != "other" {
+		attrs = append(attrs, attribute.String("holdfast.tool_kind", k))
+	}
+	ctx, span := t.tracer.Start(ctx, "holdfast.runner.operation", trace.WithAttributes(attrs...))
 	start := time.Now()
 	var once sync.Once
 	return ctx, func() {
 		once.Do(func() { t.runnerDuration.WithLabelValues(k).Observe(time.Since(start).Seconds()); span.End() })
 	}
 }
+
+// SetOperationID records holdfast.operation_id when id matches the runner id
+// grammar. An invalid id is omitted rather than stored.
+func SetOperationID(ctx context.Context, id string) {
+	if !operationIDPattern.MatchString(id) {
+		return
+	}
+	trace.SpanFromContext(ctx).SetAttributes(attribute.String("holdfast.operation_id", id))
+}
+
 func (t *Telemetry) Transition(from, to domain.RunStatus, oldVersion, newVersion uint64) {
 	if oldVersion != newVersion {
 		t.RecordRunTransition(from, to)

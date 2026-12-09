@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { activeTraceparent } from 'tracing/span';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import type { OpStatus, ToolKind } from './types.js';
@@ -141,7 +142,10 @@ export interface RunnerClient {
   close(): void;
 }
 
-type Unary = (req: unknown, options: { deadline: Date }, cb: (err: grpc.ServiceError | null, res?: unknown) => void) => void;
+type UnaryCallback = (err: grpc.ServiceError | null, res?: unknown) => void;
+type UnaryCall = (this: RawClient, req: unknown, options: { deadline: Date }, cb: UnaryCallback) => void;
+type UnaryTracedCall = (this: RawClient, req: unknown, metadata: grpc.Metadata, options: { deadline: Date }, cb: UnaryCallback) => void;
+type Unary = UnaryCall & UnaryTracedCall;
 
 interface ChunkStream {
   on(event: 'data', cb: (chunk: { data?: Uint8Array }) => void): void;
@@ -446,12 +450,22 @@ export function connectRunner(o: { socketPath: string; protoPath: string; deadli
   }) as unknown as RawClient;
   const options = (): { deadline: Date } => ({ deadline: new Date(Date.now() + deadlineMs) });
 
-  function unary(fn: Unary, req: unknown): Promise<unknown> {
+  function unary(fn: Unary, req: unknown, traced = false): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      fn.call(raw, req, options(), (err, res) => {
+      const done: UnaryCallback = (err, res) => {
         if (err) reject(decodeError(err));
         else resolve(res);
-      });
+      };
+      const parent = traced ? activeTraceparent() : undefined;
+      if (parent) {
+        const metadata = new grpc.Metadata();
+        metadata.set('traceparent', parent);
+        const tracedCall: UnaryTracedCall = fn;
+        tracedCall.call(raw, req, metadata, options(), done);
+      } else {
+        const plain: UnaryCall = fn;
+        plain.call(raw, req, options(), done);
+      }
     });
   }
 
@@ -488,17 +502,17 @@ export function connectRunner(o: { socketPath: string; protoPath: string; deadli
         policyVersion: request.policyVersion,
         deadline: timestamp(request.deadline),
       };
-      return mapOperation(await unary(raw.startOperation, req));
+      return mapOperation(await unary(raw.startOperation, req, true));
     },
     async inspectOperation(binding, operationId) {
       requireBinding(binding);
       requireId(operationId, 'operationId');
-      return mapOperation(await unary(raw.inspectOperation, { binding: bindingMsg(binding), operationId: idMsg(operationId) }));
+      return mapOperation(await unary(raw.inspectOperation, { binding: bindingMsg(binding), operationId: idMsg(operationId) }, true));
     },
     async cancelOperation(binding, operationId) {
       requireBinding(binding);
       requireId(operationId, 'operationId');
-      return mapOperation(await unary(raw.cancelOperation, { binding: bindingMsg(binding), operationId: idMsg(operationId) }));
+      return mapOperation(await unary(raw.cancelOperation, { binding: bindingMsg(binding), operationId: idMsg(operationId) }, true));
     },
     async stopWorkspace(binding) {
       requireBinding(binding);

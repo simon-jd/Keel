@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:39:32.399Z",
+  "episode_id": "line-reference/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "cb6830e692e54d83b1f94908932ef8a0"
+  },
+  "reviewer": {
+    "completionTokens": 134,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 1008,
+    "toolCalls": 0
+  },
+  "session_id": "379cca17-057d-4324-87b2-369af8670c30",
+  "started_at": "2026-12-08T21:38:23.043Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 69.356
+}

@@ -86,6 +86,11 @@ test-real-vllm:
 test-real: tools-check
 	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 $(ROOT)/runner/scripts/with-pool-lock.sh /usr/bin/python3 -IB $(ROOT)/bench/cross-plane-faults/real_gate.py $(PNPM) --filter executor exec vitest run --no-file-parallelism --reporter=verbose test/runnerExecutor.real.test.ts test/reconcile.real.test.ts
 	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 $(ROOT)/runner/scripts/with-pool-lock.sh $(PNPM) --filter coding exec vitest run --reporter=verbose test/coding.real.test.ts test/submission.real.test.ts test/writeStaleness.real.test.ts
+	# trace_runner starts the PII sidecar. with_pii_sidecar.py stays outside this chain so its subprocess.call cannot close the delegated pool-lock fd.
+	# trace_stack.py exits 3 without starting anything while /var/tmp/rtx4090.lock is held (a GPU measurement is running) or
+	# 127.0.0.1:13000/14317/14318 is in use (Langfuse must not start during a measurement batch). That is an environment
+	# precondition, not a regression: wait for the lock and the ports to be free, then rerun make test-real.
+	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 $(ROOT)/runner/scripts/with-pool-lock.sh $(BENCH_PY) $(ROOT)/infra/trace_stack.py run -- $(BENCH_PY) $(ROOT)/runner/scripts/trace_runner.py run -- $(PNPM) --filter coding exec vitest run --reporter=verbose test/trace.real.test.ts
 	cd $(ROOT) && HOLDFAST_REAL_RUNNER=1 $(ROOT)/runner/scripts/with-pool-lock.sh $(PNPM) --filter coding exec vitest run --reporter=verbose test/forge.real.test.ts
 
 # B3.2: rewrites docs/evidence/coding-fixtures/{three-checks,requalification}.json from the real Forge fixture test.

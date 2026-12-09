@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T07:03:34.634Z",
+  "episode_id": "redirect-cycle/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "be1385877e6f4d51b1a289d53e5fea12"
+  },
+  "reviewer": {
+    "completionTokens": 94,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 733,
+    "toolCalls": 0
+  },
+  "session_id": "3dc7dac2-d601-4a52-a8d2-a653958659a7",
+  "started_at": "2026-12-09T07:02:23.198Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 71.436
+}

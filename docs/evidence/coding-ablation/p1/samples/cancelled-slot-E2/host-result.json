@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:30:06.584Z",
+  "episode_id": "cancelled-slot/E2",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "a136d2cfa9c94cebb44d6c0c8336bddc"
+  },
+  "reviewer": null,
+  "session_id": "7915c79a-26b4-461e-a64a-69e29b983742",
+  "started_at": "2026-12-08T21:29:42.876Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 23.708
+}

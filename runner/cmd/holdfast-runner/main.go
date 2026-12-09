@@ -52,7 +52,12 @@ func run(args []string) error {
 	allowFaults := flags.Bool("allow-fault-injection", false, "explicitly allow a private one-shot operator fault plan")
 	faultFile := flags.String("fault-file", "", "absolute operator-only one-shot fault plan")
 	configPath := flags.String("config", "", "path to operator-owned runner JSON configuration")
+	otlpEndpoint := flags.String("otlp-traces-endpoint", "", "numeric loopback OTLP HTTP traces endpoint")
+	piiEndpoint := flags.String("pii-endpoint", "", "numeric loopback PII redact endpoint")
 	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if err := telemetry.ValidateTraceEndpoints(*otlpEndpoint, *piiEndpoint); err != nil {
 		return err
 	}
 	if *configPath == "" || flags.NArg() != 0 {
@@ -142,7 +147,14 @@ func run(args []string) error {
 	}
 	var metrics *telemetry.Telemetry
 	if !*operatorClose {
-		metrics, err = telemetry.Setup(context.Background(), "holdfast-runner", os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
+		if *otlpEndpoint != "" {
+			metrics, err = telemetry.SetupTraced(context.Background(), "holdfast-runner", *otlpEndpoint, *piiEndpoint)
+		} else {
+			// Pre-B6.1 path: exports straight to OTEL_EXPORTER_OTLP_TRACES_ENDPOINT with no PII stage.
+			// runner_service.py strips that variable; only the -otlp-traces-endpoint/-pii-endpoint pair
+			// keeps the PII sidecar on the export path.
+			metrics, err = telemetry.Setup(context.Background(), "holdfast-runner", os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"))
+		}
 		if err != nil {
 			return err
 		}

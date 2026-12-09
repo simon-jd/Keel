@@ -152,6 +152,9 @@ importers:
       runtime:
         specifier: workspace:*
         version: link:../runtime
+      tracing:
+        specifier: workspace:*
+        version: link:../tracing
     devDependencies:
       '@testcontainers/postgresql':
         specifier: 10.28.0
@@ -522,6 +525,9 @@ importers:
       runtime:
         specifier: workspace:*
         version: link:../../packages/runtime
+      tracing:
+        specifier: workspace:*
+        version: link:../../packages/tracing
       zod:
         specifier: 4.1.12
         version: 4.1.12

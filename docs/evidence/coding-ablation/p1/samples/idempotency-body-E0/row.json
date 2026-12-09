@@ -1,0 +1,49 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:18:42Z",
+  "episode_dir": "episodes/idempotency-body/E0",
+  "episode_id": "idempotency-body/E0",
+  "host_status": "completed",
+  "invocation": "821933fadeb742a794383ba7237d48fe",
+  "model_calls": {
+    "compaction": 0,
+    "reviewer": 0,
+    "root": 11,
+    "total": 11
+  },
+  "partition": 1,
+  "profile": "E0",
+  "profile_sha256": "d9f9034eb12d74a2c8d44663fc1b63257d4b1bd53e02bb24a8d5214bde2b2c0e",
+  "reviewer_invocations": 0,
+  "reviewer_unreviewed_admits": 0,
+  "session_id": "7550a61f-2b19-4085-a073-1be0a2633fe0",
+  "split": "heldout",
+  "started_at": "2026-12-08T21:18:28Z",
+  "status": "completed",
+  "task": "idempotency-body",
+  "terminal": "finish",
+  "tokens": {
+    "reviewer": {
+      "completion": 0,
+      "prompt": 0
+    },
+    "root": {
+      "completion": 508,
+      "prompt": 18766
+    },
+    "total": {
+      "completion": 508,
+      "prompt": 18766
+    }
+  },
+  "tool_calls": {
+    "reviewer": 0,
+    "root": 10,
+    "total": 10
+  },
+  "unknown_outcomes": 0,
+  "verification_operation": "a02634d5fe855bdd19101f489eec1f625e2f1ef3e06970d466954e55da103414",
+  "verification_receipt": "{\"byteSize\":4626,\"kind\":\"operation_receipt\",\"objectKey\":\"coding-ablation/7550a61f-2b19-4085-a073-1be0a2633fe0/757594491be123998c64b9ba3212fa837f3ede1b3ef889be38af7dfd7a53a086\",\"runId\":\"7550a61f-2b19-4085-a073-1be0a2633fe0\",\"sha256\":\"757594491be123998c64b9ba3212fa837f3ede1b3ef889be38af7dfd7a53a086\",\"tenantId\":\"coding-ablation\"}",
+  "verified": "passed",
+  "wall_s": 13.634235769044608
+}

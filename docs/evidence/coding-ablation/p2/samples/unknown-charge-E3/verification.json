@@ -1,0 +1,11 @@
+{
+  "operation_id": "b63ba6377b921dca9f016f36a0509a28aebe7f5ba72ce6f676c672d3ea9e4bec",
+  "reasons": [],
+  "receipt": {
+    "length": 328,
+    "redacted": true,
+    "sha256": "eced73a3abc9c1565b6d9a1f11dec81561d2bd1bbd4cad1bdec105557137de23"
+  },
+  "verdict": "failed",
+  "workspace_sha256": "96f8c2c4db91184ed8cdb1519f9c061edbcfc7bab7b35a62c204b79013ca2fe0"
+}

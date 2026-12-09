@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:46:42.532Z",
+  "episode_id": "explicit-overrides/E2",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "b11d59b06e3542f49755d7512a282451"
+  },
+  "reviewer": null,
+  "session_id": "e201509d-5112-4bbe-a25f-0191b93e06e3",
+  "started_at": "2026-12-09T06:46:28.616Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 13.916
+}

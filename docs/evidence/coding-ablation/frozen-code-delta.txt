@@ -1,0 +1,20 @@
+602c602
+< 100644 32bc2b7c8790b48d960f22fd39fefb579d31a87f 0	runner/internal/runner/files.go
+---
+> 100644 32209d7f1dd38d5f604182b8a5dc1c4b9a2264ee 0	runner/internal/runner/files.go
+616a617
+> 100644 56a0fdaaba1dd854fc89fcfd93d5286a7ff981ab 0	runner/internal/runner/read_clamp_test.go
+838c839
+< 100644 f8284f47fda574b092d5c962da51e384654c3a0a 0	workloads/coding/evidence.ts
+---
+> 100644 9e27d2615f46543367f8444b94a6046e52aec06c 0	workloads/coding/evidence.ts
+842c843
+< 100644 9682b3bdae45b091a488d84a70770e425fcba15f 0	workloads/coding/reviewer.ts
+---
+> 100644 6e7db807a8588196c2cc07054618ce634d5499c0 0	workloads/coding/reviewer.ts
+870a872
+> 100644 1dd96a5c79edffc8f8e4bbe2695775f78af5e50b 0	workloads/coding/test/readClamp.test.ts
+891c893
+< 100644 837262674b6d2a3fd94c7e94f8edc851c94b8ae2 0	workloads/coding/tools.ts
+---
+> 100644 6a4444239cdb717a33e1fe88f65be016207272db 0	workloads/coding/tools.ts

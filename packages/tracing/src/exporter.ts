@@ -25,7 +25,7 @@ export function createPrivacyExporter(exporter: SpanExporter): SpanExporter {
       };
       try {
         const safe: ReadableSpan[] = spans.map(span => ({
-          name: ['llm', 'tool', 'retrieval'].includes(span.name) ? span.name : 'operation',
+          name: ['llm', 'tool', 'retrieval', 'verify'].includes(span.name) ? span.name : 'operation',
           kind: span.kind, spanContext: () => identity(span.spanContext()),
           ...(span.parentSpanContext ? { parentSpanContext: identity(span.parentSpanContext) } : {}),
           startTime: span.startTime, endTime: span.endTime, duration: span.duration, ended: span.ended,
@@ -56,7 +56,10 @@ export function configureTracing(options: { exporter?: SpanExporter; endpoint?: 
   const piiEndpoint = options.piiEndpoint ?? (process.env.HOLDFAST_PII_ENDPOINT || (options.exporter ? undefined : 'http://127.0.0.1:18082/redact'));
   const exporter = piiEndpoint !== undefined ? createPrivacyExporter(createPiiExporter(createPrivacyExporter(sink), { endpoint: piiEndpoint })) : createPrivacyExporter(sink);
   const batch = options.batch ?? !options.exporter;
-  const processor = batch ? new BatchSpanProcessor({ exporter, maxQueueSize: 2048, maxExportBatchSize: 512, scheduledDelayMillis: 1000, exportTimeoutMillis: 10_000 }) : new SimpleSpanProcessor({ exporter });
+  // The PII stage drops every string of a batch over its limits (128 items, 48 KB of text). A projected span has at
+  // most 10 whitelisted strings of at most ~2.4 KB together, so 12 spans always fit when the PII stage is on.
+  const maxExportBatchSize = piiEndpoint !== undefined ? 12 : 512;
+  const processor = batch ? new BatchSpanProcessor({ exporter, maxQueueSize: 2048, maxExportBatchSize, scheduledDelayMillis: 1000, exportTimeoutMillis: 10_000 }) : new SimpleSpanProcessor({ exporter });
   const provider = new TracerProvider({ resource, spanProcessors: [processor] });
   const restore = installTracer(provider.getTracer('holdfast'));
   return { forceFlush: () => provider.forceFlush(), shutdown: async () => { restore(); await provider.shutdown(); } };

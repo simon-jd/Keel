@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:55:24.237Z",
+  "episode_id": "utf8-backpressure/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "d58c0a2704024f2f8aa634843f326dfa"
+  },
+  "reviewer": {
+    "completionTokens": 83,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 928,
+    "toolCalls": 0
+  },
+  "session_id": "368b170b-f352-4f17-8c32-029d4582326f",
+  "started_at": "2026-12-09T06:54:14.241Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 69.996
+}

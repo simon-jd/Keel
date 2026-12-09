@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:46:59.503Z",
+  "episode_id": "utf8-backpressure/E2",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "adf616cfeb414a8db708628e0e2e080f"
+  },
+  "reviewer": null,
+  "session_id": "dbe9289b-bc7a-4568-84ce-064958bbbddb",
+  "started_at": "2026-12-09T06:46:43.761Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 15.742
+}

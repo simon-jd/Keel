@@ -26,6 +26,16 @@ type TLSFiles struct {
 	ExpectedPeerURI string `json:"expected_peer_uri"`
 	ServerName      string `json:"server_name,omitempty"`
 }
+
+func operationID(req any) string {
+	type hasID interface{ GetOperationId() *pb.ResourceID }
+	msg, ok := req.(hasID)
+	if !ok || msg.GetOperationId() == nil {
+		return ""
+	}
+	return msg.GetOperationId().GetValue()
+}
+
 type ServerConfig struct {
 	Telemetry *telemetry.Telemetry `json:"-"`
 	// OperatorFault is local executable-only instrumentation, never JSON/RPC input.
@@ -97,6 +107,9 @@ func Serve(config ServerConfig, service runner.Service) (*Server, error) {
 		ctx, cancel := context.WithTimeout(ctx, config.MaxRPCTime)
 		defer cancel()
 		ctx, end := traceServerContext(ctx, config.Telemetry, info.FullMethod)
+		if id := operationID(req); id != "" {
+			telemetry.SetOperationID(ctx, id)
+		}
 		outcome := telemetry.Unknown
 		defer func() { end(outcome) }()
 		result, err := handler(ctx, req)

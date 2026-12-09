@@ -1,0 +1,24 @@
+{
+  "note": "tool names per root-loop model response; arguments and results omitted",
+  "responses": [
+    [
+      "list_files"
+    ],
+    [
+      "read_file"
+    ],
+    [
+      "search_code"
+    ],
+    [
+      "read_file"
+    ],
+    [
+      "apply_patch"
+    ],
+    [
+      "finish"
+    ],
+    []
+  ]
+}

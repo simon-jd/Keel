@@ -89,6 +89,37 @@ func Setup(ctx context.Context, serviceName, endpointURL string) (*Telemetry, er
 	return newTelemetry(sdktrace.NewTracerProvider(opts...)), nil
 }
 
+// SetupTraced exports through the PII sidecar and then OTLP HTTP. Both
+// endpoints are numeric loopback URLs. Setup itself is unchanged so an
+// operator endpoint without this pair still exports directly.
+func SetupTraced(ctx context.Context, serviceName, otlpEndpoint, piiEndpoint string) (*Telemetry, error) {
+	if !servicePattern.MatchString(serviceName) {
+		return nil, fmt.Errorf("invalid telemetry service name")
+	}
+	if err := ValidateTraceEndpoints(otlpEndpoint, piiEndpoint); err != nil {
+		return nil, err
+	}
+	if otlpEndpoint == "" {
+		return nil, fmt.Errorf("pii endpoint is required with an otlp traces endpoint")
+	}
+	base, err := otlptracehttp.New(ctx, otlptracehttp.WithEndpointURL(otlpEndpoint), otlptracehttp.WithTimeout(3*time.Second))
+	if err != nil {
+		return nil, fmt.Errorf("initialize OTLP trace exporter: %w", err)
+	}
+	exporter, err := newPIIExporter(base, piiEndpoint)
+	if err != nil {
+		return nil, err
+	}
+	provider := sdktrace.NewTracerProvider(
+		sdktrace.WithResource(resource.NewWithAttributes(semconv.SchemaURL, semconv.ServiceName(serviceName))),
+		sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.AlwaysSample())),
+		sdktrace.WithBatcher(exporter,
+			sdktrace.WithMaxQueueSize(2048), sdktrace.WithMaxExportBatchSize(256),
+			sdktrace.WithBatchTimeout(time.Second), sdktrace.WithExportTimeout(4*time.Second)),
+	)
+	return newTelemetry(provider), nil
+}
+
 func newTelemetry(provider *sdktrace.TracerProvider) *Telemetry {
 	t := &Telemetry{Registry: prometheus.NewRegistry(), provider: provider, tracer: provider.Tracer("holdfast/runner/internal/telemetry", trace.WithSchemaURL(semconv.SchemaURL))}
 	counter := func(name, help string, labels ...string) *prometheus.CounterVec {

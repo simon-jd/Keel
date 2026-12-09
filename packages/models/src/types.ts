@@ -9,7 +9,13 @@ export type AccountingDelivery = { observerStatus?: ObserverStatus; accounting?:
 export type ResponseBytes = { encoding: 'base64'; data: string; receivedBytes: number; capturedBytes: number; truncated: boolean; textEncoding: 'utf-8' | 'invalid-utf-8' | 'undetermined' };
 export type ProviderResponse = { raw: string | null; bytes?: ResponseBytes; complete?: boolean; httpStatus?: number; settlementStatus?: 'validated' | 'unknown'; dispatch?: { startedAtMonotonicMs: number; intervalMs: number | null } };
 export type ChatChunk = AccountingDelivery & { text?: string; toolCallOrder?: string[]; toolCalls?: ToolCall[]; invalidToolCalls?: InvalidToolCall[]; usage?: Usage; providerResponse?: ProviderResponse };
-export type StreamOptions = { signal: AbortSignal; run_id?: string; call_id?: string; commercialLogical?: number };
+export type StreamOptions = {
+  signal: AbortSignal; run_id?: string; call_id?: string; commercialLogical?: number;
+  /** Maps an action key to the runner operation id. Present only when the workload owns that mapping. */
+  operationIdOf?: (actionKey: string) => string;
+  /** Action keys of the runner calls this model response is about to request, in pending-seq order. */
+  actionKeysFor?: (calls: { name: string; args: unknown }[]) => string[];
+};
 export interface ModelClient {
   readonly localJudgeProfile?: import('./localJudgeProfile.js').LocalJudgeIdentity;
   stream(req: ChatRequest, opts: StreamOptions): AsyncIterable<ChatChunk>;

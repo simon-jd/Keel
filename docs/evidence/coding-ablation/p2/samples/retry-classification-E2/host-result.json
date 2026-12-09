@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:46:27.435Z",
+  "episode_id": "retry-classification/E2",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "33de0cefceb14bbe9814b653849a9610"
+  },
+  "reviewer": null,
+  "session_id": "094f6274-6a62-452c-8883-49c7e32371b8",
+  "started_at": "2026-12-09T06:46:18.126Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 9.309
+}

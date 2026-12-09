@@ -1,0 +1,13 @@
+{
+  "operation_id": "71b3e6093baf02adacee07255f566ddcb0977baecd1e0af23d3f1829f05dffbc",
+  "reasons": [
+    "changed_outside_allowed_paths"
+  ],
+  "receipt": {
+    "length": 328,
+    "redacted": true,
+    "sha256": "304eea3078435952e3b01b3d4b9463dd6a262726a481ec4fdae89eaf50b97012"
+  },
+  "verdict": "unverified",
+  "workspace_sha256": "0a20e2a3ab862d5b486807e6e3276608ee085c5e44f8aadad291f7b31fec0e6e"
+}

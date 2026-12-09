@@ -1,0 +1,807 @@
+{
+  "study": "coding-ablation",
+  "partition": "all",
+  "population": "registered",
+  "raw_output": [
+    "~/Desktop/holdfast-data/eval/coding-ablation/p1/E0",
+    "~/Desktop/holdfast-data/eval/coding-ablation/p1/E1",
+    "~/Desktop/holdfast-data/eval/coding-ablation/p1/E2",
+    "~/Desktop/holdfast-data/eval/coding-ablation/p1/E3",
+    "~/Desktop/holdfast-data/eval/coding-ablation/p2/E0",
+    "~/Desktop/holdfast-data/eval/coding-ablation/p2/E1",
+    "~/Desktop/holdfast-data/eval/coding-ablation/p2/E2",
+    "~/Desktop/holdfast-data/eval/coding-ablation/p2/E3"
+  ],
+  "invocations": [
+    {
+      "invocation": "821933fadeb742a794383ba7237d48fe",
+      "partition": "1",
+      "population": "registered",
+      "git_sha": "4b1bdb52b5f3d163927de765ecb21961a9b01a5a",
+      "argv": [
+        "bench/coding/run_forge_tasks.py",
+        "--split",
+        "heldout",
+        "--profile",
+        "E0",
+        "--partition",
+        "1",
+        "--out",
+        "~/Desktop/holdfast-data/eval/coding-ablation/p1/E0",
+        "--batch-seconds",
+        "3500"
+      ],
+      "runner": {
+        "tree_binary_sha256": "54720f5cfbba8fde3e3c2898e9ac7e6ff8f40fe3a665a1f4d746c5b99ebba591",
+        "modes": [
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "unreleased_leases": [
+          [
+            "slot-001",
+            "fault-e1ab50cc49c7"
+          ]
+        ],
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "started_at": "2026-12-08T21:18:06Z",
+      "ended_at": "2026-12-08T21:22:13Z",
+      "host_load": {
+        "uptime": "13:18:06 up 30 days, 13:55,  7 users,  load average: 2.46, 2.42, 2.54",
+        "containers": 8
+      },
+      "episode_timeout_s": 1800.0
+    },
+    {
+      "invocation": "f2777fe4b4aa4078a9ccc139dc8473c3",
+      "partition": "1",
+      "population": "registered",
+      "git_sha": "4b1bdb52b5f3d163927de765ecb21961a9b01a5a",
+      "argv": [
+        "bench/coding/run_forge_tasks.py",
+        "--split",
+        "heldout",
+        "--profile",
+        "E1",
+        "--partition",
+        "1",
+        "--out",
+        "~/Desktop/holdfast-data/eval/coding-ablation/p1/E1",
+        "--batch-seconds",
+        "3500"
+      ],
+      "runner": {
+        "tree_binary_sha256": "54720f5cfbba8fde3e3c2898e9ac7e6ff8f40fe3a665a1f4d746c5b99ebba591",
+        "modes": [
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "unreleased_leases": [
+          [
+            "slot-001",
+            "fault-e1ab50cc49c7"
+          ]
+        ],
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "started_at": "2026-12-08T21:22:32Z",
+      "ended_at": "2026-12-08T21:28:28Z",
+      "host_load": {
+        "uptime": "13:22:32 up 30 days, 14:00,  7 users,  load average: 3.16, 3.36, 2.97",
+        "containers": 8
+      },
+      "episode_timeout_s": 1800.0
+    },
+    {
+      "invocation": "b7d95852dc0d4cb9a4c621fb46de2c75",
+      "partition": "1",
+      "population": "registered",
+      "git_sha": "4b1bdb52b5f3d163927de765ecb21961a9b01a5a",
+      "argv": [
+        "bench/coding/run_forge_tasks.py",
+        "--split",
+        "heldout",
+        "--profile",
+        "E2",
+        "--partition",
+        "1",
+        "--out",
+        "~/Desktop/holdfast-data/eval/coding-ablation/p1/E2",
+        "--batch-seconds",
+        "3500"
+      ],
+      "runner": {
+        "tree_binary_sha256": "54720f5cfbba8fde3e3c2898e9ac7e6ff8f40fe3a665a1f4d746c5b99ebba591",
+        "modes": [
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "unreleased_leases": [
+          [
+            "slot-001",
+            "fault-e1ab50cc49c7"
+          ]
+        ],
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "started_at": "2026-12-08T21:28:47Z",
+      "ended_at": "2026-12-08T21:32:21Z",
+      "host_load": {
+        "uptime": "13:28:47 up 30 days, 14:06,  7 users,  load average: 2.66, 2.93, 2.91",
+        "containers": 8
+      },
+      "episode_timeout_s": 1800.0
+    },
+    {
+      "invocation": "88160ed066944d8bb8624d93ad7e0d0f",
+      "partition": "1",
+      "population": "registered",
+      "git_sha": "4b1bdb52b5f3d163927de765ecb21961a9b01a5a",
+      "argv": [
+        "bench/coding/run_forge_tasks.py",
+        "--split",
+        "heldout",
+        "--profile",
+        "E3",
+        "--partition",
+        "1",
+        "--out",
+        "~/Desktop/holdfast-data/eval/coding-ablation/p1/E3",
+        "--batch-seconds",
+        "3500"
+      ],
+      "runner": {
+        "tree_binary_sha256": "54720f5cfbba8fde3e3c2898e9ac7e6ff8f40fe3a665a1f4d746c5b99ebba591",
+        "modes": [
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "unreleased_leases": [
+          [
+            "slot-001",
+            "fault-e1ab50cc49c7"
+          ]
+        ],
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "started_at": "2026-12-08T21:32:40Z",
+      "ended_at": "2026-12-08T21:41:36Z",
+      "host_load": {
+        "uptime": "13:32:39 up 30 days, 14:10,  7 users,  load average: 4.28, 3.08, 2.94",
+        "containers": 8
+      },
+      "episode_timeout_s": 1800.0
+    },
+    {
+      "invocation": "cb8b51fca9fa40b7b5ed2abe666115dd",
+      "partition": "2",
+      "population": "registered",
+      "git_sha": "0172b0d709e101d1a8d458990f316e35094fa4ff",
+      "argv": [
+        "bench/coding/run_forge_tasks.py",
+        "--split",
+        "heldout",
+        "--profile",
+        "E0",
+        "--partition",
+        "2",
+        "--out",
+        "~/Desktop/holdfast-data/eval/coding-ablation/p2/E0",
+        "--batch-seconds",
+        "3500"
+      ],
+      "runner": {
+        "tree_binary_sha256": "54720f5cfbba8fde3e3c2898e9ac7e6ff8f40fe3a665a1f4d746c5b99ebba591",
+        "modes": [
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "unreleased_leases": [
+          [
+            "slot-001",
+            "fault-e1ab50cc49c7"
+          ]
+        ],
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "started_at": "2026-12-09T06:34:37Z",
+      "ended_at": "2026-12-09T06:37:37Z",
+      "host_load": {
+        "uptime": "22:34:37 up 30 days, 23:12,  6 users,  load average: 2.76, 2.52, 2.23",
+        "containers": 8
+      },
+      "episode_timeout_s": 1800.0
+    },
+    {
+      "invocation": "37035fd7bf7a46aeade25b7e01448f68",
+      "partition": "2",
+      "population": "registered",
+      "git_sha": "0172b0d709e101d1a8d458990f316e35094fa4ff",
+      "argv": [
+        "bench/coding/run_forge_tasks.py",
+        "--split",
+        "heldout",
+        "--profile",
+        "E1",
+        "--partition",
+        "2",
+        "--out",
+        "~/Desktop/holdfast-data/eval/coding-ablation/p2/E1",
+        "--batch-seconds",
+        "3500"
+      ],
+      "runner": {
+        "tree_binary_sha256": "54720f5cfbba8fde3e3c2898e9ac7e6ff8f40fe3a665a1f4d746c5b99ebba591",
+        "modes": [
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "unreleased_leases": [
+          [
+            "slot-001",
+            "fault-e1ab50cc49c7"
+          ]
+        ],
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "started_at": "2026-12-09T06:37:57Z",
+      "ended_at": "2026-12-09T06:44:50Z",
+      "host_load": {
+        "uptime": "22:37:56 up 30 days, 23:15,  6 users,  load average: 2.52, 2.83, 2.43",
+        "containers": 8
+      },
+      "episode_timeout_s": 1800.0
+    },
+    {
+      "invocation": "ade07c4b39f1449984466544544a567d",
+      "partition": "2",
+      "population": "registered",
+      "git_sha": "0172b0d709e101d1a8d458990f316e35094fa4ff",
+      "argv": [
+        "bench/coding/run_forge_tasks.py",
+        "--split",
+        "heldout",
+        "--profile",
+        "E2",
+        "--partition",
+        "2",
+        "--out",
+        "~/Desktop/holdfast-data/eval/coding-ablation/p2/E2",
+        "--batch-seconds",
+        "3500"
+      ],
+      "runner": {
+        "tree_binary_sha256": "54720f5cfbba8fde3e3c2898e9ac7e6ff8f40fe3a665a1f4d746c5b99ebba591",
+        "modes": [
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "unreleased_leases": [
+          [
+            "slot-001",
+            "fault-e1ab50cc49c7"
+          ]
+        ],
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "started_at": "2026-12-09T06:45:11Z",
+      "ended_at": "2026-12-09T06:50:02Z",
+      "host_load": {
+        "uptime": "22:45:10 up 30 days, 23:23,  6 users,  load average: 1.82, 2.23, 2.30",
+        "containers": 8
+      },
+      "episode_timeout_s": 1800.0
+    },
+    {
+      "invocation": "1b71ca5a399947749c0bc1118e49e35d",
+      "partition": "2",
+      "population": "registered",
+      "git_sha": "0172b0d709e101d1a8d458990f316e35094fa4ff",
+      "argv": [
+        "bench/coding/run_forge_tasks.py",
+        "--split",
+        "heldout",
+        "--profile",
+        "E3",
+        "--partition",
+        "2",
+        "--out",
+        "~/Desktop/holdfast-data/eval/coding-ablation/p2/E3",
+        "--batch-seconds",
+        "3500"
+      ],
+      "runner": {
+        "tree_binary_sha256": "54720f5cfbba8fde3e3c2898e9ac7e6ff8f40fe3a665a1f4d746c5b99ebba591",
+        "modes": [
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "unreleased_leases": [
+          [
+            "slot-001",
+            "fault-e1ab50cc49c7"
+          ]
+        ],
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "started_at": "2026-12-09T06:50:21Z",
+      "ended_at": "2026-12-09T07:03:36Z",
+      "host_load": {
+        "uptime": "22:50:20 up 30 days, 23:28,  6 users,  load average: 2.56, 2.49, 2.39",
+        "containers": 8
+      },
+      "episode_timeout_s": 1800.0
+    }
+  ],
+  "episode_ids": [
+    "bounded-log-tail/E0",
+    "bounded-log-tail/E1",
+    "bounded-log-tail/E2",
+    "bounded-log-tail/E3",
+    "cancelled-slot/E0",
+    "cancelled-slot/E1",
+    "cancelled-slot/E2",
+    "cancelled-slot/E3",
+    "deadline-clock/E0",
+    "deadline-clock/E1",
+    "deadline-clock/E2",
+    "deadline-clock/E3",
+    "expiry-offset/E0",
+    "expiry-offset/E1",
+    "expiry-offset/E2",
+    "expiry-offset/E3",
+    "explicit-overrides/E0",
+    "explicit-overrides/E1",
+    "explicit-overrides/E2",
+    "explicit-overrides/E3",
+    "failed-run-cost/E0",
+    "failed-run-cost/E1",
+    "failed-run-cost/E2",
+    "failed-run-cost/E3",
+    "idempotency-body/E0",
+    "idempotency-body/E1",
+    "idempotency-body/E2",
+    "idempotency-body/E3",
+    "latency-tail/E0",
+    "latency-tail/E1",
+    "latency-tail/E2",
+    "latency-tail/E3",
+    "line-reference/E0",
+    "line-reference/E1",
+    "line-reference/E2",
+    "line-reference/E3",
+    "nested-ranges/E0",
+    "nested-ranges/E1",
+    "nested-ranges/E2",
+    "nested-ranges/E3",
+    "nested-symbols/E0",
+    "nested-symbols/E1",
+    "nested-symbols/E2",
+    "nested-symbols/E3",
+    "parallel-context/E0",
+    "parallel-context/E1",
+    "parallel-context/E2",
+    "parallel-context/E3",
+    "patch-preflight/E0",
+    "patch-preflight/E1",
+    "patch-preflight/E2",
+    "patch-preflight/E3",
+    "redirect-cycle/E0",
+    "redirect-cycle/E1",
+    "redirect-cycle/E2",
+    "redirect-cycle/E3",
+    "retry-classification/E0",
+    "retry-classification/E1",
+    "retry-classification/E2",
+    "retry-classification/E3",
+    "subscriber-acks/E0",
+    "subscriber-acks/E1",
+    "subscriber-acks/E2",
+    "subscriber-acks/E3",
+    "terminal-usage/E0",
+    "terminal-usage/E1",
+    "terminal-usage/E2",
+    "terminal-usage/E3",
+    "unicode-lookup/E0",
+    "unicode-lookup/E1",
+    "unicode-lookup/E2",
+    "unicode-lookup/E3",
+    "unknown-charge/E0",
+    "unknown-charge/E1",
+    "unknown-charge/E2",
+    "unknown-charge/E3",
+    "utf8-backpressure/E0",
+    "utf8-backpressure/E1",
+    "utf8-backpressure/E2",
+    "utf8-backpressure/E3"
+  ],
+  "retried": [],
+  "n_rows": 80,
+  "git_sha": [
+    "0172b0d709e101d1a8d458990f316e35094fa4ff",
+    "4b1bdb52b5f3d163927de765ecb21961a9b01a5a"
+  ],
+  "profile_sha256": {
+    "E0": "d9f9034eb12d74a2c8d44663fc1b63257d4b1bd53e02bb24a8d5214bde2b2c0e",
+    "E1": "8322801b3a2fafe344ab2d00eb3c7aace5d6987cc88d1aa59b4ef5d6e34d5d18",
+    "E2": "cb25a24f7f572445d86fc278b5dbefbe0d996356b303d7555d01801eff901713",
+    "E3": "451458247117582061ba2a8c81f5c54076861ebf0852c3e4693c139eb63b8d02"
+  },
+  "route": [
+    "qwen3-14b-awq"
+  ],
+  "model_revision": [
+    "31c69efc29464b6bb0aee1398b5a7b50a99340c3"
+  ],
+  "vllm_version": [
+    "0.17.1+cu130"
+  ],
+  "runner_binary_sha256": [
+    "54720f5cfbba8fde3e3c2898e9ac7e6ff8f40fe3a665a1f4d746c5b99ebba591"
+  ],
+  "profiles": {
+    "E0": {
+      "n": 20,
+      "passed": 7,
+      "failed": 12,
+      "unverified": 1,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.1811918241,
+        0.5671457233
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 0,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 307,
+        "compaction": 0,
+        "reviewer": 0,
+        "total": 307
+      },
+      "tool_calls": {
+        "root": 288,
+        "reviewer": 0,
+        "total": 288
+      },
+      "tokens": {
+        "root": {
+          "prompt": 1563951,
+          "completion": 15033
+        },
+        "reviewer": {
+          "prompt": 0,
+          "completion": 0
+        },
+        "total": {
+          "prompt": 1563951,
+          "completion": 15033
+        }
+      },
+      "wall_s": {
+        "total": 406.1790411896,
+        "median": 13.1347481532,
+        "max": 95.209709656,
+        "per_episode": {
+          "bounded-log-tail/E0": 12.8851640117,
+          "cancelled-slot/E0": 14.1850783858,
+          "deadline-clock/E0": 9.6777972789,
+          "expiry-offset/E0": 9.489288555,
+          "explicit-overrides/E0": 13.8355385382,
+          "failed-run-cost/E0": 7.3757256479,
+          "idempotency-body/E0": 13.634235769,
+          "latency-tail/E0": 68.9204385472,
+          "line-reference/E0": 35.567161391,
+          "nested-ranges/E0": 19.8937364859,
+          "nested-symbols/E0": 13.184931946,
+          "parallel-context/E0": 6.823854344,
+          "patch-preflight/E0": 15.1371858749,
+          "redirect-cycle/E0": 12.4868531972,
+          "retry-classification/E0": 10.7829997288,
+          "subscriber-acks/E0": 13.0845643603,
+          "terminal-usage/E0": 7.5280152722,
+          "unicode-lookup/E0": 95.209709656,
+          "unknown-charge/E0": 13.7417090246,
+          "utf8-backpressure/E0": 12.7350531751
+        }
+      }
+    },
+    "E1": {
+      "n": 20,
+      "passed": 7,
+      "failed": 13,
+      "unverified": 0,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.1811918241,
+        0.5671457233
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 0,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 476,
+        "compaction": 0,
+        "reviewer": 0,
+        "total": 476
+      },
+      "tool_calls": {
+        "root": 459,
+        "reviewer": 0,
+        "total": 459
+      },
+      "tokens": {
+        "root": {
+          "prompt": 3293000,
+          "completion": 21698
+        },
+        "reviewer": {
+          "prompt": 0,
+          "completion": 0
+        },
+        "total": {
+          "prompt": 3293000,
+          "completion": 21698
+        }
+      },
+      "wall_s": {
+        "total": 764.4390230803,
+        "median": 17.2234817715,
+        "max": 139.4296210138,
+        "per_episode": {
+          "bounded-log-tail/E1": 99.6032222924,
+          "cancelled-slot/E1": 17.551137968,
+          "deadline-clock/E1": 10.9931648499,
+          "expiry-offset/E1": 11.6840234497,
+          "explicit-overrides/E1": 50.0387488632,
+          "failed-run-cost/E1": 8.8294803118,
+          "idempotency-body/E1": 16.1385063492,
+          "latency-tail/E1": 139.4296210138,
+          "line-reference/E1": 47.4858264448,
+          "nested-ranges/E1": 16.8958255751,
+          "nested-symbols/E1": 85.717431515,
+          "parallel-context/E1": 7.6247965991,
+          "patch-preflight/E1": 32.3616574509,
+          "redirect-cycle/E1": 14.0426113042,
+          "retry-classification/E1": 12.8412325401,
+          "subscriber-acks/E1": 15.037040988,
+          "terminal-usage/E1": 9.183552728,
+          "unicode-lookup/E1": 103.9387183688,
+          "unknown-charge/E1": 43.5907180361,
+          "utf8-backpressure/E1": 21.4517064323
+        }
+      }
+    },
+    "E2": {
+      "n": 20,
+      "passed": 6,
+      "failed": 13,
+      "unverified": 1,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.1454772449,
+        0.5189728184
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 0,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 367,
+        "compaction": 0,
+        "reviewer": 0,
+        "total": 367
+      },
+      "tool_calls": {
+        "root": 249,
+        "reviewer": 0,
+        "total": 249
+      },
+      "tokens": {
+        "root": {
+          "prompt": 1879927,
+          "completion": 15231
+        },
+        "reviewer": {
+          "prompt": 0,
+          "completion": 0
+        },
+        "total": {
+          "prompt": 1879927,
+          "completion": 15231
+        }
+      },
+      "wall_s": {
+        "total": 500.2070449945,
+        "median": 17.5188304076,
+        "max": 65.1797077958,
+        "per_episode": {
+          "bounded-log-tail/E2": 8.0265658018,
+          "cancelled-slot/E2": 24.8060600348,
+          "deadline-clock/E2": 13.2882368793,
+          "expiry-offset/E2": 62.5955867548,
+          "explicit-overrides/E2": 15.0406532693,
+          "failed-run-cost/E2": 11.1307239509,
+          "idempotency-body/E2": 18.0954193762,
+          "latency-tail/E2": 52.7997200103,
+          "line-reference/E2": 19.7021648791,
+          "nested-ranges/E2": 16.5472006272,
+          "nested-symbols/E2": 18.2961655967,
+          "parallel-context/E2": 15.4444545987,
+          "patch-preflight/E2": 20.1451468184,
+          "redirect-cycle/E2": 8.9278172599,
+          "retry-classification/E2": 10.4334425949,
+          "subscriber-acks/E2": 15.1396279479,
+          "terminal-usage/E2": 65.1797077958,
+          "unicode-lookup/E2": 49.5912065231,
+          "unknown-charge/E2": 38.0749028362,
+          "utf8-backpressure/E2": 16.9422414391
+        }
+      }
+    },
+    "E3": {
+      "n": 20,
+      "passed": 5,
+      "failed": 14,
+      "unverified": 1,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.1118617014,
+        0.4687008776
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 20,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 806,
+        "compaction": 3,
+        "reviewer": 20,
+        "total": 829
+      },
+      "tool_calls": {
+        "root": 757,
+        "reviewer": 0,
+        "total": 757
+      },
+      "tokens": {
+        "root": {
+          "prompt": 7016123,
+          "completion": 27235
+        },
+        "reviewer": {
+          "prompt": 18806,
+          "completion": 3261
+        },
+        "total": {
+          "prompt": 7034929,
+          "completion": 30496
+        }
+      },
+      "wall_s": {
+        "total": 1326.7265529865,
+        "median": 67.9386318496,
+        "max": 159.1186910612,
+        "per_episode": {
+          "bounded-log-tail/E3": 107.4035574771,
+          "cancelled-slot/E3": 83.8675878122,
+          "deadline-clock/E3": 16.2399659841,
+          "expiry-offset/E3": 68.0208555632,
+          "explicit-overrides/E3": 67.8345754291,
+          "failed-run-cost/E3": 14.8369418411,
+          "idempotency-body/E3": 21.8044123729,
+          "latency-tail/E3": 159.1186910612,
+          "line-reference/E3": 70.7449946222,
+          "nested-ranges/E3": 17.742893829,
+          "nested-symbols/E3": 55.114594385,
+          "parallel-context/E3": 112.4896602132,
+          "patch-preflight/E3": 69.6872481881,
+          "redirect-cycle/E3": 72.9279629714,
+          "retry-classification/E3": 99.070323105,
+          "subscriber-acks/E3": 18.7438420649,
+          "terminal-usage/E3": 64.11512479,
+          "unicode-lookup/E3": 67.8481003167,
+          "unknown-charge/E3": 67.856408136,
+          "utf8-backpressure/E3": 71.2588128243
+        }
+      }
+    }
+  },
+  "mcnemar": [
+    {
+      "pair": [
+        "E0",
+        "E1"
+      ],
+      "tasks": 20,
+      "left_only": 0,
+      "right_only": 0,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E0",
+        "E2"
+      ],
+      "tasks": 20,
+      "left_only": 4,
+      "right_only": 3,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E0",
+        "E3"
+      ],
+      "tasks": 20,
+      "left_only": 4,
+      "right_only": 2,
+      "p": 0.6875
+    },
+    {
+      "pair": [
+        "E1",
+        "E2"
+      ],
+      "tasks": 20,
+      "left_only": 4,
+      "right_only": 3,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E1",
+        "E3"
+      ],
+      "tasks": 20,
+      "left_only": 4,
+      "right_only": 2,
+      "p": 0.6875
+    },
+    {
+      "pair": [
+        "E2",
+        "E3"
+      ],
+      "tasks": 20,
+      "left_only": 1,
+      "right_only": 0,
+      "p": 1.0
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+# One-trace export for a coding session. The default collector configs are unchanged.
+# SDK exporters sanitize first. This pipeline admits only the two Holdfast scopes,
+# the four span categories (plus the runner RPC server spans for operations), and the
+# whitelisted attribute keys. A span without holdfast.operation_id is kept, never
+# filtered out: whether every span carries one is for tests to check, not for the
+# export path to hide.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 128
+    spike_limit_mib: 32
+  filter/holdfast:
+    error_mode: propagate
+    trace_conditions:
+      - "scope.name != \"holdfast\" and scope.name != \"holdfast/runner/internal/telemetry\""
+      - "span.name != \"llm\" and span.name != \"tool\" and span.name != \"verify\" and span.name != \"holdfast.runner.operation\" and span.name != \"holdfast.runner.server/StartOperation\" and span.name != \"holdfast.runner.server/InspectOperation\" and span.name != \"holdfast.runner.server/CancelOperation\""
+      - "span.attributes[\"holdfast.operation_id\"] != nil and not IsMatch(span.attributes[\"holdfast.operation_id\"], \"^[A-Za-z0-9_-]{1,128}(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?(,[A-Za-z0-9_-]{1,128})?$\")"
+      - "Len(span.events) > 0 or Len(span.links) > 0"
+      - "span.attributes[\"gen_ai.system\"] != nil and (span.attributes[\"gen_ai.system\"] != \"openai\" and span.attributes[\"gen_ai.system\"] != \"anthropic\" and span.attributes[\"gen_ai.system\"] != \"openaiCompatible\" and span.attributes[\"gen_ai.system\"] != \"azureCommercial\")"
+      - "span.attributes[\"gen_ai.provider.name\"] != nil and (span.attributes[\"gen_ai.provider.name\"] != \"openai\" and span.attributes[\"gen_ai.provider.name\"] != \"anthropic\" and span.attributes[\"gen_ai.provider.name\"] != \"openaiCompatible\" and span.attributes[\"gen_ai.provider.name\"] != \"azureCommercial\")"
+      - "span.attributes[\"gen_ai.operation.name\"] != nil and (span.attributes[\"gen_ai.operation.name\"] != \"chat\" and span.attributes[\"gen_ai.operation.name\"] != \"execute_tool\" and span.attributes[\"gen_ai.operation.name\"] != \"retrieval\")"
+      - "span.attributes[\"holdfast.cost_status\"] != nil and (span.attributes[\"holdfast.cost_status\"] != \"known\" and span.attributes[\"holdfast.cost_status\"] != \"unknown\")"
+      - "span.attributes[\"error.type\"] != nil and (span.attributes[\"error.type\"] != \"operation_failed\")"
+      - "span.attributes[\"gen_ai.usage.input_tokens\"] != nil and (not IsInt(span.attributes[\"gen_ai.usage.input_tokens\"]) or span.attributes[\"gen_ai.usage.input_tokens\"] < 0)"
+      - "span.attributes[\"gen_ai.usage.output_tokens\"] != nil and (not IsInt(span.attributes[\"gen_ai.usage.output_tokens\"]) or span.attributes[\"gen_ai.usage.output_tokens\"] < 0)"
+      - "span.attributes[\"holdfast.attempt_count\"] != nil and (not IsInt(span.attributes[\"holdfast.attempt_count\"]) or span.attributes[\"holdfast.attempt_count\"] < 0)"
+      - "span.attributes[\"holdfast.unknown_attempt_count\"] != nil and (not IsInt(span.attributes[\"holdfast.unknown_attempt_count\"]) or span.attributes[\"holdfast.unknown_attempt_count\"] < 0)"
+      - "span.attributes[\"holdfast.cost_usd\"] != nil and ((not IsDouble(span.attributes[\"holdfast.cost_usd\"]) and not IsInt(span.attributes[\"holdfast.cost_usd\"])) or span.attributes[\"holdfast.cost_usd\"] < 0)"
+      - "span.attributes[\"gen_ai.request.model\"] != nil and not IsMatch(span.attributes[\"gen_ai.request.model\"], \"^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$\")"
+      - "span.attributes[\"holdfast.run_id\"] != nil and not IsMatch(span.attributes[\"holdfast.run_id\"], \"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$\")"
+      - "span.attributes[\"holdfast.call_id\"] != nil and not IsMatch(span.attributes[\"holdfast.call_id\"], \"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}:[0-9]+$\")"
+      - "span.attributes[\"holdfast.session_id\"] != nil and not IsMatch(span.attributes[\"holdfast.session_id\"], \"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$\")"
+      - "span.attributes[\"holdfast.tool_kind\"] != nil and (span.attributes[\"holdfast.tool_kind\"] != \"list_files\" and span.attributes[\"holdfast.tool_kind\"] != \"read_file\" and span.attributes[\"holdfast.tool_kind\"] != \"search\" and span.attributes[\"holdfast.tool_kind\"] != \"apply_patch\" and span.attributes[\"holdfast.tool_kind\"] != \"run_command\" and span.attributes[\"holdfast.tool_kind\"] != \"get_diff\" and span.attributes[\"holdfast.tool_kind\"] != \"hash_files\" and span.attributes[\"holdfast.tool_kind\"] != \"finish\" and span.attributes[\"holdfast.tool_kind\"] != \"verify\" and span.attributes[\"holdfast.tool_kind\"] != \"verify_target\" and span.attributes[\"holdfast.tool_kind\"] != \"verify_regression\" and span.attributes[\"holdfast.tool_kind\"] != \"baseline\" and span.attributes[\"holdfast.tool_kind\"] != \"stop\" and span.attributes[\"holdfast.tool_kind\"] != \"adopt\" and span.attributes[\"holdfast.tool_kind\"] != \"prepare\" and span.attributes[\"holdfast.tool_kind\"] != \"release\")"
+      - "span.attributes[\"rpc.method\"] != nil and (span.attributes[\"rpc.method\"] != \"PrepareWorkspace\" and span.attributes[\"rpc.method\"] != \"AdoptWorkspace\" and span.attributes[\"rpc.method\"] != \"StartOperation\" and span.attributes[\"rpc.method\"] != \"InspectOperation\" and span.attributes[\"rpc.method\"] != \"CancelOperation\" and span.attributes[\"rpc.method\"] != \"StopWorkspace\" and span.attributes[\"rpc.method\"] != \"SealSnapshot\" and span.attributes[\"rpc.method\"] != \"ReleaseWorkspace\" and span.attributes[\"rpc.method\"] != \"other\")"
+  transform/privacy:
+    error_mode: propagate
+    trace_statements:
+      - "keep_keys(resource.attributes, [])"
+      - "set(resource.attributes[\"service.name\"], \"holdfast\")"
+      - "set(resource.schema_url, \"\")"
+      - "keep_keys(scope.attributes, [])"
+      - "set(scope.version, \"\")"
+      - "set(scope.schema_url, \"\")"
+      - "set(span.trace_state, \"\")"
+      - "set(span.status.message, \"\")"
+      - "keep_keys(span.attributes, [\"gen_ai.system\", \"gen_ai.provider.name\", \"gen_ai.operation.name\", \"gen_ai.request.model\", \"gen_ai.usage.input_tokens\", \"gen_ai.usage.output_tokens\", \"holdfast.cost_usd\", \"holdfast.cost_status\", \"holdfast.run_id\", \"holdfast.call_id\", \"holdfast.attempt_count\", \"holdfast.unknown_attempt_count\", \"error.type\", \"holdfast.operation_id\", \"holdfast.session_id\", \"holdfast.tool_kind\", \"rpc.method\"])"
+  batch: {}
+exporters:
+  otlphttp/langfuse:
+    endpoint: http://langfuse:3000/api/public/otel
+    headers:
+      Authorization: "Basic ${env:LANGFUSE_OTLP_AUTH_BASE64}"
+      x-langfuse-ingestion-version: "4"
+service:
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/holdfast, transform/privacy, batch]
+      exporters: [otlphttp/langfuse]

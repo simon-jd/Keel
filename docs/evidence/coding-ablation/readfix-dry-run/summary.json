@@ -1,0 +1,349 @@
+{
+  "study": "coding-ablation",
+  "partition": "all",
+  "population": "dry-run",
+  "raw_output": [
+    "~/Desktop/holdfast-data/eval/coding-ablation/dry-runs/readfix-1"
+  ],
+  "invocations": [
+    {
+      "invocation": "6c55a7077f624a7a8c9d389fcdae6de1",
+      "partition": "all",
+      "population": "dry-run",
+      "git_sha": "f2abc18ff337a3ae72203194bb5e70dd70590b22",
+      "argv": [
+        "bench/coding/run_forge_tasks.py",
+        "--split",
+        "dev",
+        "--profile",
+        "E0,E1,E2,E3",
+        "--partition",
+        "all",
+        "--out",
+        "~/Desktop/holdfast-data/eval/coding-ablation/dry-runs/readfix-1",
+        "--batch-seconds",
+        "3500",
+        "--summary",
+        "docs/evidence/coding-ablation/readfix-dry-run/summary.json"
+      ],
+      "runner": {
+        "tree_binary_sha256": "54720f5cfbba8fde3e3c2898e9ac7e6ff8f40fe3a665a1f4d746c5b99ebba591",
+        "modes": [
+          "plain"
+        ],
+        "config_copy_sha256": {
+          "plain": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8"
+        },
+        "shared_runner_json_sha256": "0f57ddc5a40435abc8d8359213e7777bd2ec50da3d0fc6b86a72f09aacf0eea8",
+        "deployed_binary_sha256": "eb9c79a8702d3cbd1a8da5a087ca35028c73456bc87e14f042589d3d301c2527",
+        "unreleased_leases": [
+          [
+            "slot-001",
+            "fault-e1ab50cc49c7"
+          ]
+        ],
+        "image": "hfdev-forge-runner@sha256:2a036d1a8d054153e1e1283dd16052d1da4eb0a14b3252c0f234230062139a5c"
+      },
+      "started_at": "2026-12-08T08:19:52Z",
+      "ended_at": "2026-12-08T08:22:22Z",
+      "host_load": {
+        "uptime": "00:19:52 up 30 days, 57 min,  6 users,  load average: 8.82, 6.80, 5.61",
+        "containers": 12
+      },
+      "episode_timeout_s": 1800.0
+    }
+  ],
+  "episode_ids": [
+    "retry-header/E0",
+    "retry-header/E1",
+    "retry-header/E2",
+    "retry-header/E3",
+    "window-admission/E0",
+    "window-admission/E1",
+    "window-admission/E2",
+    "window-admission/E3"
+  ],
+  "retried": [],
+  "n_rows": 8,
+  "git_sha": [
+    "f2abc18ff337a3ae72203194bb5e70dd70590b22"
+  ],
+  "profile_sha256": {
+    "E0": "d9f9034eb12d74a2c8d44663fc1b63257d4b1bd53e02bb24a8d5214bde2b2c0e",
+    "E1": "8322801b3a2fafe344ab2d00eb3c7aace5d6987cc88d1aa59b4ef5d6e34d5d18",
+    "E2": "cb25a24f7f572445d86fc278b5dbefbe0d996356b303d7555d01801eff901713",
+    "E3": "451458247117582061ba2a8c81f5c54076861ebf0852c3e4693c139eb63b8d02"
+  },
+  "route": [
+    "qwen3-14b-awq"
+  ],
+  "model_revision": [
+    "31c69efc29464b6bb0aee1398b5a7b50a99340c3"
+  ],
+  "vllm_version": [
+    "0.17.1+cu130"
+  ],
+  "runner_binary_sha256": [
+    "54720f5cfbba8fde3e3c2898e9ac7e6ff8f40fe3a665a1f4d746c5b99ebba591"
+  ],
+  "profiles": {
+    "E0": {
+      "n": 2,
+      "passed": 1,
+      "failed": 1,
+      "unverified": 0,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.0945312057,
+        0.9054687943
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 0,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 28,
+        "compaction": 0,
+        "reviewer": 0,
+        "total": 28
+      },
+      "tool_calls": {
+        "root": 26,
+        "reviewer": 0,
+        "total": 26
+      },
+      "tokens": {
+        "root": {
+          "prompt": 52219,
+          "completion": 1247
+        },
+        "reviewer": {
+          "prompt": 0,
+          "completion": 0
+        },
+        "total": {
+          "prompt": 52219,
+          "completion": 1247
+        }
+      },
+      "wall_s": {
+        "total": 31.7323131058,
+        "median": 15.8661565529,
+        "max": 21.7007941329,
+        "per_episode": {
+          "retry-header/E0": 10.0315189729,
+          "window-admission/E0": 21.7007941329
+        }
+      }
+    },
+    "E1": {
+      "n": 2,
+      "passed": 1,
+      "failed": 1,
+      "unverified": 0,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.0945312057,
+        0.9054687943
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 0,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 28,
+        "compaction": 0,
+        "reviewer": 0,
+        "total": 28
+      },
+      "tool_calls": {
+        "root": 26,
+        "reviewer": 0,
+        "total": 26
+      },
+      "tokens": {
+        "root": {
+          "prompt": 51937,
+          "completion": 1219
+        },
+        "reviewer": {
+          "prompt": 0,
+          "completion": 0
+        },
+        "total": {
+          "prompt": 51937,
+          "completion": 1219
+        }
+      },
+      "wall_s": {
+        "total": 37.5455644145,
+        "median": 18.7727822072,
+        "max": 26.6565652839,
+        "per_episode": {
+          "retry-header/E1": 10.8889991306,
+          "window-admission/E1": 26.6565652839
+        }
+      }
+    },
+    "E2": {
+      "n": 2,
+      "passed": 2,
+      "failed": 0,
+      "unverified": 0,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.3423802275,
+        1.0
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 0,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 19,
+        "compaction": 0,
+        "reviewer": 0,
+        "total": 19
+      },
+      "tool_calls": {
+        "root": 13,
+        "reviewer": 0,
+        "total": 13
+      },
+      "tokens": {
+        "root": {
+          "prompt": 35077,
+          "completion": 1267
+        },
+        "reviewer": {
+          "prompt": 0,
+          "completion": 0
+        },
+        "total": {
+          "prompt": 35077,
+          "completion": 1267
+        }
+      },
+      "wall_s": {
+        "total": 31.3299755044,
+        "median": 15.6649877522,
+        "max": 19.3472869117,
+        "per_episode": {
+          "retry-header/E2": 11.9826885927,
+          "window-admission/E2": 19.3472869117
+        }
+      }
+    },
+    "E3": {
+      "n": 2,
+      "passed": 2,
+      "failed": 0,
+      "unverified": 0,
+      "errors": 0,
+      "errors_with_passed_verdict": 0,
+      "passed_wilson95": [
+        0.3423802275,
+        1.0
+      ],
+      "unknown_outcomes": 0,
+      "reviewer_invocations": 2,
+      "reviewer_unreviewed_admits": 0,
+      "model_calls": {
+        "root": 21,
+        "compaction": 0,
+        "reviewer": 2,
+        "total": 23
+      },
+      "tool_calls": {
+        "root": 15,
+        "reviewer": 0,
+        "total": 15
+      },
+      "tokens": {
+        "root": {
+          "prompt": 41094,
+          "completion": 1317
+        },
+        "reviewer": {
+          "prompt": 2208,
+          "completion": 511
+        },
+        "total": {
+          "prompt": 43302,
+          "completion": 1828
+        }
+      },
+      "wall_s": {
+        "total": 39.5916226385,
+        "median": 19.7958113193,
+        "max": 23.8037230829,
+        "per_episode": {
+          "retry-header/E3": 15.7878995556,
+          "window-admission/E3": 23.8037230829
+        }
+      }
+    }
+  },
+  "mcnemar": [
+    {
+      "pair": [
+        "E0",
+        "E1"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 0,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E0",
+        "E2"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 1,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E0",
+        "E3"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 1,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E1",
+        "E2"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 1,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E1",
+        "E3"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 1,
+      "p": 1.0
+    },
+    {
+      "pair": [
+        "E2",
+        "E3"
+      ],
+      "tasks": 2,
+      "left_only": 0,
+      "right_only": 0,
+      "p": 1.0
+    }
+  ]
+}

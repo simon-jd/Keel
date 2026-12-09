@@ -39,7 +39,7 @@ export interface ReviewReport {
 const REVIEW_TOOLS: Record<ReviewTool, ToolDef> = {
   list_files: { name: 'list_files', description: 'List files in the prepared workspace.',
     parameters: { type: 'object', properties: {}, additionalProperties: false } },
-  read_file: { name: 'read_file', description: 'Read an inclusive line range and the SHA-256 of the whole file.',
+  read_file: { name: 'read_file', description: 'Read an inclusive line range and the SHA-256 of the whole file. Both start_line and end_line are optional; omitting them reads the whole file. An end_line past the last line is clamped to the last line. The result\'s end_line and total_lines show whether the read is partial.',
     parameters: { type: 'object', properties: { path: { type: 'string' }, start_line: { type: 'integer', minimum: 1 },
       end_line: { type: 'integer', minimum: 1 } }, required: ['path'], additionalProperties: false } },
   search_code: { name: 'search_code', description: 'Find literal text and matching line numbers in the workspace.',

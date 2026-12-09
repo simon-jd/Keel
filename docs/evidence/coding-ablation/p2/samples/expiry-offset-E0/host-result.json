@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:35:40.362Z",
+  "episode_id": "expiry-offset/E0",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "3eff8b709d694d3b9f81e7fa87952b08"
+  },
+  "reviewer": null,
+  "session_id": "89821a52-896b-4587-940f-3202d4f0df6a",
+  "started_at": "2026-12-09T06:35:31.943Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 8.42
+}

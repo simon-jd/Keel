@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:38:03.946Z",
+  "episode_id": "parallel-context/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "e348c8db8d0c4b5cb5e56bab53f36f0d"
+  },
+  "reviewer": {
+    "completionTokens": 267,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 1031,
+    "toolCalls": 0
+  },
+  "session_id": "9b17a0c5-0e8d-4f09-8982-6512f6463938",
+  "started_at": "2026-12-08T21:36:12.616Z",
+  "status": "completed",
+  "terminal": "budget_model",
+  "wall_s": 111.33
+}

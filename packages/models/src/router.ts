@@ -98,6 +98,24 @@ async function requestTokenCount(route: Route, req: ChatRequest): Promise<number
   if (Array.isArray(parsed.tokens) && parsed.tokens.length !== count) throw new ModelError('protocol');
   return count;
 }
+const operationPart = /^[A-Za-z0-9_-]{1,128}$/;
+function recordOperationIds(span: { setAttributes(attrs: Record<string, unknown>): void }, opts: StreamOptions, result: ChatChunk): void {
+  const mapId = opts.operationIdOf;
+  const keysFor = opts.actionKeysFor;
+  // An invalid call makes the kernel return the whole response to the model unexecuted.
+  if (!mapId || !keysFor || !result.toolCalls?.length || result.invalidToolCalls?.length) return;
+  try {
+    const ids: string[] = [];
+    for (const key of keysFor(result.toolCalls.map(call => ({ name: call.name, args: call.args })))) {
+      let id = '';
+      try { id = mapId(key); } catch { continue; }
+      if (!operationPart.test(id)) continue;
+      ids.push(id);
+      if (ids.length === 16) break;
+    }
+    if (ids.length) span.setAttributes({ 'holdfast.operation_id': ids.join(',') });
+  } catch { /* Telemetry cannot fail the model call. */ }
+}
 async function observe(observer: Observer, event: CallAccounting): Promise<ObserverStatus> {
   // Give the exporter its own object; caller recovery metadata cannot be mutated by it.
   // Exporter failures must never replay a completed, potentially billed provider request.
@@ -188,6 +206,7 @@ export function createRouter(routes: Record<string, Route>, options: { observer?
         attempts.push({ attempt: index + 1, outcome: 'success', costStatus: result.usage ? 'known' : 'unknown', ...(result.usage ? { usage: { ...result.usage }, costUsd: cost(result.usage, route.model, route.pricing) } : {}) });
         const delivery = await report('success', result.usage);
         if (opts.signal.aborted) throw Object.assign(new ModelError('aborted'), delivery);
+        recordOperationIds(span, opts, result);
         return { ...result, ...delivery };
       }
       throw new ModelError('protocol');

@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-08T21:35:55.106Z",
+  "episode_id": "cancelled-slot/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "bdf78191876841bba02fac9d031349a2"
+  },
+  "reviewer": {
+    "completionTokens": 131,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 737,
+    "toolCalls": 0
+  },
+  "session_id": "35adaadb-14fc-4cc5-9597-3e9b0c75a8de",
+  "started_at": "2026-12-08T21:34:32.321Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 82.785
+}

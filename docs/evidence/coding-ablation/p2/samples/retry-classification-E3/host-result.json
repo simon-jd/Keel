@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:53:05.106Z",
+  "episode_id": "retry-classification/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "1adcafe691494d09b2cf17f991b6add9"
+  },
+  "reviewer": {
+    "completionTokens": 113,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 768,
+    "toolCalls": 0
+  },
+  "session_id": "a6b8d120-7bfa-4664-922b-8cc2d23d8c84",
+  "started_at": "2026-12-09T06:51:27.125Z",
+  "status": "completed",
+  "terminal": "budget_model",
+  "wall_s": 97.981
+}

@@ -11,6 +11,7 @@ import type { Hook, PreToolPayload } from 'runtime/hooks';
 import type { HarnessExtension } from 'runtime/kernel';
 import type { Approval } from 'runtime/types';
 import { defineTool, type ToolContext } from 'runtime/tools';
+import { annotateActiveSpan } from 'tracing/span';
 import { z } from 'zod';
 import { isInstalledOwner } from '../../packages/executor/src/assignment.js';
 import { cancelFrame } from 'runtime/frames';
@@ -401,6 +402,7 @@ export function createCodingWorkload(config: CodingConfig) {
       throw Error('tool call does not belong to this coding workspace');
     const { request } = await reservedToolIntent(ctx.actionKey, adapter);
     const outcome = await submitFromTool(request, { ...reconciliation, signal: ctx.signal });
+    if (/^[A-Za-z0-9_-]{1,128}$/.test(outcome.operationId)) annotateActiveSpan({ 'holdfast.operation_id': outcome.operationId });
     return adapter.render(outcome);
   }
   function render(name: Name, op: Operation) {
@@ -428,20 +430,20 @@ export function createCodingWorkload(config: CodingConfig) {
     return result;
   }
 
-  function tool(name: Name, description: string, schema: z.ZodType, sideEffect = false) {
+  function tool(name: Name, description: string, schema: z.ZodType, sideEffect = false, traceKind?: 'verify') {
     const recovery = managed(name);
-    const tool = defineTool({ name, description, schema, sideEffect, run: (args, ctx) => execute(recovery, args, ctx),
+    const tool = defineTool({ name, description, schema, sideEffect, ...(traceKind ? { traceKind } : {}), run: (args, ctx) => execute(recovery, args, ctx),
       lookup: key => lookupReconcile(key, recovery) });
     return { tool, recovery };
   }
   const registered = [
     tool('list_files', 'List files in the prepared workspace.', empty),
-    tool('read_file', 'Read an inclusive line range and the SHA-256 of the whole file.', read),
+    tool('read_file', 'Read an inclusive line range and the SHA-256 of the whole file. Both start_line and end_line are optional; omitting them reads the whole file. An end_line past the last line is clamped to the last line. The result\'s end_line and total_lines show whether the read is partial.', read),
     tool('search_code', 'Find literal text and matching line numbers in the workspace.', search),
     tool('apply_patch', 'Replace or delete whole files with matching hashes. Use absent for a new file.', patch, true),
     tool('run_command', 'Run an argument vector in the workspace sandbox.', command, true),
     tool('get_diff', 'Compare the current workspace files with their baseline.', empty),
-    tool('finish', 'Submit the current workspace for independent runner verification.', empty, true),
+    tool('finish', 'Submit the current workspace for independent runner verification.', empty, true, 'verify'),
   ];
   const extension: HarnessExtension = { name: 'coding', hooks: studyGuard ? studyGuard.extension.hooks! : [commandHook], async prepareContext(state) {
     const ids = (state.checkpoint as { artifactIds?: { tenantId: string; runId: string } }).artifactIds;

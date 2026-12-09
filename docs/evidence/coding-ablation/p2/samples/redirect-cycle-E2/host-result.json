@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:50:01.645Z",
+  "episode_id": "redirect-cycle/E2",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "0f8090b678534017b5c952c65c761ac7"
+  },
+  "reviewer": null,
+  "session_id": "ead91aaf-30fe-4fd6-ad23-d0ede4a34c29",
+  "started_at": "2026-12-09T06:49:53.826Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 7.819
+}
