@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:35:47.805Z",
+  "episode_id": "failed-run-cost/E0",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "3101ed061ad44dc8bbe1633ec76a4b5b"
+  },
+  "reviewer": null,
+  "session_id": "dc2cab47-cd2c-4390-a7ee-621f140080f3",
+  "started_at": "2026-12-09T06:35:41.509Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 6.296
+}

@@ -1,0 +1,49 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:54:13Z",
+  "episode_dir": "episodes/explicit-overrides/E3",
+  "episode_id": "explicit-overrides/E3",
+  "host_status": "completed",
+  "invocation": "1b71ca5a399947749c0bc1118e49e35d",
+  "model_calls": {
+    "compaction": 0,
+    "reviewer": 1,
+    "root": 47,
+    "total": 48
+  },
+  "partition": 2,
+  "profile": "E3",
+  "profile_sha256": "451458247117582061ba2a8c81f5c54076861ebf0852c3e4693c139eb63b8d02",
+  "reviewer_invocations": 1,
+  "reviewer_unreviewed_admits": 0,
+  "session_id": "a7a351ac-4a04-43e1-b2a8-a9054882d80e",
+  "split": "heldout",
+  "started_at": "2026-12-09T06:53:05Z",
+  "status": "completed",
+  "task": "explicit-overrides",
+  "terminal": "finish",
+  "tokens": {
+    "reviewer": {
+      "completion": 149,
+      "prompt": 748
+    },
+    "root": {
+      "completion": 1014,
+      "prompt": 430922
+    },
+    "total": {
+      "completion": 1163,
+      "prompt": 431670
+    }
+  },
+  "tool_calls": {
+    "reviewer": 0,
+    "root": 44,
+    "total": 44
+  },
+  "unknown_outcomes": 0,
+  "verification_operation": "85f1c4cbb2e923c5ed80c327d1577645d5c27c4b327b3a20a64892cae0d17cb5",
+  "verification_receipt": "{\"byteSize\":5891,\"kind\":\"operation_receipt\",\"objectKey\":\"coding-ablation/a7a351ac-4a04-43e1-b2a8-a9054882d80e/a6537f8409ab2fafb45f0c8bc593ca4b1825ed845050dc54c9d5aacc8f546707\",\"runId\":\"a7a351ac-4a04-43e1-b2a8-a9054882d80e\",\"sha256\":\"a6537f8409ab2fafb45f0c8bc593ca4b1825ed845050dc54c9d5aacc8f546707\",\"tenantId\":\"coding-ablation\"}",
+  "verified": "failed",
+  "wall_s": 67.83457542909309
+}

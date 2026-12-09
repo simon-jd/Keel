@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:38:06.852Z",
+  "episode_id": "terminal-usage/E1",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "71a946772dfb4bc4800573e2232c0993"
+  },
+  "reviewer": null,
+  "session_id": "7ef60a9a-42b6-40cd-8ceb-755160f7a75e",
+  "started_at": "2026-12-09T06:37:59.022Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 7.83
+}

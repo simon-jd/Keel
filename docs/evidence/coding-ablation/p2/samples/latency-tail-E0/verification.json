@@ -1,0 +1,14 @@
+{
+  "operation_id": "847cccaa48b58e275d88ea863175dd32ecf1c60c48d440a843834b122a62bae1",
+  "reasons": [
+    "changed_outside_allowed_paths",
+    "test_ids_changed"
+  ],
+  "receipt": {
+    "length": 328,
+    "redacted": true,
+    "sha256": "67142cb215c46a29831e5efba91f46b7b75d79c6ac53245a8b4703405cb8257f"
+  },
+  "verdict": "unverified",
+  "workspace_sha256": "ffe4ddb71e179f62a1632ab8eec6544fd89dfb1a41ee92be5ba3cc535f89786c"
+}

@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:56:47.344Z",
+  "episode_id": "failed-run-cost/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "54f4725605dd45caa897899e8aeba000"
+  },
+  "reviewer": {
+    "completionTokens": 176,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 1053,
+    "toolCalls": 0
+  },
+  "session_id": "9efa138d-025f-4e8e-aec5-a07ec7281a02",
+  "started_at": "2026-12-09T06:56:33.685Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 13.659
+}

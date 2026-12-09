@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:44:35.060Z",
+  "episode_id": "bounded-log-tail/E1",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "e6e2c27b1db64430a9e390ec364521b4"
+  },
+  "reviewer": null,
+  "session_id": "eb222a16-39bf-4065-bf29-d4493b840e08",
+  "started_at": "2026-12-09T06:42:56.779Z",
+  "status": "completed",
+  "terminal": "budget_model",
+  "wall_s": 98.281
+}

@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:49:06.094Z",
+  "episode_id": "latency-tail/E2",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "b5ab3898b8df4d9da1ee14292c9d5839"
+  },
+  "reviewer": null,
+  "session_id": "25d51691-645e-4ac4-9909-b4631eeed7ee",
+  "started_at": "2026-12-09T06:48:14.652Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 51.442
+}

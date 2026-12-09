@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:56:32.389Z",
+  "episode_id": "expiry-offset/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "802c33f208e043ddb53217839f45d5a3"
+  },
+  "reviewer": {
+    "completionTokens": 193,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 1000,
+    "toolCalls": 0
+  },
+  "session_id": "0e864181-192d-434a-9aa0-667e5342c170",
+  "started_at": "2026-12-09T06:55:25.527Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 66.862
+}

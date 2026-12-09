@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T07:02:21.748Z",
+  "episode_id": "bounded-log-tail/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "4bf6cc5223a4415c9e394394ac1f6da1"
+  },
+  "reviewer": {
+    "completionTokens": 138,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 746,
+    "toolCalls": 0
+  },
+  "session_id": "888175f1-d5d8-420d-b8bf-b84cfcd7f887",
+  "started_at": "2026-12-09T07:00:35.717Z",
+  "status": "completed",
+  "terminal": "budget_model",
+  "wall_s": 106.031
+}

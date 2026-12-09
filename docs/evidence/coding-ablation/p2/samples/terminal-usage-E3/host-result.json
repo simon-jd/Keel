@@ -1,0 +1,21 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:51:25.948Z",
+  "episode_id": "terminal-usage/E3",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "4a5cc98488cb444aab4a3f348b2a28f5"
+  },
+  "reviewer": {
+    "completionTokens": 171,
+    "invocations": 1,
+    "modelCalls": 1,
+    "promptTokens": 1028,
+    "toolCalls": 0
+  },
+  "session_id": "2bf99f39-b3f1-4b6e-9524-5c4896cb629f",
+  "started_at": "2026-12-09T06:50:22.954Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 62.994
+}

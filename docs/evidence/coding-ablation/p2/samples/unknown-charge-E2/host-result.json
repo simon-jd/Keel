@@ -1,0 +1,15 @@
+{
+  "cause": null,
+  "ended_at": "2026-12-09T06:49:44.453Z",
+  "episode_id": "unknown-charge/E2",
+  "released": {
+    "epoch": 1,
+    "workspace_id": "d9da26239f0e43d8b83d349323a9b9af"
+  },
+  "reviewer": null,
+  "session_id": "17ca7179-5bd8-495f-b096-6cd23d17782a",
+  "started_at": "2026-12-09T06:49:07.558Z",
+  "status": "completed",
+  "terminal": "finish",
+  "wall_s": 36.895
+}
