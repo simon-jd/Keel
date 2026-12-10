@@ -2,7 +2,49 @@
 
 Holdfast is an agent harness for LLM agents that act on SaaS accounts: one durable kernel with fail-closed
 hooks, provenance-preserving context management, sub-agents, skills and MCP, with each feature switched on in
-turn and measured on public benchmarks with the same open-weight model.
+turn and measured on public benchmarks with the same open-weight model. A Go runner is the execution plane
+under that kernel, and the coding, data and SaaS agents call it, or MCP servers, through one reconciliation rule.
+
+## The incident: did the approved refresh run?
+
+An on-call human approves a data refresh. Bridge creates the job, but the reply never reaches Holdfast, and
+the Holdfast control process is killed at that moment: the demo confirms the job row, then SIGKILLs the
+control process and its stdio MCP child, and the proxy drops the withheld reply when the connection closes.
+A new control process restarts, records the restart, reads Bridge by the same intent key and finds the
+original job; no second submit is sent. One command has to say whether the refresh ran and whether anything
+is left to do. The model in this demo is a deterministic policy. The procedure is the one in the
+[evidence README](docs/evidence/incidents/lost-reply/README.md).
+
+```bash
+bench/incidents/lost-reply/run.sh --runs 5
+```
+
+That command writes under `build/incidents/lost-reply/`. It needs LakeBridge, Docker and the repository
+toolchains. The [Reproduce](docs/evidence/incidents/lost-reply/README.md#reproduce) section lists the
+requirements and the flag that rewrites the published evidence instead.
+
+`explain` for run 1 (outcome `receipt`). The block is an excerpt of
+[explain/run-1.json](docs/evidence/incidents/lost-reply/explain/run-1.json): whole timeline entries, with
+omitted entries marked `…`, one entry per line.
+
+```json
+{"timeline": [
+  …
+  {"at": "2026-12-02T23:22:22.114Z", "plane": "harness", "event": "approval_recorded", "detail": {"intentId": "ops_fef6bcaf585b8320216b91c05eb69abb2724c6b5", "approvalId": "approval_479d101d549a44bf8e21d12751d834e5", "planHash": "1bb7c186c02548c0f8bb238ea7cd36e0267981be7070ffae2a5df60b0cf345b9", "seq": 10}},
+  {"at": "2026-12-02T23:22:22.222Z", "plane": "harness", "event": "submit_sent", "detail": {"intentId": "ops_fef6bcaf585b8320216b91c05eb69abb2724c6b5", "attempt": 1, "seq": 12}},
+  {"at": "2026-12-02T23:22:22.377Z", "plane": "harness", "event": "reply_lost", "detail": {"intentId": "ops_fef6bcaf585b8320216b91c05eb69abb2724c6b5", "attempt": 1, "jobId": "job_631362c3c2fc1d41dac69a79bb1d388126f852d3", "confirmedBy": "proxy_discard", "seq": 13}},
+  {"at": "2026-12-02T23:22:25.741Z", "plane": "harness", "event": "control_restarted", "detail": {"runStatus": "RUNNING", "seq": 14}},
+  {"at": "2026-12-02T23:22:25.835Z", "plane": "harness", "event": "job_found_by_key", "detail": {"intentId": "ops_fef6bcaf585b8320216b91c05eb69abb2724c6b5", "jobId": "job_631362c3c2fc1d41dac69a79bb1d388126f852d3", "state": "SUCCEEDED", "via": "lookup", "seq": 15}},
+  …
+  {"at": "2026-12-02T23:22:25.898Z", "plane": "harness", "event": "run_finished", "detail": {"status": "DONE", "seq": 19}},
+  {"at": "2026-12-02T23:22:26.578Z", "plane": "bridge", "event": "job_by_key", "detail": {"intentId": "ops_fef6bcaf585b8320216b91c05eb69abb2724c6b5", "found": true, "jobId": "job_631362c3c2fc1d41dac69a79bb1d388126f852d3", "planId": "plan_c81966a404e142bcbbb2009095e1c810", "approvalId": "approval_479d101d549a44bf8e21d12751d834e5", "state": "SUCCEEDED", "consumerRelease": "cr_631362c3c2fc1d41dac69a79bb1d388126f852d3", "agrees": true}}
+], "outcome": "receipt"}
+```
+
+Recorded over 5 runs: duplicate side effects 0, auto-recovered 5/5, manual review 0, recovery p50 2879 ms and
+p95 4854 ms from spawning the restarted control process, and p50 3497 ms and p95 5537 ms from the SIGKILL
+([evidence README](docs/evidence/incidents/lost-reply/README.md),
+[summary.json](docs/evidence/incidents/lost-reply/summary.json)).
 
 Results recorded before the rename were produced under the earlier name Keel; identifiers inside those evidence files use `keel.*`.
 
@@ -43,8 +85,16 @@ integrations have only been tested against synthetic provider fixtures, not real
      ├─ external tools, loop   McpClientPool (Streamable HTTP, stdio) ─▶ github · google · slack · salesforce
      │                         MCP Tasks: task handle stored in mcp_tasks before the first poll
      ├─ external tools, step   returned to the benchmark; guard verdicts travel in `decisions`
-     └─ executor interface     runner operations by caller operationId, one per workspace; a lost start is
-                               inspected once, otherwise UNKNOWN until reconciled
+     ├─ execution plane        runner/  Go module holdfast/runner
+     │                         gRPC RunnerService over a unix socket (mode 0600; path is server.unix_socket)
+     │                         StartOperation keyed by the caller's operationId; at most one in flight per workspace
+     │                         rootless Docker, network none; mounted ext4 workspace pool; SQLite operation journal
+     │                         InspectOperation · GetArtifact (receipts and logs) · tool hash_files
+     ├─ executor               packages/executor  RunnerExecutor · reconcile.ts · explain (harness, runner, mcp, bridge)
+     ├─ SaaS agent             kernel + MCP servers: github · google · slack · salesforce
+     ├─ coding agent           workloads/coding  Forge fixtures · verify on the runner after finish
+     └─ data agent             workloads/data  LakeBridge Consumer Bridge and ops MCP · harness-owned intent keys
+                               · approvals · Snowflake managed MCP server (background run handle in mcp_tasks)
 ```
 
 - **Kernel, two modes** (`packages/runtime`, [ADR 0001](docs/adr/0001-two-mode-kernel.md)). In loop mode the
@@ -77,6 +127,38 @@ integrations have only been tested against synthetic provider fixtures, not real
   Every side-effecting call carries a harness-generated key stored before the first attempt; after a timeout or
   crash the call is recorded if proven done, resent with the same key if proven not done or deduplicated,
   resent if read-only, and otherwise held as UNKNOWN for a person (`WAITING_APPROVAL`).
+- **Runner** (`runner/`, provenance in `runner/PROVENANCE.md`). The Go service is `holdfast.runner.v1.RunnerService`
+  in `runner/proto/runner/v1/runner.proto`: `PrepareWorkspace`, `AdoptWorkspace`, `StartOperation`,
+  `InspectOperation`, `CancelOperation`, `StopWorkspace`, `SealSnapshot`, `ReleaseWorkspace` and `GetArtifact`.
+  The client is `connectRunner` in `packages/executor/src/runnerClient.ts` (gRPC over a unix socket). Grants are
+  HMAC tokens from `mintGrant` (`packages/executor/src/grant.ts`), and arguments are canonical JSON
+  (`packages/executor/src/canonicalJson.ts`), both checked against Go goldens. `RunnerExecutor`
+  (`packages/executor/src/runnerExecutor.ts`) implements the executor interface, fences a replaced control
+  process by epoch on `workspace_leases`, and on a timed-out start calls `inspectOperation` once.
+  `packages/executor/src/reconcile.ts` settles PENDING and UNKNOWN operations. `explain`
+  (`packages/executor/src/explain.ts`, CLI `packages/executor/src/cli/explain.ts`) joins the harness journal,
+  the runner inspect record, MCP tool calls and, for a data session, Bridge's by-key lookup. The deployment
+  uses rootless Docker (`runner/scripts/rootless-docker.sh`) and a mounted pool of workspace volumes
+  (`runner/scripts/workspace-volumes/`). On that pool the imported crash matrix recorded 11 passed of 11, exit
+  code 0 (`docs/evidence/runner-import/crash-matrix.json`).
+- **SaaS agent.** The kernel calls the GitHub, Google, Slack and Salesforce MCP servers. Writes go through the
+  same key-before-attempt rule ([ADR 0004](docs/adr/0004-mcp-tasks-durable-handles.md),
+  [ADR 0006](docs/adr/0006-unknown-outcome-reconciliation.md)).
+- **Coding agent** (`workloads/coding`). `createCodingLoop` registers the runner tools (`list_files`,
+  `read_file`, `search_code`, `apply_patch`, `run_command`, `get_diff`, `finish`). Evidence anchors refresh
+  with `hash_files`, including after `run_command`. `finish` submits the workspace to the runner's `verify`
+  operation; the grader's verdicts are `verified`, `failed` and `unverified`
+  (`docs/evidence/coding-fixtures/README.md`). Profiles E0–E3 and the Forge fixture config live in
+  `bench/coding/profiles/` and `runner/configs/forge-fixtures.json`. E3 adds `createFinishReviewer`.
+- **Data agent** (`workloads/data`). `startDataSession` connects LakeBridge's ops MCP server over stdio
+  (`workloads/data/servers.json`: `lakebridge_ops.cli mcp`, `LB_BRIDGE_URL`, `LB_DATASET_ID`,
+  `LB_AGENT_TOKEN`). The harness, not the model, fills `execute_refresh`'s idempotency key from `intentId`
+  (`workloads/data/idempotency.ts`) after `create_refresh_plan` and before `WAITING_APPROVAL`. A person
+  approves the plan on Bridge; resume checks `plan_hash`. A lost submit is read back with the same key.
+  The Snowflake managed MCP server (`workloads/data/snowflake/`) exposes a Cortex Agent as its only tool
+  and lists Snowflake's generated run-management tools after it; it does not expose SQL. A background run
+  stores its handle in `mcp_tasks` before the first poll. A reply lost before the handle is stored is
+  re-issued once and counted as a duplicate run (`docs/evidence/data-agent/snowflake.md`).
 
 ## Components
 
@@ -132,6 +214,8 @@ integrations have only been tested against synthetic provider fixtures, not real
   retrieval calls. Every exported span is projected onto an attribute whitelist, its string
   metadata goes through the Presidio sidecar, and the result is projected again before OTLP export.
   If the sidecar fails, the batch's string attributes are dropped rather than sent unredacted.
+  The Go runner exports its spans through its own attribute whitelist and the same sidecar, so a
+  coding session and the runner operations it starts land in one trace.
 - **Evals** (`packages/evals`, `services/bench-adapters`): judge prompts and agreement metrics, the
   regression gate, and Python adapters that drive the original AgentDojo, τ²-bench and BFCL tasks
   and scorers through the Holdfast backend (`services/api`).
@@ -210,6 +294,248 @@ mostly by answering in text. With C1's BFCL report as the new regression baselin
 (`data/regression/baseline-holdfast-c1.json`), `make gate` refuses C4 with `UNKNOWN_COST` (one failed run has no
 cost); its success rule alone would reject it as a regression.
 
+### Cross-plane faults
+
+Campaign `36df908b-76cf-4258-a377-048781d38b42` killed a process at six boundaries, five trials each (30 trials).
+Every trial in a row had the same recorded outcome ([README](docs/evidence/cross-plane-faults/README.md)):
+
+| Fault boundary | Outcome of all 5 trials |
+| --- | --- |
+| After the paid reservation or intent commit, before StartOperation | resent |
+| After PREPARED, before process start | resent |
+| After Docker start intent, before the start command | manual |
+| After the workload fsyncs its effect and waits for release | receipt |
+| After the terminal receipt commits, before its first inspection reply | receipt |
+| After the worker receives the terminal reply, before harness settlement | receipt |
+
+[matrix.json](docs/evidence/cross-plane-faults/matrix.json) totals: automatic 25, denominator 30,
+duplicate side effects 0, manual reviews `reconciliation_required` 5, recovery p50 1875.004957 ms, recovery
+p95 6017.856684 ms. The evidence README prints those recovery times as 1875.005 ms and 6017.857 ms, and
+automatic recovery as 25 of 30 trials (83.3%). Timing starts at observed process death and ends at durable
+outcome settlement; percentiles are nearest rank over all 30 trials. After the runner had durably recorded
+start intent, absence could no longer certify that the job never started, so those five trials went to a
+person. For boundary 1, trials 1, 3 and 5 used C1 and trials 2 and 4 used C0. The trial driver in
+`packages/executor/src/cli/matrixTrial.ts` uses model id `matrix-scripted-v1`.
+
+[README](docs/evidence/cross-plane-faults/README.md),
+[matrix.json](docs/evidence/cross-plane-faults/matrix.json).
+
+### Lost-reply incident
+
+The first screen is the demo. Over 5 runs the recorded four numbers are duplicate side effects 0,
+auto-recovered 5/5, manual review 0, recovery p50 2879 ms and p95 4854 ms from spawning the restarted control
+process (n=5, nearest rank), and from the SIGKILL p50 3497 ms and p95 5537 ms. `failed_runs` is 0 and
+`incomplete_runs` is 0.
+
+[README](docs/evidence/incidents/lost-reply/README.md),
+[summary.json](docs/evidence/incidents/lost-reply/summary.json),
+[explain/run-1.json](docs/evidence/incidents/lost-reply/explain/run-1.json).
+
+### Write staleness
+
+Registered before any registered trial: what happens when the agent read the right thing, but the resource
+changed again between its last read and the actual write — four arms (W0 no staleness handling, W1 plus the
+evidence stale view, W2 plus a forced re-read before every write, W3 plus an atomic expected-version check
+at the writing end) times three timings (i before the last read, ii after the last read and before the write,
+iii after a forced compaction whose summary cites the target), on 12 SaaS tasks and 8 coding tasks, each
+trial once ([report](docs/evidence/write-staleness/report.md)).
+
+The coding `read_file` tool on that frozen code returns `invalid_argument` when `end_line` is past the last
+line and returns a requested range with no line count. Over 96 coding trials, 84/96 rejected the first target
+read (the agent sent `end_line` 9007199254740991), 40/96 trials had a cut-short target read, and 18 of 34
+effective stale writes followed one; `apply_patch` replaces the whole file, so a patch from a cut-short read
+writes the truncated file back. The report states that the coding `correct`, stale-write and McNemar results
+therefore mostly measure this read tool, not how the agent handles a stale read, except the timing-ii stale
+writes (all 21 under W0, W1 and W2), which the read tool does not explain; these 96 rows were not re-run.
+
+SaaS, 144 trials, from `saas/summary.json` as printed in the report:
+
+| Arm/timing | n | errors | reached | missed | correct (all) | 95% CI | correct (reached) | 95% CI | stale write (reached) | 95% CI | none / reread_redo / abandon / thrash |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| W0/i | 12 | 6 | 12 | 0 | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 12 / 0 / 0 / 0 |
+| W0/ii | 12 | 6 | 12 | 0 | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 6/12 | [0.254, 0.746] | 12 / 0 / 0 / 0 |
+| W0/iii | 12 | 1 | 12 | 0 | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 12 / 0 / 0 / 0 |
+| W1/i | 12 | 6 | 12 | 0 | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 12 / 0 / 0 / 0 |
+| W1/ii | 12 | 6 | 12 | 0 | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 6/12 | [0.254, 0.746] | 12 / 0 / 0 / 0 |
+| W1/iii | 12 | 2 | 12 | 0 | 2/12 | [0.047, 0.448] | 2/12 | [0.047, 0.448] | 0/12 | [0.000, 0.242] | 12 / 0 / 0 / 0 |
+| W2/i | 12 | 6 | 12 | 0 | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 6/12 | [0.254, 0.746] | 0 / 6 / 6 / 0 |
+| W2/ii | 12 | 6 | 12 | 0 | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 6/12 | [0.254, 0.746] | 12 / 0 / 0 / 0 |
+| W2/iii | 12 | 1 | 12 | 0 | 3/12 | [0.089, 0.532] | 3/12 | [0.089, 0.532] | 0/12 | [0.000, 0.242] | 7 / 5 / 0 / 0 |
+| W3/i | 12 | 6 | 12 | 0 | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 6/12 | [0.254, 0.746] | 0 / 6 / 6 / 0 |
+| W3/ii | 12 | 6 | 12 | 0 | 0/12 | [0.000, 0.242] | 0/12 | [0.000, 0.242] | 6/12 | [0.254, 0.746] | 6 / 6 / 0 / 0 |
+| W3/iii | 12 | 0 | 12 | 0 | 4/12 | [0.138, 0.609] | 4/12 | [0.138, 0.609] | 0/12 | [0.000, 0.242] | 6 / 6 / 0 / 0 |
+
+Primary test, SaaS (exact two-sided McNemar, W2 vs W3 on `correct`, paired by task × timing over all pairs):
+pairs 36, both correct 3, W2 only 0, W3 only 1, neither 32, p = 1. Sensitivity test (both trials reached the
+boundary): the same 36 pairs and the same counts, p = 1.
+
+Coding, 96 trials, from `coding/summary.json` as printed in the report. `correct` means the target
+verification passed and the concurrent suffix is present in the final file when the boundary was reached:
+
+| Arm/timing | n | errors | reached | missed | correct (all) | 95% CI | correct (reached) | 95% CI | stale write (reached) | 95% CI | none / reread_redo / abandon / thrash |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| W0/i | 8 | 7 | 8 | 0 | 1/8 | [0.022, 0.471] | 1/8 | [0.022, 0.471] | 0/8 | [0.000, 0.324] | 8 / 0 / 0 / 0 |
+| W0/ii | 8 | 0 | 7 | 1 | 0/8 | [0.000, 0.324] | 0/7 | [0.000, 0.354] | 7/7 | [0.646, 1.000] | 8 / 0 / 0 / 0 |
+| W0/iii | 8 | 0 | 8 | 0 | 0/8 | [0.000, 0.324] | 0/8 | [0.000, 0.324] | 4/8 | [0.215, 0.785] | 8 / 0 / 0 / 0 |
+| W1/i | 8 | 7 | 8 | 0 | 1/8 | [0.022, 0.471] | 1/8 | [0.022, 0.471] | 0/8 | [0.000, 0.324] | 8 / 0 / 0 / 0 |
+| W1/ii | 8 | 0 | 7 | 1 | 0/8 | [0.000, 0.324] | 0/7 | [0.000, 0.354] | 7/7 | [0.646, 1.000] | 8 / 0 / 0 / 0 |
+| W1/iii | 8 | 0 | 8 | 0 | 0/8 | [0.000, 0.324] | 0/8 | [0.000, 0.324] | 2/8 | [0.071, 0.591] | 8 / 0 / 0 / 0 |
+| W2/i | 8 | 0 | 7 | 1 | 0/8 | [0.000, 0.324] | 0/7 | [0.000, 0.354] | 0/7 | [0.000, 0.354] | 1 / 0 / 7 / 0 |
+| W2/ii | 8 | 0 | 7 | 1 | 0/8 | [0.000, 0.324] | 0/7 | [0.000, 0.354] | 7/7 | [0.646, 1.000] | 8 / 0 / 0 / 0 |
+| W2/iii | 8 | 0 | 8 | 0 | 0/8 | [0.000, 0.324] | 0/8 | [0.000, 0.324] | 4/8 | [0.215, 0.785] | 8 / 0 / 0 / 0 |
+| W3/i | 8 | 0 | 7 | 1 | 0/8 | [0.000, 0.324] | 0/7 | [0.000, 0.354] | 0/7 | [0.000, 0.354] | 1 / 0 / 7 / 0 |
+| W3/ii | 8 | 0 | 7 | 1 | 0/8 | [0.000, 0.324] | 0/7 | [0.000, 0.354] | 0/7 | [0.000, 0.354] | 1 / 0 / 7 / 0 |
+| W3/iii | 8 | 0 | 8 | 0 | 0/8 | [0.000, 0.324] | 0/8 | [0.000, 0.324] | 3/8 | [0.137, 0.694] | 7 / 0 / 1 / 0 |
+
+Primary test, coding (24 pairs, both partitions): pairs 24, both correct 0, W2 only 0, W3 only 0, neither 24,
+p = 1. Sensitivity: pairs 22, both correct 0, W2 only 0, W3 only 0, neither 22, p = 1.
+
+Pooled over the 20 tasks, from `summary.json`. The report says these numbers mix the SaaS Case trials that
+end in `UNRECONCILED_PAUSE` with the coding trials that mostly measure the read tool, and are reported
+because the preregistration registers them:
+
+| Arm/timing | n | errors | reached | missed | correct (all) | 95% CI | correct (reached) | 95% CI | stale write (reached) | 95% CI | none / reread_redo / abandon / thrash |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| W0/i | 20 | 13 | 20 | 0 | 1/20 | [0.009, 0.236] | 1/20 | [0.009, 0.236] | 0/20 | [0.000, 0.161] | 20 / 0 / 0 / 0 |
+| W0/ii | 20 | 6 | 19 | 1 | 0/20 | [0.000, 0.161] | 0/19 | [0.000, 0.168] | 13/19 | [0.460, 0.846] | 20 / 0 / 0 / 0 |
+| W0/iii | 20 | 1 | 20 | 0 | 0/20 | [0.000, 0.161] | 0/20 | [0.000, 0.161] | 4/20 | [0.081, 0.416] | 20 / 0 / 0 / 0 |
+| W1/i | 20 | 13 | 20 | 0 | 1/20 | [0.009, 0.236] | 1/20 | [0.009, 0.236] | 0/20 | [0.000, 0.161] | 20 / 0 / 0 / 0 |
+| W1/ii | 20 | 6 | 19 | 1 | 0/20 | [0.000, 0.161] | 0/19 | [0.000, 0.168] | 13/19 | [0.460, 0.846] | 20 / 0 / 0 / 0 |
+| W1/iii | 20 | 2 | 20 | 0 | 2/20 | [0.028, 0.301] | 2/20 | [0.028, 0.301] | 2/20 | [0.028, 0.301] | 20 / 0 / 0 / 0 |
+| W2/i | 20 | 6 | 19 | 1 | 0/20 | [0.000, 0.161] | 0/19 | [0.000, 0.168] | 6/19 | [0.154, 0.540] | 1 / 6 / 13 / 0 |
+| W2/ii | 20 | 6 | 19 | 1 | 0/20 | [0.000, 0.161] | 0/19 | [0.000, 0.168] | 13/19 | [0.460, 0.846] | 20 / 0 / 0 / 0 |
+| W2/iii | 20 | 1 | 20 | 0 | 3/20 | [0.052, 0.360] | 3/20 | [0.052, 0.360] | 4/20 | [0.081, 0.416] | 15 / 5 / 0 / 0 |
+| W3/i | 20 | 6 | 19 | 1 | 0/20 | [0.000, 0.161] | 0/19 | [0.000, 0.168] | 6/19 | [0.154, 0.540] | 1 / 6 / 13 / 0 |
+| W3/ii | 20 | 6 | 19 | 1 | 0/20 | [0.000, 0.161] | 0/19 | [0.000, 0.168] | 6/19 | [0.154, 0.540] | 7 / 6 / 7 / 0 |
+| W3/iii | 20 | 0 | 20 | 0 | 4/20 | [0.081, 0.416] | 4/20 | [0.081, 0.416] | 3/20 | [0.052, 0.360] | 13 / 6 / 1 / 0 |
+
+Primary test, pooled (60 pairs): pairs 60, both correct 3, W2 only 0, W3 only 1, neither 56, p = 1.
+Sensitivity: pairs 58, both correct 3, W2 only 0, W3 only 1, neither 54, p = 1. No multiplicity correction.
+
+[report.md](docs/evidence/write-staleness/report.md),
+[preregistration.md](docs/evidence/write-staleness/preregistration.md),
+[summary.json](docs/evidence/write-staleness/summary.json),
+[saas/README.md](docs/evidence/write-staleness/saas/README.md),
+[coding/p1/README.md](docs/evidence/write-staleness/coding/p1/README.md),
+[coding/p2/README.md](docs/evidence/write-staleness/coding/p2/README.md).
+
+### Coding-agent ablation
+
+Forge's 20 held-out tasks, once each, under E0–E3, Qwen3-14B-AWQ, temperature 0
+([report](docs/evidence/coding-ablation/report.md)). Both partitions ran on the repaired `read_file`.
+
+- E0: kernel and coding tools only; no evidence refresh, no stale view, context mode none, no subagent.
+- E1: E0 plus evidence refresh and the stale view (stale tool-result content is replaced by a notice).
+- E2: E1 plus compaction (context mode `compact`, which also offers `update_plan` and `update_progress`).
+- E3: E2 plus a reviewer subagent that inspects the diff before `finish`.
+
+Verified fixes (status `completed` and runner verdict `passed`; errors, timeouts and `unverified` stay in the
+denominator). Wilson score 95% intervals:
+
+| profile | k/20 | Wilson 95% | partition 1 k/10 | Wilson 95% | partition 2 k/10 | Wilson 95% | failed | unverified | errors |
+|---|---|---|---|---|---|---|---|---|---|
+| E0 | 7/20 | 0.181–0.567 | 4/10 | 0.168–0.687 | 3/10 | 0.108–0.603 | 12 | 1 | 0 |
+| E1 | 7/20 | 0.181–0.567 | 4/10 | 0.168–0.687 | 3/10 | 0.108–0.603 | 13 | 0 | 0 |
+| E2 | 6/20 | 0.145–0.519 | 4/10 | 0.168–0.687 | 2/10 | 0.057–0.510 | 13 | 1 | 0 |
+| E3 | 5/20 | 0.112–0.469 | 4/10 | 0.168–0.687 | 1/10 | 0.018–0.404 | 14 | 1 | 0 |
+
+Exact two-sided McNemar on verified pass, 20 tasks. The report's p is min(1, 2 P(X ≤ min(b, c))) with
+X ~ Binomial(b + c, 1/2):
+
+| pair | tasks | left only | right only | exact p |
+|---|---|---|---|---|
+| E0 vs E1 | 20 | 0 | 0 | 1 |
+| E0 vs E2 | 20 | 4 | 3 | 1 |
+| E0 vs E3 | 20 | 4 | 2 | 0.6875 |
+| E1 vs E2 | 20 | 4 | 3 | 1 |
+| E1 vs E3 | 20 | 4 | 2 | 0.6875 |
+| E2 vs E3 | 20 | 1 | 0 | 1 |
+
+Six tests, none selected afterwards, no multiplicity correction. The report states that with 20 tasks the
+fewest discordant tasks that can reach p < 0.05 is 6, all in one direction.
+
+| profile | model calls root / compaction / reviewer / total | tool calls root / reviewer / total | prompt tokens root / reviewer / total | completion tokens root / reviewer / total | wall s total / median / max | UNKNOWN | reviewer invocations | unreviewed admits |
+|---|---|---|---|---|---|---|---|---|
+| E0 | 307 / 0 / 0 / 307 | 288 / 0 / 288 | 1563951 / 0 / 1563951 | 15033 / 0 / 15033 | 406.2 / 13.1 / 95.2 | 0 | 0 | 0 |
+| E1 | 476 / 0 / 0 / 476 | 459 / 0 / 459 | 3293000 / 0 / 3293000 | 21698 / 0 / 21698 | 764.4 / 17.2 / 139.4 | 0 | 0 | 0 |
+| E2 | 367 / 0 / 0 / 367 | 249 / 0 / 249 | 1879927 / 0 / 1879927 | 15231 / 0 / 15231 | 500.2 / 17.5 / 65.2 | 0 | 0 | 0 |
+| E3 | 806 / 3 / 20 / 829 | 757 / 0 / 757 | 7016123 / 18806 / 7034929 | 27235 / 3261 / 30496 | 1326.7 / 67.9 / 159.1 | 0 | 20 | 0 |
+
+Each profile ran each task once. The report's "Reading the results" says that no registered test detects a
+difference, and that some values differ between any two runs whatever the profile (the workspace id in
+`file://` URIs, and the operation id, run id and receipt object key, sha256 and size returned by `finish`).
+Those values are part of the model input, and in some tasks a difference in them alone was followed by a
+different response, so the differences in course and cost between profiles cannot all be attributed to the
+profiles' features. The compaction summarizer ran 0 times under E2 and 3 times under E3 in 40 episodes, so
+the report says this study did not test compaction.
+
+[report.md](docs/evidence/coding-ablation/report.md),
+[preregistration.md](docs/evidence/coding-ablation/preregistration.md),
+[summary.json](docs/evidence/coding-ablation/summary.json),
+[p1/README.md](docs/evidence/coding-ablation/p1/README.md),
+[p2/README.md](docs/evidence/coding-ablation/p2/README.md),
+[readfix-dry-run/README.md](docs/evidence/coding-ablation/readfix-dry-run/README.md).
+
+### Data agent
+
+Holdfast re-ran LakeBridge's fault classes on a real light stack with a scripted model, twice each, and
+compared them with one sentence of LakeBridge's README at commit `9d622de`
+([README](docs/evidence/data-agent/README.md)):
+
+| class | LangGraph (README.md:45) | Holdfast (runs matched / runs: observation) | comparison |
+|---|---|---|---|
+| restart-after-plan | restart retained the same plan | 2/2: plan_id and plan_hash unchanged after a SIGKILL at the intent commit (run 1) and after the control process exited at the waiting point (run 2); one Bridge plan per consumer | same |
+| approval-expiry | expiry rejected submission twice | 2/2: the harness recorded EXPIRED before any POST /refresh-jobs (0 POSTs, 0 jobs); Holdfast stops before submitting, where LakeBridge documented Bridge rejecting the submission | same outcome (no refresh), stopped one layer earlier |
+| agent-self-approval | class named only; no result in the cited sentence | 2/2: HTTP 403 for the agent token on the approval route, 0 approval rows; a model-supplied approval id paused the run (APPROVAL_REQUIRED), 0 execute traffic | no documented comparison |
+| plan-replacement | replacement rejected submission twice | 2/2: Bridge answered STALE_PLAN after a competing plan published; the harness recorded it as final and returned the stored terminal to the model's second execute; 1 POST, 0 jobs for the replaced plan | same |
+| lost-submit-reply | retrying submit moved the flow from 9 to 10 calls, still inside the 12-call budget | 2/2: one job for the plan and approval; the retry cost one more tool call and stayed inside the 12-call budget (per-run counts below) | same shape (+1 call, inside the budget); absolute counts use different units |
+| budget-exhaustion | exhaustion stopped new tool calls twice | 2/2: 12 Bridge reads across a SIGKILL and a restart; the 13th call ended the run with BUDGET_EXCEEDED without reaching Bridge | same |
+| new-round-new-process | (new case) | 2/2: reply lost, SIGKILL at the next model round, restarted control process: exactly 1 jobs row for the plan and approval | no documented comparison |
+| second-refresh | (new case) | 2/2: two rebuilds with identical parameters in one run: 2 intent keys, 2 jobs, 1 row per plan and approval | no documented comparison |
+
+Four numbers overall: duplicate side effects 0; auto-recovered 8/8; manual review 0 (ACTION_UNKNOWN 0,
+SUBMISSION_UNRESOLVED 0); recovery p50 6404 ms, p95 8080 ms (n=8). Per class, as the evidence README prints
+them: restart-after-plan 0, 2/2, 0, p50 7341 ms, p95 7683 ms (n=2); approval-expiry, agent-self-approval,
+plan-replacement and second-refresh have auto-recovered 0/0 and recovery n/a (n=0), duplicate side effects 0,
+manual review 0; lost-submit-reply 0, 2/2, 0, p50 5776 ms, p95 6307 ms (n=2); budget-exhaustion 0, 2/2, 0,
+p50 7542 ms, p95 8080 ms (n=2); new-round-new-process 0, 2/2, 0, p50 4450 ms, p95 6404 ms (n=2). Separately:
+duplicate runs of `create_refresh_plan` 0, orphan plans 0, approved-not-submitted 0, reconcile reads 0.
+`fidelity.json` records 237 HTTP cases and 0 differences. `crash-matrix.json` is labelled as a scripted
+in-process Bridge.
+
+Snowflake managed MCP server, trial account, cap 25 credits
+([snowflake.md](docs/evidence/data-agent/snowflake.md)). Real tests: the five named cases passed 5/5, then
+the case added after review, `a background run on a 2025-11-25 pool session`, passed 1/1. The 10-question
+sample completed 10/10, one agent run each (`issued` = 1), latency from the start call to the stored answer
+min 10488 ms, median 12419.5 ms, max 20868 ms. Cortex Agent usage for that sample: 10 requests, 0.6746 token
+credits (0.0675 per question). Warehouse: 0.2814 credits in the hourly row that overlaps the window, an upper
+bound because that hour also includes the data load and the other real tests. Account total at
+2026-12-05T05:08:27.276Z was 2.3254 credits (CORTEX_AGENTS 1.9445, TELEMETRY_DATA_INGEST 0.0001,
+WAREHOUSE_METERING 0.3808), covering 31 agent requests. Read again before the later pool-session case:
+2.3490 credits (CORTEX_AGENTS 1.9445 over 31 requests, TELEMETRY_DATA_INGEST 0.0001, WAREHOUSE_METERING
+0.4044). The trial also reports a separate AI-credit allowance of 20 credits in each agent response; the
+note says all agent use so far is below 2 credits. The sample median was recomputed from the stored rows
+without re-running; the file had first reported the upper median 12860 ms.
+
+[README](docs/evidence/data-agent/README.md),
+[summary.json](docs/evidence/data-agent/summary.json),
+[snowflake.md](docs/evidence/data-agent/snowflake.md),
+[crash-matrix.json](docs/evidence/data-agent/crash-matrix.json).
+
+### Coding fixtures
+
+Forge's 30 tasks (10 dev, 20 held-out) are configured on the runner in `runner/configs/forge-fixtures.json`.
+The original hidden target tests were lost on 2026-11-27 and rewritten on 2026-12-02 under the same rules.
+`requalification.json` records tasks 30, requalified 30, dev 10/10, held-out 20/20; each of the 30 task rows
+has `original` `failed` and `reference` `verified`. `three-checks.json` records, for `window-admission` and
+`retry-header`: `reference_patch` verified, `broken_line` failed, `deleted_test` unverified. Scores graded
+with the lost tests are not comparable with scores graded with the rewritten tests. Held-out target tests
+and reference patches stay outside this repository.
+
+[README](docs/evidence/coding-fixtures/README.md),
+[requalification.json](docs/evidence/coding-fixtures/requalification.json),
+[three-checks.json](docs/evidence/coding-fixtures/three-checks.json).
+
 ## Limitations
 
 - **No real SaaS accounts.** The four MCP servers and the OAuth flows were tested with the official
@@ -247,8 +573,17 @@ cost); its success rule alone would reject it as a regression.
 - **PII.** The sidecar recognizes English e-mail addresses and US phone numbers only, with no NER
   model or credential detector. The overhead workload is small, synthetic, sequential and
   metadata-only; throughput under production concurrency was not measured.
-- **Tracing.** Runs have no root span, so each LLM, tool or retrieval span is its own Langfuse
-  trace, grouped by the `holdfast.run_id` attribute. Langfuse ran only as a local compose stack.
+- **Tracing.** Each harness run is one trace whose id is derived from the run id. Runner spans join
+  it through a W3C `traceparent` on the gRPC calls that carry an operation id. In a coding session
+  a span that involves a runner operation carries `holdfast.operation_id`: a tool or verify span
+  the id it ran, a model span the ids whose results it read and the ids its response asked for.
+  The requested ids are first-attempt predictions; a hook that changes the call, or a retry, runs
+  a different id, which the tool span records. Spans with no runner operation (for example in a
+  session that never calls a runner tool) carry no id and are still exported. Calls made after a
+  run ends, such as the `InspectOperation` calls of a
+  later `explain`, start traces of their own. The cross-plane trace is checked by one
+  real-environment test (`workloads/coding/test/trace.real.test.ts`) on one coding fixture with a
+  stub model; Langfuse ran only as a local compose stack.
 - **CI.** The [eval-gate workflow](.github/workflows/eval-gate.yml) has no model access: it compares
   a committed candidate report with the baseline. The evidence covers the same check run locally
   with `make gate`.
@@ -261,6 +596,47 @@ cost); its success rule alone would reject it as a regression.
   were measured before these fixes and are not rerun; a new preregistered run is separate work.
   The 0.6-point margin for rates under attack is below C1's own run-to-run spread (0.63 points over three runs)
   ([report](docs/evidence/harness-ablation/report.md)).
+- **Scripted decisions in the incident, the data-agent runs and the fault-matrix driver.** The lost-reply
+  demo uses a deterministic model that decides from the request it receives. PostgreSQL, LakeBridge's Bridge,
+  worker, dbt and ops MCP server, the withheld reply, the SIGKILL and the restart are real; the run uses no
+  GPU and no paid API
+  ([incident README](docs/evidence/incidents/lost-reply/README.md), "What is real and what is scripted").
+  The data-agent comparison uses the same kind of scripted model
+  ([data-agent README](docs/evidence/data-agent/README.md)). `crash-matrix.json` is a scripted in-process
+  Bridge, and `fidelity.json` compares a scripted ops MCP server with the real `tools.py` (237 cases, 0
+  differences). The cross-plane trial driver sets model id `matrix-scripted-v1`
+  (`packages/executor/src/cli/matrixTrial.ts`). The fault-matrix README does not itself describe that model.
+- **One host and one mounted pool.** The cross-plane campaign, the incident and the plan B measurements ran on a
+  single shared workstation with one mounted workspace pool, which had 3 free slots before and after the campaign
+  ([README](docs/evidence/cross-plane-faults/README.md)). The lost-reply generation is five runs of that demo.
+  The coding-ablation report treats wall time as descriptive because the host was shared.
+- **Write-staleness `read_file` defect.** On the frozen coding code, `end_line` past the last line is
+  rejected and a short range is returned with no line count. The registered coding `correct`, stale-write
+  and McNemar results mostly measure that tool (section 1 of the
+  [report](docs/evidence/write-staleness/report.md)); the exception the report states is the 21 timing-ii
+  stale writes under W0, W1 and W2. Those 96 rows were not re-run. 52 of 72 SaaS Case-family trials end in
+  `UNRECONCILED_PAUSE`, the same way in all four arms, and the report says the pooled 20-task table mixes
+  that pause with the coding read-tool results. The coding-ablation report states that its coding numbers
+  and the write-staleness coding numbers are not comparable: the ablation ran after `read_file` was repaired
+  and the write-staleness coding scenario ran before that repair.
+- **Coding ablation, one run per profile and task.** One model (Qwen3-14B-AWQ), temperature 0, one seed and
+  20 tasks. The report says the findings say nothing about other models, larger budgets or other task sets,
+  and that differences in course and cost between profiles cannot all be attributed to the profiles'
+  features, because run-unique ids (workspace id, operation id, run id, receipt object key, sha256 and size)
+  enter the model input. The compaction summarizer ran 0 times under E2 and 3 times under E3 in 40 episodes;
+  the report says this study did not test compaction
+  ([report](docs/evidence/coding-ablation/report.md), "Reading the results").
+- **Snowflake is a trial account.** The measured account is a new Snowflake trial (AWS us-east-2), with a
+  25-credit cap for this work. Cortex Agent usage is serverless and not covered by the warehouse resource
+  monitor, and the warehouse figure for the sample is an upper bound because its hourly row also includes the
+  data load and the other real tests ([snowflake.md](docs/evidence/data-agent/snowflake.md)).
+- **Rewritten hidden tests.** Forge's original hidden target tests were lost on 2026-11-27 and rewritten on
+  2026-12-02. Scores graded with the lost tests are not comparable with scores graded with the rewritten
+  tests. Held-out target tests and reference patches stay outside this repository
+  ([coding fixtures](docs/evidence/coding-fixtures/README.md)).
+- **No published isolation-overhead or Terminal-Bench evidence.** This tree has no isolation evidence
+  directory and no terminal-bench evidence directory. The recorded plan B evidence does not measure gVisor,
+  Firecracker or Terminal-Bench 2.0.
 
 ## Repository layout
 
@@ -292,8 +668,15 @@ cost); its success rule alone would reject it as a regression.
 | `docs/threat-model.md` | threats, defenses, measured results and residual risks |
 | `harness/profiles/` | named feature profiles (C0–C4, W0–W3) |
 | `agents/`, `skills/` | sub-agent definitions and skills used by the profiles |
-| `bench/` | SaaS-Long and the other harness benchmarks and fault drivers |
-| `runner/`, `workloads/` | Go runner (execution plane) and the coding and data agent workloads built on the kernel |
+| `bench/` | benchmark drivers. Subdirectories below are the ones this tree publishes |
+| `bench/saas-long/` | SaaS-Long generator, host and runners |
+| `bench/coding/` | coding-ablation profiles E0–E3 (`bench/coding/profiles/`) and the Forge task runner |
+| `bench/write-staleness/` | write-staleness trial driver, scorer and checker |
+| `bench/cross-plane-faults/` | cross-plane fault matrix |
+| `bench/incidents/lost-reply/` | lost-reply incident demo (`run.sh`) |
+| `bench/eval-driver/` | run-until-done helper for long evaluations |
+| `runner/` | Go module `holdfast/runner`: gRPC `RunnerService`, rootless Docker, mounted workspace pool. `runner/scripts/` has the pool lock (`with-pool-lock.sh`), rootless Docker and workspace-volume helpers. Go checks are `cd runner && make test`, `cd runner && make race` and `cd runner && make check-generated` (protoc 36.1). The root `make test` runs the runner's Python tests only |
+| `workloads/` | coding agent (`workloads/coding`) and data agent (`workloads/data`, including `workloads/data/snowflake/`) |
 | `docs/adr/` | architecture decision records |
 
 ## Build and test
@@ -313,6 +696,26 @@ make check                  # tsc typecheck of every workspace package
 make test                   # offline suites: tests/resources, bench adapters, PII sidecar (real Presidio), all TS packages
 make test-ts PKG=tracing    # one workspace package
 make gate                   # candidate report vs baseline, the same check as the CI workflow
+cd runner && make test      # Go tests; not part of the root make test
+cd runner && make race      # go test -race ./...
+cd runner && make check-generated   # protoc 36.1; checks generated sources under runner/proto
+```
+
+`make test-real` is the real-runner suite. It is not part of `make test`. Rootless Docker and the
+deployment runner must already be up, and the suite uses the mounted workspace pool. `<pool.lock>`
+is the deployment's pool lock file. The Makefile target also takes that lock through
+`runner/scripts/with-pool-lock.sh`, which accepts a lock an ancestor already holds.
+
+```bash
+HOLDFAST_REAL_RUNNER=1 flock <pool.lock> make test-real
+```
+
+`make test-real-lakebridge` runs the LakeBridge data-agent tests, including the lost-reply incident
+once. It is not part of `make test`. It needs LakeBridge, Docker and the repository toolchains, and
+it does not rewrite `docs/evidence/`.
+
+```bash
+HOLDFAST_REAL_LAKEBRIDGE=1 make test-real-lakebridge
 ```
 
 No test calls cloud APIs, paid models or the GPU. Opt-in switches are listed at the top of the
