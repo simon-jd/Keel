@@ -23,7 +23,8 @@ That command writes under `build/incidents/lost-reply/`. It needs LakeBridge, Do
 toolchains. The [Reproduce](docs/evidence/incidents/lost-reply/README.md#reproduce) section lists the
 requirements and the flag that rewrites the published evidence instead.
 
-`explain` for run 1 (outcome `receipt`). The block is an excerpt of
+The question above is answered by `packages/executor/src/cli/explain.ts --session-id <run>`. Its output for
+run 1 (outcome `receipt`) follows. The block is an excerpt of
 [explain/run-1.json](docs/evidence/incidents/lost-reply/explain/run-1.json): whole timeline entries, with
 omitted entries marked `…`, one entry per line.
 
@@ -44,7 +45,9 @@ omitted entries marked `…`, one entry per line.
 Recorded over 5 runs: duplicate side effects 0, auto-recovered 5/5, manual review 0, recovery p50 2879 ms and
 p95 4854 ms from spawning the restarted control process, and p50 3497 ms and p95 5537 ms from the SIGKILL
 ([evidence README](docs/evidence/incidents/lost-reply/README.md),
-[summary.json](docs/evidence/incidents/lost-reply/summary.json)).
+[summary.json](docs/evidence/incidents/lost-reply/summary.json)). These are the latest of five
+recorded generations. Recovery time varies on this shared host: the p50 from spawning the restarted control process
+ranges from 2879 ms to 7109 ms across the five, and the evidence README lists each.
 
 Results recorded before the rename were produced under the earlier name Keel; identifiers inside those evidence files use `keel.*`.
 
@@ -578,7 +581,10 @@ and reference patches stay outside this repository.
   a span that involves a runner operation carries `holdfast.operation_id`: a tool or verify span
   the id it ran, a model span the ids whose results it read and the ids its response asked for.
   The requested ids are first-attempt predictions; a hook that changes the call, or a retry, runs
-  a different id, which the tool span records. Spans with no runner operation (for example in a
+  a different id, which the tool span records. The ids a model span read are tracked per run
+  segment: the first model call after a resume (including an approval resume) does not carry the ids
+  from before the pause, and model calls made by the E3 finish reviewer can lack ids or take the
+  ones meant for the coder's next call. Spans with no runner operation (for example in a
   session that never calls a runner tool) carry no id and are still exported. Calls made after a
   run ends, such as the `InspectOperation` calls of a
   later `explain`, start traces of their own. The cross-plane trace is checked by one
@@ -704,7 +710,10 @@ cd runner && make check-generated   # protoc 36.1; checks generated sources unde
 `make test-real` is the real-runner suite. It is not part of `make test`. Rootless Docker and the
 deployment runner must already be up, and the suite uses the mounted workspace pool. `<pool.lock>`
 is the deployment's pool lock file. The Makefile target also takes that lock through
-`runner/scripts/with-pool-lock.sh`, which accepts a lock an ancestor already holds.
+`runner/scripts/with-pool-lock.sh`, which accepts a lock an ancestor already holds. The trace step of
+this target starts a local Langfuse stack: ports 13000, 14317 and 14318 on 127.0.0.1 must be free and the shared
+GPU lock must not be held. Otherwise `infra/trace_stack.py` refuses to start, exits 3 and the target stops there;
+that is an unmet precondition, not a test failure.
 
 ```bash
 HOLDFAST_REAL_RUNNER=1 flock <pool.lock> make test-real
@@ -718,8 +727,10 @@ it does not rewrite `docs/evidence/`.
 HOLDFAST_REAL_LAKEBRIDGE=1 make test-real-lakebridge
 ```
 
-No test calls cloud APIs, paid models or the GPU. Opt-in switches are listed at the top of the
-`Makefile` (`HOLDFAST_TEST_ARTIFACTS=1`, `HOLDFAST_TEST_POSTGRES_URL=...`); `make measure-pii-overhead`
+With no opt-in switch set, `make test` uses no cloud API, paid model or GPU. The real Snowflake test runs only
+with `HOLDFAST_REAL_SNOWFLAKE=1` and spends credits on that account
+([how to run it](workloads/data/snowflake/README.md)). The top of the `Makefile` lists other opt-in switches
+(`HOLDFAST_TEST_ARTIFACTS=1`, `HOLDFAST_TEST_POSTGRES_URL=...`); `make measure-pii-overhead`
 re-measures the PII stage and rewrites `docs/evidence/pii-overhead.json`.
 
 GPU runs go through `scripts/gpu_run.py`, which queues on a shared lock file and cleans up only its
