@@ -61,6 +61,18 @@ func fixture(t *testing.T, fault func(string) error, backend sandbox.Backend) (*
 	return e, config, r
 }
 
+func TestOpenRefusesUnknownProfileRuntime(t *testing.T) {
+	_, config, _ := fixture(t, nil, nil)
+	config.RootDir, config.JournalPath = filepath.Join(t.TempDir(), "runner"), filepath.Join(t.TempDir(), "journal.sqlite")
+	config.Profiles = map[string]sandbox.Profile{"python": {ID: "python", Runtime: "kata"}}
+	if e, err := Open(config); !errors.Is(err, domain.ErrInvalid) {
+		if e != nil {
+			_ = e.Close()
+		}
+		t.Fatalf("unknown runtime accepted at startup: %v", err)
+	}
+}
+
 func authorized(t *testing.T, s *Signer, r WorkspaceRequest) WorkspaceRequest {
 	t.Helper()
 	now := time.Now()

@@ -1,0 +1,19 @@
+=== RUN   TestDockerAdapterIsolationAndCancellationPerRuntime
+=== RUN   TestDockerAdapterIsolationAndCancellationPerRuntime/runc
+    gvisor_integration_test.go:190: isolation: {"uid": 1000, "gid": 1000, "cap_eff": "0000000000000000", "no_new_privs": 1, "private_file_mode": "0o600", "cgroup_limits": {"memory.max": "268435456", "pids.max": "64", "cpu.max": "100000 100000"}}
+    gvisor_integration_test.go:229: two sleeping Python processes: host_tasks=3 memory_bytes=20537344
+    gvisor_integration_test.go:238: cancel: host processes before=3 after=0 exit=137
+=== RUN   TestDockerAdapterIsolationAndCancellationPerRuntime/runsc
+    gvisor_integration_test.go:190: isolation: {"uid": 1000, "gid": 1000, "cap_eff": "0000000000000000", "no_new_privs": 1, "private_file_mode": "0o600", "cgroup_limits": "checked on the host"}
+    gvisor_integration_test.go:201: host task limit ended the sandbox: exit=2 forked_children=10
+    gvisor_integration_test.go:229: two sleeping Python processes: host_tasks=45 memory_bytes=37527552
+    gvisor_integration_test.go:238: cancel: host processes before=10 after=0 exit=137
+--- PASS: TestDockerAdapterIsolationAndCancellationPerRuntime (3.77s)
+    --- PASS: TestDockerAdapterIsolationAndCancellationPerRuntime/runc (1.32s)
+    --- PASS: TestDockerAdapterIsolationAndCancellationPerRuntime/runsc (2.45s)
+=== RUN   TestRunscMemoryLimitKillsOverAllocation
+    gvisor_integration_test.go:256: runtime=runsc allocation=128MiB limit=256MiB exit=0 OOMKilled=false output="ALLOCATED 134217728\nPARENT_ALIVE child=0\n"
+    gvisor_integration_test.go:256: runtime=runsc allocation=320MiB limit=256MiB exit=137 OOMKilled=true output=""
+    gvisor_integration_test.go:256: runtime=runc allocation=320MiB limit=256MiB exit=0 OOMKilled=true output="PARENT_ALIVE child=-9\n"
+--- PASS: TestRunscMemoryLimitKillsOverAllocation (2.21s)
+PASS

@@ -3,13 +3,17 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"holdfast/runner/internal/domain"
 )
 
 func TestDockerFailsClosedWithoutActualRootlessCgroupCapabilities(t *testing.T) {
@@ -101,6 +105,81 @@ esac
 				t.Fatalf("profile introduced additional mounts: %s", raw)
 			}
 		})
+	}
+}
+
+// The stub records the arguments of docker create. No container is created, so
+// this proves argument construction only, not isolation.
+func createArgv(t *testing.T, runtime string) ([]string, error) {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("FORGE_DOCKER_STUB_DIR", dir)
+	binary := filepath.Join(dir, "docker-stub")
+	script := `#!/bin/sh
+set -eu
+case "$1" in
+ info) printf '%s' '{"SecurityOptions":["name=rootless"],"CgroupVersion":"2","MemoryLimit":true,"PidsLimit":true,"CpuCfsQuota":true,"CpuCfsPeriod":true}' ;;
+ container)
+  if test -f "$FORGE_DOCKER_STUB_DIR/argv"; then
+   printf '%s' '[{"Config":{"Labels":{"forge.runtime":"1"}},"State":{"Running":true,"ExitCode":0,"StartedAt":"2026-09-08T00:00:00Z","Error":""}}]'
+  else echo 'No such container' >&2;exit 1;fi ;;
+ create) printf '%s\n' "$@" >"$FORGE_DOCKER_STUB_DIR/argv" ;;
+ start) : ;;
+ *) exit 2 ;;
+esac
+`
+	if err := os.WriteFile(binary, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	d := Docker{Binary: binary, WorkspaceQuota: recordingQuota{}}
+	_, err := d.Start(context.Background(), JobSpec{ID: "fixture", Workspace: "/fixture", Profile: Profile{ID: "fixture", Image: "fixture@sha256:" + strings.Repeat("a", 64), MemoryBytes: 256 << 20, WorkspaceQuotaBytes: 256 << 20, CPUs: 1, PIDs: 64, User: "1000:1000", Runtime: runtime}, Command: []string{"fixture", "argument"}, Deadline: time.Now().Add(time.Minute)})
+	raw, readErr := os.ReadFile(filepath.Join(dir, "argv"))
+	if errors.Is(readErr, os.ErrNotExist) {
+		return nil, err
+	}
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
+	return strings.Split(strings.TrimSpace(string(raw)), "\n"), err
+}
+
+func TestDockerRuntimeIsPassedOnlyWhenTheProfileNamesOne(t *testing.T) {
+	// The complete argument list before the runtime field existed.
+	base := []string{"create", "--name", "fixture", "--label", "forge.runtime=1", "--read-only", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "1000:1000", "--pids-limit", "64", "--memory", "268435456", "--memory-swap", "268435456", "--cpus", "1.000", "--log-driver", "local", "--log-opt", "max-size=1m", "--log-opt", "max-file=2", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=67108864", "--workdir", "/workspace", "--mount", "type=bind,src=/fixture,dst=/workspace", "--init"}
+	image := "fixture@sha256:" + strings.Repeat("a", 64)
+	for runtime, extra := range map[string][]string{"": nil, "runc": {"--runtime", "runc"}, "runsc": {"--runtime", "runsc"}} {
+		t.Run("runtime="+runtime, func(t *testing.T) {
+			argv, err := createArgv(t, runtime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := append(append(slices.Clone(base), extra...), image, "fixture", "argument")
+			if !slices.Equal(argv, want) {
+				t.Fatalf("docker create arguments\n got %q\nwant %q", argv, want)
+			}
+		})
+	}
+}
+
+func TestDockerRefusesUnknownRuntimeBeforeCreate(t *testing.T) {
+	for _, runtime := range []string{"kata", "RUNSC", "runsc ", "runsc,runc", "--privileged"} {
+		t.Run(runtime, func(t *testing.T) {
+			argv, err := createArgv(t, runtime)
+			if !errors.Is(err, domain.ErrInvalid) || argv != nil {
+				t.Fatalf("runtime %q reached docker create: argv=%q err=%v", runtime, argv, err)
+			}
+		})
+	}
+}
+
+func TestProfileRuntimeIsOptionalInJSON(t *testing.T) {
+	raw, err := json.Marshal(Profile{ID: "python"})
+	if err != nil || strings.Contains(string(raw), "runtime") {
+		t.Fatalf("an unset runtime changed the profile JSON: %s %v", raw, err)
+	}
+	var p Profile
+	if err = json.Unmarshal([]byte(`{"id":"python","runtime":"runsc"}`), &p); err != nil || p.Runtime != RuntimeRunsc {
+		t.Fatalf("runtime not read from the profile: %+v %v", p, err)
 	}
 }
 

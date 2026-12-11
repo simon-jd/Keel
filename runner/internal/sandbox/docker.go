@@ -86,6 +86,9 @@ func (d *Docker) Start(ctx context.Context, s JobSpec) (Job, error) {
 	if p.ID == "" || len(imageDigest) != 32 || p.MemoryBytes <= 0 || p.PIDs <= 0 || p.CPUs <= 0 || p.User == "" || strings.Split(p.User, ":")[0] == "0" || strings.Split(p.User, ":")[0] == "root" || len(s.Command) == 0 || !filepath.IsAbs(s.Workspace) || strings.Contains(s.Workspace, ",") {
 		return Job{}, fmt.Errorf("%w: untrusted or unconstrained sandbox profile", domain.ErrInvalid)
 	}
+	if err := p.CheckRuntime(); err != nil {
+		return Job{}, err
+	}
 	if !s.Deadline.After(time.Now()) {
 		return Job{}, context.DeadlineExceeded
 	}
@@ -121,6 +124,10 @@ func (d *Docker) Start(ctx context.Context, s JobSpec) (Job, error) {
 			return Job{}, domain.ErrInvalid
 		}
 		args = append(args, "--mount", "type=bind,src="+p.TrustedTestsDir+",dst=/holdfast-tests,readonly")
+	}
+	if p.Runtime != "" {
+		// The operator registers this runtime with the daemon.
+		args = append(args, "--runtime", p.Runtime)
 	}
 	args = append(args, p.Image)
 	args = append(args, s.Command...)

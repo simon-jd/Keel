@@ -35,10 +35,11 @@ func TestRealDockerRunnerIsolationQuotaAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	var c struct {
-		SigningKeyFile   string       `json:"signing_key_file"`
-		DockerHost       string       `json:"docker_host"`
-		AllowTestBackend bool         `json:"allow_test_backend"`
-		Server           ServerConfig `json:"server"`
+		SigningKeyFile   string                     `json:"signing_key_file"`
+		DockerHost       string                     `json:"docker_host"`
+		AllowTestBackend bool                       `json:"allow_test_backend"`
+		Server           ServerConfig               `json:"server"`
+		Profiles         map[string]sandbox.Profile `json:"profiles"`
 	}
 	if err = json.Unmarshal(raw, &c); err != nil {
 		t.Fatal(err)
@@ -46,6 +47,9 @@ func TestRealDockerRunnerIsolationQuotaAndCancellation(t *testing.T) {
 	if c.AllowTestBackend || c.DockerHost == "" {
 		t.Fatal("real Docker test requires an explicit daemon and production backend")
 	}
+	// The profile decides the runtime. Set "runtime":"runsc" there to run this
+	// whole test under gVisor.
+	gvisor := c.Profiles["python-clamp"].Runtime == sandbox.RuntimeRunsc
 	key, err := os.ReadFile(c.SigningKeyFile)
 	if err != nil {
 		t.Fatal(err)
@@ -156,24 +160,7 @@ func TestRealDockerRunnerIsolationQuotaAndCancellation(t *testing.T) {
 		t.Logf("operation %s receipt=%s output=%s", op.Request.OperationID, op.Receipt.SHA256, job.Output)
 		return job
 	}
-	run(`import os,json
-assert os.getuid()==1000 and os.getgid()==1000
-status=dict(line.split(':',1) for line in open('/proc/self/status') if ':' in line)
-assert int(status['CapEff'].strip(),16)==0
-assert status['NoNewPrivs'].strip()=='1'
-assert os.statvfs('/').f_flag & os.ST_RDONLY
-assert os.statvfs('/tmp').f_blocks*os.statvfs('/tmp').f_frsize<=67108864
-assert set(os.listdir('/sys/class/net'))=={'lo'}
-assert not os.path.exists('/var/run/docker.sock')
-limits={name:open('/sys/fs/cgroup/'+name).read().strip() for name in ['memory.max','pids.max','cpu.max']}
-assert limits['memory.max']=='268435456',limits
-assert limits['pids.max']=='64',limits
-quota,period=map(int,limits['cpu.max'].split())
-assert quota>0 and quota==period,limits
-os.mkdir('private',0o700)
-fd=os.open('private/secret.txt',os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
-os.write(fd,b'private-content');os.fsync(fd);os.close(fd)
-print(json.dumps({'uid':os.getuid(),'gid':os.getgid(),'cap_eff':status['CapEff'].strip(),'no_new_privs':1,'private_file_mode':oct(os.stat('private/secret.txt').st_mode & 0o777),'cgroup_limits':limits}))`)
+	run(isolationProgram(gvisor))
 	read := wait(start("read_file", runner.ReadArgs{Path: "private/secret.txt"}))
 	if read.Status != runner.Succeeded || !strings.Contains(string(read.Result), "private-content") {
 		t.Fatalf("mapped runner cannot read task-owned 0600/0700 files: %s", read.Result)
@@ -207,7 +194,18 @@ with open('operation-count.txt','a') as f:
 	}
 	t.Logf("same-ID write operation=%s original_receipt=%s retry_receipt=%s count=1", written.Request.OperationID, written.Receipt.SHA256, retry.Receipt.SHA256)
 
-	run(`import os,errno,signal,json
+	if gvisor {
+		forks := wait(start("run_command", runner.CommandArgs{Command: []string{"python", "-I", "-B", "-c", gvisorForkProgram}}))
+		var job sandbox.Job
+		if err = json.Unmarshal(forks.Result, &job); err != nil {
+			t.Fatal(err)
+		}
+		if forks.Status != runner.Failed {
+			t.Fatalf("forks beyond the host task limit succeeded: %s", job.Output)
+		}
+		checkGvisorForks(t, job)
+	} else {
+		run(`import os,errno,signal,json
 children=[];limited=False
 before=dict(line.split() for line in open('/sys/fs/cgroup/pids.events'))
 try:
@@ -231,6 +229,7 @@ finally:
  for pid in children:
   try: os.waitpid(pid,0)
   except ChildProcessError: pass`)
+	}
 
 	// Exit 137 by itself is not OOM evidence. Require Docker's observed kernel
 	// OOMKilled flag as well, for this specific bounded allocation job.
@@ -292,21 +291,26 @@ time.sleep(40)`}})
 	}
 	// Resolve the host-side cgroup from one of this container's actual host
 	// PIDs before stopping. Afterwards its cgroup must be gone or have no tasks.
-	top, err := dockerRead("top", active.JobID, "-eo", "pid,ppid,comm")
-	if err != nil {
-		t.Fatalf("process-tree observation: %v %s", err, top)
-	}
-	lines := strings.Split(strings.TrimSpace(string(top)), "\n")
-	if len(lines) < 4 {
-		t.Fatalf("expected init, parent and child before Stop: %s", top)
-	}
-	fields := strings.Fields(lines[1])
-	if len(fields) < 3 {
-		t.Fatalf("invalid owned-container process table: %s", top)
-	}
-	hostPID, err := strconv.Atoi(fields[0])
-	if err != nil || hostPID <= 0 {
-		t.Fatalf("invalid owned-container PID: %s", top)
+	var hostPID int
+	if gvisor {
+		hostPID = gvisorSandboxPID(t, c.DockerHost, active.JobID)
+	} else {
+		top, err := dockerRead("top", active.JobID, "-eo", "pid,ppid,comm")
+		if err != nil {
+			t.Fatalf("process-tree observation: %v %s", err, top)
+		}
+		lines := strings.Split(strings.TrimSpace(string(top)), "\n")
+		if len(lines) < 4 {
+			t.Fatalf("expected init, parent and child before Stop: %s", top)
+		}
+		fields := strings.Fields(lines[1])
+		if len(fields) < 3 {
+			t.Fatalf("invalid owned-container process table: %s", top)
+		}
+		hostPID, err = strconv.Atoi(fields[0])
+		if err != nil || hostPID <= 0 {
+			t.Fatalf("invalid owned-container PID: %s", top)
+		}
 	}
 	groupRaw, err := os.ReadFile(fmt.Sprintf("/proc/%d/cgroup", hostPID))
 	if err != nil {
@@ -327,6 +331,9 @@ time.sleep(40)`}})
 	if err != nil || len(strings.Fields(string(beforeProcs))) < 3 {
 		t.Fatalf("process-tree cgroup was not populated: %q %v", beforeProcs, err)
 	}
+	if gvisor {
+		checkHostLimits(t, filepath.Dir(cgroupProcs))
+	}
 	stopped, err := client.StopWorkspace(ctx, binding())
 	if err != nil || !stopped.NoActiveOperations || !stopped.Workspace.Stopped {
 		t.Fatalf("stop lacks durable no-active proof: %+v %v", stopped, err)
@@ -344,4 +351,36 @@ time.sleep(40)`}})
 		t.Fatalf("delayed same-epoch adoption reopened stopped workspace: %v", err)
 	}
 	t.Logf("real cancellation job=%s exit=%d no_active=%t stop_receipt=%s", active.JobID, job.ExitCode, stopped.NoActiveOperations, stopped.Ref.SHA256)
+}
+
+// isolationProgram checks the container from the inside. Under runsc the guest
+// does not see its cgroup v2 limits; checkHostLimits reads those on the host.
+func isolationProgram(gvisor bool) string {
+	guest := "False"
+	if gvisor {
+		guest = "True"
+	}
+	return `import os,json
+gvisor=` + guest + `
+assert os.getuid()==1000 and os.getgid()==1000
+status=dict(line.split(':',1) for line in open('/proc/self/status') if ':' in line)
+assert int(status['CapEff'].strip(),16)==0
+assert status['NoNewPrivs'].strip()=='1'
+assert os.statvfs('/').f_flag & os.ST_RDONLY
+assert os.statvfs('/tmp').f_blocks*os.statvfs('/tmp').f_frsize<=67108864
+devices={line.split(':')[0].strip() for line in open('/proc/net/dev').readlines()[2:]} if gvisor else set(os.listdir('/sys/class/net'))
+assert devices=={'lo'},devices
+assert os.path.exists('/sys/fs/cgroup/memory.max')!=gvisor
+assert not os.path.exists('/var/run/docker.sock')
+limits='checked on the host'
+if not gvisor:
+ limits={name:open('/sys/fs/cgroup/'+name).read().strip() for name in ['memory.max','pids.max','cpu.max']}
+ assert limits['memory.max']=='268435456',limits
+ assert limits['pids.max']=='64',limits
+ quota,period=map(int,limits['cpu.max'].split())
+ assert quota>0 and quota==period,limits
+os.mkdir('private',0o700)
+fd=os.open('private/secret.txt',os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600)
+os.write(fd,b'private-content');os.fsync(fd);os.close(fd)
+print(json.dumps({'uid':os.getuid(),'gid':os.getgid(),'cap_eff':status['CapEff'].strip(),'no_new_privs':1,'private_file_mode':oct(os.stat('private/secret.txt').st_mode & 0o777),'cgroup_limits':limits}))`
 }

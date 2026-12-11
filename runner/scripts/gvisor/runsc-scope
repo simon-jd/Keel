@@ -1,0 +1,49 @@
+#!/usr/bin/python3 -IS
+"""OCI runtime entry for runsc under a rootless dockerd.
+
+runsc talks to the system instance of systemd when it sets cgroup limits. An
+unprivileged user may not do that, so a rootless runsc has to run with
+--ignore-cgroups and then has no memory, CPU or process limit at all.
+
+This wrapper gives the limits back without root. For `create` it starts runsc in
+a transient scope of the user's own systemd instance, named and placed as runc
+would do it, with the limits from the container's OCI config. The sandbox and its
+helper processes inherit the scope. Every other command goes straight to runsc.
+
+TasksMax is the profile's process limit. It counts host tasks of the whole sandbox,
+gVisor's own threads included, not guest processes.
+"""
+import json
+import os
+import sys
+
+RUNSC = os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../.tools/runsc/runsc")
+
+
+def scope(bundle):
+    with open(os.path.join(bundle, "config.json"), encoding="utf-8") as source:
+        linux = json.load(source)["linux"]
+    parent, prefix, name = linux["cgroupsPath"].split(":")
+    limits = linux["resources"]
+    memory = limits["memory"]["limit"]
+    swap = limits["memory"]["swap"] - memory
+    cpu = limits["cpu"]
+    percent = 100 * cpu["quota"] / cpu["period"]
+    pids = limits["pids"]["limit"]
+    if memory <= 0 or swap < 0 or percent <= 0 or pids <= 0:
+        raise ValueError("refusing a container without memory, CPU and process limits")
+    return ["/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--collect",
+            f"--unit={prefix}-{name}.scope", f"--slice={parent or 'user.slice'}",
+            "--property=Delegate=yes", f"--property=MemoryMax={memory}", f"--property=MemorySwapMax={swap}",
+            f"--property=CPUQuota={percent:g}%", f"--property=TasksMax={pids}", "--"]
+
+
+def main():
+    args = sys.argv[1:]
+    command = [RUNSC, "--ignore-cgroups", *args]
+    if "create" in args:
+        command = scope(args[args.index("--bundle") + 1]) + command
+    os.execv(command[0], command)
+
+
+main()

@@ -52,6 +52,11 @@ func Open(config Config) (*Engine, error) {
 			return nil, fmt.Errorf("%w: strict log spool requires fixed quota volumes", domain.ErrInvalid)
 		}
 	}
+	for _, profile := range config.Profiles {
+		if err := profile.CheckRuntime(); err != nil {
+			return nil, err
+		}
+	}
 	if config.MaxFileBytes <= 0 {
 		config.MaxFileBytes = 1 << 20
 	}

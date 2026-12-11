@@ -1,0 +1,107 @@
+{
+  "tests_clamp_regression": {
+    "runc": {
+      "n": 10,
+      "median_ms": 396.9,
+      "min_ms": 368.9,
+      "max_ms": 458.0
+    },
+    "runsc": {
+      "n": 10,
+      "median_ms": 552.8,
+      "min_ms": 466.3,
+      "max_ms": 629.1
+    },
+    "runsc_over_runc_median": 1.39
+  },
+  "tests_clamp_target": {
+    "runc": {
+      "n": 10,
+      "median_ms": 361.0,
+      "min_ms": 312.7,
+      "max_ms": 404.8
+    },
+    "runsc": {
+      "n": 10,
+      "median_ms": 478.9,
+      "min_ms": 414.2,
+      "max_ms": 586.6
+    },
+    "runsc_over_runc_median": 1.33
+  },
+  "tests_expiry_regression": {
+    "runc": {
+      "n": 10,
+      "median_ms": 391.6,
+      "min_ms": 332.8,
+      "max_ms": 437.7
+    },
+    "runsc": {
+      "n": 10,
+      "median_ms": 474.1,
+      "min_ms": 412.9,
+      "max_ms": 554.0
+    },
+    "runsc_over_runc_median": 1.21
+  },
+  "tests_expiry_target": {
+    "runc": {
+      "n": 10,
+      "median_ms": 302.8,
+      "min_ms": 270.3,
+      "max_ms": 368.3
+    },
+    "runsc": {
+      "n": 10,
+      "median_ms": 379.4,
+      "min_ms": 344.4,
+      "max_ms": 571.5
+    },
+    "runsc_over_runc_median": 1.25
+  },
+  "tests_ranges_regression": {
+    "runc": {
+      "n": 10,
+      "median_ms": 399.1,
+      "min_ms": 355.4,
+      "max_ms": 483.0
+    },
+    "runsc": {
+      "n": 10,
+      "median_ms": 560.6,
+      "min_ms": 463.8,
+      "max_ms": 793.9
+    },
+    "runsc_over_runc_median": 1.4
+  },
+  "tests_ranges_target": {
+    "runc": {
+      "n": 10,
+      "median_ms": 304.2,
+      "min_ms": 271.9,
+      "max_ms": 412.2
+    },
+    "runsc": {
+      "n": 10,
+      "median_ms": 402.0,
+      "min_ms": 332.5,
+      "max_ms": 489.4
+    },
+    "runsc_over_runc_median": 1.32
+  },
+  "true_start_confirmed": {
+    "runc": {
+      "n": 10,
+      "median_ms": 428.4,
+      "min_ms": 371.1,
+      "max_ms": 561.0
+    },
+    "runsc": {
+      "n": 10,
+      "median_ms": 450.7,
+      "min_ms": 400.1,
+      "max_ms": 639.7
+    },
+    "runsc_over_runc_median": 1.05
+  }
+}

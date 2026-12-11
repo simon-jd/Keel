@@ -651,10 +651,13 @@ and reference patches stay outside this repository.
   2026-12-02. Scores graded with the lost tests are not comparable with scores graded with the rewritten
   tests. Held-out target tests and reference patches stay outside this repository
   ([coding fixtures](docs/evidence/coding-fixtures/README.md)).
-- **No isolation-overhead evidence and no Terminal-Bench result.** Three optional items were not done: the gVisor
-  runtime trial, the design of a Firecracker backend with an egress allowlist, and the experiment on prefix caching
-  and prompt layout. The Terminal-Bench 2.0 comparison with Terminus 2 ended without a valid result
+- **gVisor is a trial, Firecracker and egress are designs.** `runsc` ran as a second container runtime without root, at
+  the Docker adapter only. The complete runner was not run under it, and runc stays the default
+  ([isolation](docs/evidence/isolation/README.md)). A Firecracker backend and an egress allowlist exist only as design
+  documents ([Firecracker](docs/design/firecracker-backend.md), [egress](docs/design/egress-allowlist.md)).
+- **No Terminal-Bench result.** The Terminal-Bench 2.0 comparison with Terminus 2 ended without a valid result
   ([results.md](docs/evidence/terminal-bench/results.md)).
+- **No prefix-caching result.** The optional experiment on prefix caching and prompt layout has not been run.
 
 ## Repository layout
 

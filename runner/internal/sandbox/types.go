@@ -6,12 +6,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"holdfast/runner/internal/domain"
 	"time"
 )
 
 var ErrUnavailable = errors.New("sandbox_unavailable")
 var ErrJobNotFound = errors.New("sandbox_job_not_found")
+
+// The container runtimes a profile may name. An empty value is the default: the
+// adapter passes no runtime and the daemon uses its own default, runc.
+const (
+	RuntimeRunc  = "runc"
+	RuntimeRunsc = "runsc"
+)
 
 type Profile struct {
 	ID            string   `json:"id"`
@@ -29,6 +37,17 @@ type Profile struct {
 	CPUs                float64 `json:"cpus"`
 	PIDs                int64   `json:"pids"`
 	User                string  `json:"user"`
+	// Runtime is operator policy like the limits above, never a request field.
+	Runtime string `json:"runtime,omitempty"`
+}
+
+// CheckRuntime refuses every runtime name outside the fixed list.
+func (p Profile) CheckRuntime() error {
+	switch p.Runtime {
+	case "", RuntimeRunc, RuntimeRunsc:
+		return nil
+	}
+	return fmt.Errorf("%w: profile %q names unknown runtime %q", domain.ErrInvalid, p.ID, p.Runtime)
 }
 
 type JobSpec struct {
