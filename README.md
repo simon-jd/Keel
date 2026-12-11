@@ -520,10 +520,21 @@ WAREHOUSE_METERING 0.3808), covering 31 agent requests. Read again before the la
 note says all agent use so far is below 2 credits. The sample median was recomputed from the stored rows
 without re-running; the file had first reported the upper median 12860 ms.
 
+In a separate test the polling process was killed after it had stored the run handle, and the next process
+finished the same run. In another test the first start reply was dropped before the handle was stored. The run was
+then started a second time, and the harness counted one duplicate run.
+
 [README](docs/evidence/data-agent/README.md),
 [summary.json](docs/evidence/data-agent/summary.json),
 [snowflake.md](docs/evidence/data-agent/snowflake.md),
 [crash-matrix.json](docs/evidence/data-agent/crash-matrix.json).
+
+### Terminal-Bench 2.0
+
+No valid comparison. Holdfast's step agent and Terminus 2 were run twice on the same API model
+(`claude-sonnet-5-5`). Both runs lost too many model calls to API refusals and errors to compare the agents, so
+this repository claims no pass rate and no ranking.
+[What happened, spend and remaining risks](docs/evidence/terminal-bench/results.md).
 
 ### Coding fixtures
 
@@ -640,9 +651,10 @@ and reference patches stay outside this repository.
   2026-12-02. Scores graded with the lost tests are not comparable with scores graded with the rewritten
   tests. Held-out target tests and reference patches stay outside this repository
   ([coding fixtures](docs/evidence/coding-fixtures/README.md)).
-- **No published isolation-overhead or Terminal-Bench evidence.** This tree has no isolation evidence
-  directory and no terminal-bench evidence directory. The recorded plan B evidence does not measure gVisor,
-  Firecracker or Terminal-Bench 2.0.
+- **No isolation-overhead evidence and no Terminal-Bench result.** Three optional items were not done: the gVisor
+  runtime trial, the design of a Firecracker backend with an egress allowlist, and the experiment on prefix caching
+  and prompt layout. The Terminal-Bench 2.0 comparison with Terminus 2 ended without a valid result
+  ([results.md](docs/evidence/terminal-bench/results.md)).
 
 ## Repository layout
 
@@ -680,6 +692,7 @@ and reference patches stay outside this repository.
 | `bench/write-staleness/` | write-staleness trial driver, scorer and checker |
 | `bench/cross-plane-faults/` | cross-plane fault matrix |
 | `bench/incidents/lost-reply/` | lost-reply incident demo (`run.sh`) |
+| `bench/harbor/` | Harbor adapter, API proxy and paired runner for the Terminal-Bench 2.0 comparison |
 | `bench/eval-driver/` | run-until-done helper for long evaluations |
 | `runner/` | Go module `holdfast/runner`: gRPC `RunnerService`, rootless Docker, mounted workspace pool. `runner/scripts/` has the pool lock (`with-pool-lock.sh`), rootless Docker and workspace-volume helpers. Go checks are `cd runner && make test`, `cd runner && make race` and `cd runner && make check-generated` (protoc 36.1). The root `make test` runs the runner's Python tests only |
 | `workloads/` | coding agent (`workloads/coding`) and data agent (`workloads/data`, including `workloads/data/snowflake/`) |
