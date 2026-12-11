@@ -41,12 +41,18 @@ Profiles choose a layout with `promptLayout`; `stable_prefix` is the default.
   `search_tools` activates new tools, and the tool schemas come before the conversation in Qwen3's rendering.
   Each activation therefore invalidates the cached prefix once, independently of the prompt layout.
 
+- Measured on 2026-12-11 by replaying recorded C4-compact requests ([prefix caching](../evidence/prefix-cache/README.md)):
+  with one to eight sessions 86% of the prompt tokens came from the cache with `stable_prefix` and about 77% with
+  `dynamic_system`, and the median time to the first token was lower at every session count. The gain comes from the turns
+  after a state change. On the other turns `dynamic_system` is about 10 ms faster, because `stable_prefix` reads the
+  state message again on every turn.
+
 ## Known gaps
 
 - Only the C4 profiles use a system prompt, so only C4 exercises `stable_prefix`; their `-dyn` twins exercise
-  `dynamic_system`. The planned comparison of the two layouts on SaaS-Long (optional task 5.5,
-  [preregistration](../evidence/harness-ablation/preregistration.md) §8) has not been run, so the benefit is
-  argued from how vLLM's prefix cache works, not measured.
+  `dynamic_system`. The comparison of both layouts on real SaaS-Long tasks
+  ([preregistration](../evidence/harness-ablation/preregistration.md) §8) was dropped, because those runs have no
+  successes to compare.
 - The evidence index is currently empty in the state block; it appears only in the reset notes and the
   compaction summary (ADR 0003).
 - Root sessions put no agent definition body in the system prompt; only sub-agents get one.

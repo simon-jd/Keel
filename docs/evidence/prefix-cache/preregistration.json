@@ -1,0 +1,351 @@
+{
+ "evaluation": "prefix-cache",
+ "task": "spec-a.md task 5.5, reduced scope",
+ "registered_at": "2026-12-11T07:56:32Z",
+ "source_sha": "d38c7a23569911c2c42d2b50dc005a773304eab8",
+ "status": "written before any recording or replay of this evaluation",
+ "question": "Does keeping per-turn state in a message at the end (stable_prefix) give more prefix-cache reuse and a shorter time to first token than keeping it in the first system message (dynamic_system), and how does that change with more sessions?",
+ "design": {
+  "recording": {
+   "profiles": [
+    "C2",
+    "C4-compact"
+   ],
+   "tasks": "the 20 SaaS-Long development tasks (bench/saas-long/dev)",
+   "how": "bench/saas-long/run_holdfast.py unchanged, temperature 0, seed 0, one task at a time; a preload in its host writes every request body and its usage",
+   "why_new": "The stored output of the earlier development runs holds final checkpoints and raw model output, but not the requests: the history before a compaction, the tool schemas and the offloaded texts are missing, so those requests cannot be rebuilt exactly."
+  },
+  "model": {
+   "route": "qwen3-8b-awq",
+   "name": "Qwen/Qwen3-8B-AWQ",
+   "revision": "4da05a8edb55c6046cce958586c33b61da07bb79"
+  },
+  "serving": "scripts/gpu_run.py --serve-model: the arguments of services/bench-adapters/local_models.py (enforce eager, GPU memory utilization 0.80, 32,768 tokens, Hermes tool parser, thinking off) with --max-num-seqs 8 in every cell, --enable-prompt-tokens-details and --enable-prefix-caching or --no-enable-prefix-caching; VLLM_SERVER_DEV_MODE=1 only for the endpoint that empties the prefix cache",
+  "layouts": [
+   "stable_prefix",
+   "dynamic_system"
+  ],
+  "prefix_caching": [
+   "on",
+   "off"
+  ],
+  "sessions": [
+   1,
+   4,
+   8
+  ],
+  "repetitions": 2,
+  "calls_per_task_max": 16,
+  "seed": 20261211
+ },
+ "cell_order_rule": "Each repetition has one server start with prefix caching on and one with it off. Inside a block the pairs (profile, sessions) are shuffled with the seed, the two layouts of a pair run next to each other in a shuffled order, and repetition 2 runs everything in the reverse order of repetition 1. The prefix cache is emptied before every cell; each server start begins with three requests that are not counted.",
+ "cell_order": [
+  [
+   {
+    "prefix_caching": "on",
+    "cells": [
+     [
+      "C4-compact",
+      "stable_prefix",
+      8
+     ],
+     [
+      "C4-compact",
+      "dynamic_system",
+      8
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      8
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      8
+     ],
+     [
+      "C4-compact",
+      "dynamic_system",
+      4
+     ],
+     [
+      "C4-compact",
+      "stable_prefix",
+      4
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      1
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      1
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      4
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      4
+     ],
+     [
+      "C4-compact",
+      "dynamic_system",
+      1
+     ],
+     [
+      "C4-compact",
+      "stable_prefix",
+      1
+     ]
+    ]
+   },
+   {
+    "prefix_caching": "off",
+    "cells": [
+     [
+      "C4-compact",
+      "stable_prefix",
+      4
+     ],
+     [
+      "C4-compact",
+      "dynamic_system",
+      4
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      1
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      1
+     ],
+     [
+      "C4-compact",
+      "dynamic_system",
+      8
+     ],
+     [
+      "C4-compact",
+      "stable_prefix",
+      8
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      8
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      8
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      4
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      4
+     ],
+     [
+      "C4-compact",
+      "stable_prefix",
+      1
+     ],
+     [
+      "C4-compact",
+      "dynamic_system",
+      1
+     ]
+    ]
+   }
+  ],
+  [
+   {
+    "prefix_caching": "off",
+    "cells": [
+     [
+      "C4-compact",
+      "dynamic_system",
+      1
+     ],
+     [
+      "C4-compact",
+      "stable_prefix",
+      1
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      4
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      4
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      8
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      8
+     ],
+     [
+      "C4-compact",
+      "stable_prefix",
+      8
+     ],
+     [
+      "C4-compact",
+      "dynamic_system",
+      8
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      1
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      1
+     ],
+     [
+      "C4-compact",
+      "dynamic_system",
+      4
+     ],
+     [
+      "C4-compact",
+      "stable_prefix",
+      4
+     ]
+    ]
+   },
+   {
+    "prefix_caching": "on",
+    "cells": [
+     [
+      "C4-compact",
+      "stable_prefix",
+      1
+     ],
+     [
+      "C4-compact",
+      "dynamic_system",
+      1
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      4
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      4
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      1
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      1
+     ],
+     [
+      "C4-compact",
+      "stable_prefix",
+      4
+     ],
+     [
+      "C4-compact",
+      "dynamic_system",
+      4
+     ],
+     [
+      "C2",
+      "dynamic_system",
+      8
+     ],
+     [
+      "C2",
+      "stable_prefix",
+      8
+     ],
+     [
+      "C4-compact",
+      "dynamic_system",
+      8
+     ],
+     [
+      "C4-compact",
+      "stable_prefix",
+      8
+     ]
+    ]
+   }
+  ]
+ ],
+ "replay": {
+  "session": "One session replays one task: the first 16 recorded model calls of the task in recorded order, sub-agent and compaction calls included, the next call after the last one ended. N sessions take the tasks from one queue, longest first. No tools, no waiting.",
+  "output": "max_tokens and min_tokens are the recorded number of output tokens and ignore_eos is set, so the layouts differ only in the prompt.",
+  "rendering": "render.ts calls the kernel function buildModelRequest for both layouts and stops unless it first rebuilds every recorded request exactly.",
+  "C2": "C2 has no system prompt, so its requests carry no state message and the layout field has no effect on them. For the replay the system prompt is switched on in both layouts, with the plan and progress of the recorded session. C2 then shows the layouts without on-demand tool loading. C4-compact is replayed as it is."
+ },
+ "metrics": {
+  "cached_share": "sum of cached_tokens over sum of prompt tokens, all requests of the cell",
+  "vllm_prefix_cache": "change of vllm:prefix_cache_queries and vllm:prefix_cache_hits over the cell",
+  "ttft_from_turn5_ms": "client clock from sending the request to the first token; p50 and p95 (linear interpolation) over both repetitions, turns from the fifth on; a turn is a model call of one run, compaction calls are not turns",
+  "phase_ms": "mean queue, prefill and decode time per request from vLLM histograms, all requests; tool time is null",
+  "miss_causes": "per request the first difference from the previous turn of its run in the rendered layout, with the tokens not served from the cache",
+  "kv_cache_tokens": "the 'GPU KV cache size' line of vLLM's start log"
+ },
+ "unavailable_reasons": [
+  "not_reported_by_server",
+  "no_request_after_turn_5",
+  "prefix_cache_disabled",
+  "tools_not_replayed"
+ ],
+ "decision": {
+  "profile": "C4-compact",
+  "min_relative_difference": 0.05,
+  "min_session_counts": 2,
+  "rule": "With prefix caching on, a layout is faster at a number of sessions when its TTFT p50 from turn 5 on is more than 5% lower in both repetitions. A layout is faster for a profile when that holds for at least 2 of the 3 numbers of sessions and the other layout is faster at none. stable_prefix stays the default unless dynamic_system is faster for C4-compact. C2 and all other numbers are descriptive.",
+  "what_it_changes": "Nothing in the code in this package; the report names the result."
+ },
+ "size": {
+  "gpu_minutes_estimated": 160,
+  "parts_minutes": {
+   "recording": 15,
+   "replay": 137,
+   "server_starts": 8
+  },
+  "how": "From the development runs of 2026-12-08 with the same model: they took 433 s (C2) and 289 s (C4-compact). Their prompt and output lengths, cut at 16 calls per task, give 122 and 203 calls per cell. Assumed: 7,000 prompt tokens per second for tokens not in the cache, 95 output tokens per second, all requests 1.6 times slower with 4 sessions and 2.4 times with 8. That is 68 minutes per repetition. With 24 calls per task two repetitions would take 185 minutes, so the limit is 16.",
+  "limit_minutes": 180
+ },
+ "left_out": [
+  "The comparison of both layouts on the 40 real test tasks: every SaaS-Long run so far has 0 successes, so a paired comparison of successes can show nothing. The report makes no claim about task success.",
+  "Tool time, because the replay runs no tools.",
+  "Calls after the 16th of a task."
+ ],
+ "known_before": "Prompt sizes, call counts and the number of plan updates of the 2026-12-08 development runs. No replay number."
+}

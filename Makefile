@@ -62,6 +62,7 @@ test-bench:
 	cd $(ROOT)/bench/cross-plane-faults && $(BENCH_PY) -m unittest discover -s tests
 	cd $(ROOT)/bench/incidents/lost-reply && $(BENCH_PY) -m unittest discover -s tests
 	cd $(ROOT)/bench/harbor && $(BENCH_PY) -m unittest discover -s tests
+	cd $(ROOT)/bench/prefix-cache && $(BENCH_PY) -m unittest discover -s tests
 
 test-pii:
 	cd $(ROOT) && $(WITH_PII) $(BENCH_PY) -m unittest services.pii.tests.test_app

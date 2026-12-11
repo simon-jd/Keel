@@ -657,7 +657,9 @@ and reference patches stay outside this repository.
   documents ([Firecracker](docs/design/firecracker-backend.md), [egress](docs/design/egress-allowlist.md)).
 - **No Terminal-Bench result.** The Terminal-Bench 2.0 comparison with Terminus 2 ended without a valid result
   ([results.md](docs/evidence/terminal-bench/results.md)).
-- **No prefix-caching result.** The optional experiment on prefix caching and prompt layout has not been run.
+- **Prefix caching is a replay, not a task result.** Recorded requests were replayed on one GPU with one model. The stable
+  prompt prefix gave a higher cache hit rate and a faster first token than the dynamic one, and nothing is known about task
+  success ([prefix caching](docs/evidence/prefix-cache/README.md)).
 
 ## Repository layout
 
