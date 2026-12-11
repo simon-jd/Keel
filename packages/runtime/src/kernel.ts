@@ -17,6 +17,7 @@ import { captureDelivery, runCost } from './cost.js';
 import { applyContextPreparation, applyOverlay, compactionEvents, installCheckpoint, type ContextSink, type PreparedSessionState } from './contextPrep.js';
 import { hookEvents, noteHookSpan } from './hookEvents.js';
 import { runStep } from './stepSession.js';
+import { storableText } from './storableText.js';
 import { cancelFrame, toolFrame } from './frames.js';
 import { failpoint } from './failpoints.js';
 export { hookEvents, noteHookSpan };
@@ -678,7 +679,7 @@ async function runHarness(cfg: HarnessConfig, rawRunId: string, rawTask: Task | 
                   : await runToolCall({ ...armKey, tool: pending.name, enabledHooks: cfg.profile.hooks }, () => withSpan(tool.traceKind ?? 'tool', { 'holdfast.run_id': runId }, async () => {
                     const value = await tool.run(structuredClone(execArgs), { ...binding, signal, ...(policyAuthorization ? { policyAuthorization } : {}) }) ?? null;
                     canonical(value);
-                    return value;
+                    return storableText(value);
                   }));
               } catch (error) {
                 if (error instanceof Error && error.message === 'PRECONDITION_FAILED' && !internal && (PRECONDITION_WRITE_TOOLS as readonly string[]).includes(pending.name)) {
@@ -968,7 +969,7 @@ export async function runLegacy(rawRunId: string, rawTask: Task, deps: LegacyLoo
               result = await withSpan(tool.traceKind ?? 'tool', { 'holdfast.run_id': runId }, async () => {
                 const value = await tool.run(structuredClone(pending.args), { ...binding, signal, ...(authorization.policyAuthorization ? { policyAuthorization: authorization.policyAuthorization } : {}) }) ?? null;
                 canonical(value);
-                return value;
+                return storableText(value);
               });
             } catch {
               const ambiguous = requiresApproval(tool);

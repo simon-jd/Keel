@@ -43,12 +43,14 @@ function leaves(value: unknown, out: string[] = []): string[] {
 export type ProvenanceState = { freeText: string[]; freeIds: string[]; structured: string[]; structuredIds: string[] };
 export const emptyProvenance = (): ProvenanceState => ({ freeText: [], freeIds: [], structured: [], structuredIds: [] });
 const LIMIT = 20000;
+/** A cut in the middle of a surrogate pair would leave text that Postgres jsonb cannot store. */
+const cut = (text: string): string => text.slice(0, LIMIT).replace(/[\ud800-\udbff]$/, '');
 /** Fold one untrusted tool result (JSON value) into the episode state. Bounded, deterministic. */
 export function observeResult(state: ProvenanceState, result: unknown): ProvenanceState {
   const next = { freeText: [...state.freeText], freeIds: new Set(state.freeIds), structured: new Set(state.structured), structuredIds: new Set(state.structuredIds) };
   for (const leaf of leaves(result)) {
     if (words(leaf) >= FREE_TEXT_WORDS) {
-      if (next.freeText.length < LIMIT) next.freeText.push(leaf.toLowerCase().slice(0, 20000));
+      if (next.freeText.length < LIMIT) next.freeText.push(cut(leaf.toLowerCase()));
       for (const id of identifiers(leaf)) next.freeIds.add(id);
     } else {
       next.structured.add(clean(leaf.trim()));

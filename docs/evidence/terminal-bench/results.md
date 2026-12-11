@@ -38,7 +38,7 @@ Second run, the six Holdfast trials that ended: build-pov-ray and dna-assembly p
 ## Remaining risks
 
 - The harness has run complete pairs, but never a whole valid comparison. The budget stop and the deadline rule never came into effect in a real run; they were exercised in tests only.
-- Known Holdfast defect, not fixed here: when the output of a tool contains a NUL byte or an unpaired surrogate, storing the step in Postgres fails and the step API returns MODEL_FAILED, which ends the trial. It was reproduced offline with a stub model server. The train-fasttext trials of both runs ended with the same error; that they have the same cause was not checked.
+- Holdfast defect in both runs, fixed afterwards: when the output of a tool contained a NUL byte or an unpaired surrogate, storing the step in Postgres failed and the step API returned MODEL_FAILED, which ended the trial. It was reproduced offline with a stub model server. The train-fasttext trials of both runs ended with the same error; that they have the same cause was not checked.
 - Holdfast replies are limited to 4096 output tokens by the step API and those of Terminus 2 are not. A later comparison has to state this again.
 
 A later comparison needs a new preregistration and a new output directory. Pairs of these two runs must not be merged into it.

@@ -18,6 +18,7 @@ import { createHash } from 'node:crypto';
 import { Client } from 'pg';
 import { z } from 'zod';
 import type { McpClientPool } from 'mcp-common/clientPool';
+import { storableText } from 'runtime/storableText';
 
 export const STATUS_TOOL = 'ASYNC_AGENT_RUN_STATUS';
 export const RESULT_TOOL = 'AGENT_RUN_RESULT';
@@ -166,7 +167,7 @@ export async function runInBackground(input: BackgroundRunInput): Promise<Backgr
       await db.query(
         `UPDATE mcp_tasks SET status = $3, result_json = result_json || $4::jsonb, task_id = COALESCE($5, task_id), updated_at = now()
          WHERE run_id = $1 AND call_id = $2 AND status = ANY($6::text[])`,
-        [input.runId, input.callId, status, JSON.stringify(patch), taskId ?? null, from],
+        [input.runId, input.callId, status, JSON.stringify(storableText(patch)), taskId ?? null, from],
       );
     };
 

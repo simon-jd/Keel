@@ -11,6 +11,7 @@ import { runHooks, type Hook, type HookContext, type HookDecision, type HookEven
 import { internalToolsFor, runInternalTool } from './internalTools.js';
 import type { HarnessConfig, SessionState, StepDecision, StepHost, StepRequest, StepResponse } from './kernel.js';
 import { profileIdentity } from './profiles.js';
+import { storableText } from './storableText.js';
 import { buildModelRequest, buildStableSystem } from './systemPrompt.js';
 import type { BudgetRow, EventInput, RunSession } from './store.js';
 import type { Tool } from './tools.js';
@@ -192,12 +193,14 @@ function hookDecision(verdict: 'allow' | 'deny' | 'needs_approval'): HookDecisio
 }
 
 function parsedResult(content: string): unknown {
-  try { return JSON.parse(content) as unknown; }
+  try { return storableText(JSON.parse(content) as unknown); }
   catch { return content; }
 }
 
-export async function runStep(cfg: HarnessConfig, sessionId: string, req: StepRequest): Promise<StepResponse> {
-  if (!req.messages?.length) fail('INVALID_INPUT');
+export async function runStep(cfg: HarnessConfig, sessionId: string, received: StepRequest): Promise<StepResponse> {
+  if (!received.messages?.length) fail('INVALID_INPUT');
+  // The client owns its tools, so their output arrives here unchecked. The prompt hash stays that of the request.
+  const req = storableText(received);
   assertHostPolicy(cfg.profile.hooks, req.host);
   validateHostObservations(req, cfg.profile.hooks);
   const storageId = sessionRunId(sessionId);
@@ -206,7 +209,7 @@ export async function runStep(cfg: HarnessConfig, sessionId: string, req: StepRe
   const timer = setTimeout(() => controller.abort(), STEP_TIMEOUT_MS);
   const publicRunId = req.run_id ?? storageId;
   const publicCallId = req.call_id ?? `${publicRunId}:1`;
-  const promptHash = createHash('sha256').update(JSON.stringify({ messages: req.messages, tools: req.tools ?? [] })).digest('hex');
+  const promptHash = createHash('sha256').update(JSON.stringify({ messages: received.messages, tools: received.tools ?? [] })).digest('hex');
   try {
     const identity = profileIdentity(cfg.profile);
     const cap = stepLimits(cfg.profile.budget);

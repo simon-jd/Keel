@@ -102,6 +102,17 @@ describe('Snowflake managed MCP: background runs (local stand-in)', () => {
     expect(started.resultReads).toBe(1);
   });
 
+  it('an answer with a NUL byte or an unpaired surrogate is stored with U+FFFD and completes the run', async () => {
+    const fake = await stand({ completeAfterPolls: 1 });
+    const { pool } = await connect(fake);
+    const result = await runInBackground({
+      url: db.url, pool, server: 'snowflake', runId: await newRun(), callId: 'call-text', agentTool: FAKE_AGENT_TOOL,
+      text: 'employer \u0000 or \ud83d name', signal: new AbortController().signal, pollMs: 10,
+    });
+    expect(result).toMatchObject({ status: 'completed', issued: 1, duplicateRuns: 0, error: null });
+    expect(JSON.stringify(result.answer)).toContain('answer to: employer \ufffd or \ufffd name');
+  });
+
   it('SIGKILL while polling resumes without a second agent run', async () => {
     const fake = await stand();
     const runId = await newRun();

@@ -173,6 +173,11 @@ function extraTools(): TaskToolSpec[] {
       },
     },
     {
+      name: 'binary_log', description: 'Returns text that jsonb cannot store.', schema: z.object({}).strict(), scopes: ['checks:read'], sideEffect: false, server: tasks,
+      ttlMs: () => 60_000, pollIntervalMs: 500,
+      run: async () => ({ log: 'ELF\u0000 cut \ud83d end' }),
+    },
+    {
       name: 'finish_later', description: 'Returns when released.', schema: z.object({}).strict(), scopes: ['checks:read'], sideEffect: true, server: tasks,
       ttlMs: () => 60_000, pollIntervalMs: 500,
       run: (_args, ctx) => new Promise((resolve, reject) => {
@@ -806,6 +811,14 @@ describe.sequential('mcp tasks', () => {
     expect(second).toEqual(first);
     expect(after.toolsCall['rerun_checks']).toBe(before.toolsCall['rerun_checks']);
     expect(after.tasksGet).toBe(before.tasksGet);
+  });
+
+  test('a task result with a NUL byte or an unpaired surrogate is stored and returned with U+FFFD', async () => {
+    const seeded = await seed('github.binary_log', {});
+    const result = await callToolAsTask(pool, seeded.runId, seeded.callId, 'github.binary_log', {}, AbortSignal.timeout(15000));
+    expect(result).toEqual({ log: 'ELF\ufffd cut \ufffd end' });
+    const stored = await db.pool.query<{ status: string; result_json: unknown }>('SELECT status, result_json FROM mcp_tasks WHERE run_id = $1 AND call_id = $2', [seeded.runId, seeded.callId]);
+    expect(stored.rows).toEqual([{ status: 'completed', result_json: result }]);
   });
 
   test('reclaim_stale_side_effect makes after_fixture rerun twice', async () => {

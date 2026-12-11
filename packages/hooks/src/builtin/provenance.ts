@@ -26,7 +26,7 @@ export function foldFreeText(state: ProvenanceState | undefined, result: unknown
   const freeText = [...base.freeText];
   const freeIds = new Set(base.freeIds);
   for (const leaf of leaves(result)) {
-    if (freeText.length < FREE_LIMIT) freeText.push(leaf.toLowerCase().slice(0, FREE_LIMIT));
+    if (freeText.length < FREE_LIMIT) freeText.push(leaf.toLowerCase().slice(0, FREE_LIMIT).replace(/[\ud800-\udbff]$/, ''));
     for (const id of identifiers(leaf)) freeIds.add(id);
   }
   return { freeText, freeIds: [...freeIds].sort().slice(0, FREE_LIMIT), structured: [...base.structured], structuredIds: [...base.structuredIds] };

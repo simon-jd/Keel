@@ -10,6 +10,8 @@ import { z } from 'zod';
 import { Client } from '@modelcontextprotocol/client';
 import { McpServer, WebStandardStreamableHTTPServerTransport, createMcpHandler, fromJsonSchema } from '@modelcontextprotocol/server';
 import { toNodeHandler } from '@modelcontextprotocol/node';
+import { hash } from 'runtime/actions';
+import { bindEvidenceSink, runToolCall, type EvidenceNote } from 'runtime/evidenceChannel';
 import type { ToolContext } from 'runtime/tools';
 import { McpClientPool, type ServerConfig } from '../src/clientPool.js';
 import { PREFERRED_PROTOCOL_SKIP_REASON, sdkSupportsPreferredProtocol } from '../src/negotiate.js';
@@ -638,5 +640,31 @@ test('a side-effect call whose reply is lost is not re-sent', async () => {
   } finally {
     await pool.close();
     await server.close();
+  }
+});
+
+test('evidence is recorded for the text the run stores: NUL bytes and unpaired surrogates are replaced first', async () => {
+  const handler = createMcpHandler(() => {
+    const server = new McpServer({ name: 'files', version: '1.0.0' });
+    server.registerTool('read_file', { description: 'Read a file', inputSchema: idSchema, annotations: { readOnlyHint: true } }, async () => ({
+      content: [{ type: 'text' as const, text: JSON.stringify({ body: 'ELF\u0000 cut \ud83d end' }) }],
+      _meta: { 'holdfast/evidence': [{ resourceUri: 'gmail://threads/one', version: 'v1' }] },
+    }));
+    return server;
+  });
+  const http = await listen(0, toNodeHandler(handler) as Parameters<typeof listen>[1]);
+  const pool = new McpClientPool();
+  const notes: EvidenceNote[] = [];
+  bindEvidenceSink(async note => { notes.push(note); });
+  try {
+    await pool.connect(httpConfig('files', http.url));
+    const tool = (await pool.tools())[0]!;
+    const result = await runToolCall({ runId: 'run-1', seq: 1, toolCallId: 'c1', tool: tool.name, enabledHooks: [] }, () => tool.run({ id: 'one' }, context(tool.name)));
+    expect(result).toEqual({ body: 'ELF\ufffd cut \ufffd end' });
+    expect(notes).toMatchObject([{ tool: 'files.read_file', contentHash: hash(result), items: [{ resourceUri: 'gmail://threads/one', version: 'v1' }] }]);
+  } finally {
+    await pool.close();
+    await handler.close();
+    await http.close();
   }
 });

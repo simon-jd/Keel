@@ -1,5 +1,6 @@
 import { Client, type Pool, type PoolClient } from 'pg';
 import { canonical, hash } from 'runtime/actions';
+import { storableText } from 'runtime/storableText';
 import type { ToolContext } from 'runtime/tools';
 import type { Approval } from 'runtime/types';
 import type { McpClientPool } from '../clientPool.js';
@@ -139,11 +140,12 @@ async function poll(
     pollIntervalMs = handle.pollIntervalMs;
     if (handle.statusMessage === 'EFFECT_UNKNOWN') throw new Error('TASK_EFFECT_UNKNOWN');
     if (handle.status === 'completed') {
+      const result = storableText(handle.result);
       await db.query(
         `UPDATE mcp_tasks SET status = 'completed', result_json = $3::jsonb, updated_at = now() WHERE run_id = $1 AND call_id = $2`,
-        [runId, callId, JSON.stringify(handle.result ?? null)],
+        [runId, callId, JSON.stringify(result ?? null)],
       );
-      return handle.result;
+      return result;
     }
     if (handle.status === 'failed') throw new Error(handle.error?.code ? `TASK_FAILED:${handle.error.code}` : 'TASK_FAILED');
     if (handle.status === 'cancelled') throw new Error('TASK_CANCELLED');

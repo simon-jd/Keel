@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { hash } from 'runtime/actions';
 import { currentToolCall, evidenceFailpoint, notifyEvidence, PRECONDITION_WRITE_TOOLS, takePrecondition, writeTargetFor } from 'runtime/evidenceChannel';
 import type { Approval } from 'runtime/types';
+import { storableText } from 'runtime/storableText';
 import type { Tool, ToolContext } from 'runtime/tools';
 import { readEvidenceMeta } from './evidenceMeta.js';
 import type { ApprovalAuthority, Guard } from './approval.js';
@@ -245,7 +246,8 @@ export class McpClientPool {
     if (!content || content.type !== 'text') throw new Error('MCP_CALL_FAILED');
     let body: unknown;
     try {
-      body = JSON.parse(content.text) as unknown;
+      // The run stores and shows this text, so the evidence hash below has to be taken from it.
+      body = storableText(JSON.parse(content.text) as unknown);
     } catch {
       throw new Error('MCP_CALL_FAILED');
     }
