@@ -1,0 +1,54 @@
+{
+  "command": "harbor run -p <tasks>/terminal-bench-2/<task> -e docker -n 1 -k 1 --max-retries 0 -a oracle --job-name oracle-<task>-<UTC stamp> -y -q",
+  "description": "Development check before preregistration: Harbor oracle agent on the first 5 tasks of terminal-bench-2 in sorted name order (the spec's -l 5), Harbor 0.28.0, rootful Docker, prebuilt task images, no model API. Each image was removed afterwards. Failures are task drift (solution scripts depend on package versions that changed upstream), not host problems.",
+  "harbor_version": "0.28.0",
+  "n": 5,
+  "notes": {
+    "build-cython-ext": "solve.sh pip installs unpinned deps; 1 upstream pyknotid repository test fails (1 failed, 10 passed)",
+    "build-pmars": "solution/solve.sh apt pins dpkg-dev=1.22.21, no longer in Debian trixie (E: Version not found)"
+  },
+  "passed": 3,
+  "raw": "~/Desktop/holdfast-data/eval/terminal-bench/oracle-20261209",
+  "rows": [
+    {
+      "exception_type": null,
+      "finished_at": "2026-12-09T18:23:43.108721Z",
+      "job": "oracle-adaptive-rejection-sampler-20261209T182136Z",
+      "reward": 1.0,
+      "started_at": "2026-12-09T18:21:37.856221Z",
+      "task": "terminal-bench/adaptive-rejection-sampler"
+    },
+    {
+      "exception_type": null,
+      "finished_at": "2026-12-09T18:24:50.470760Z",
+      "job": "oracle-bn-fit-modify-20261209T182343Z",
+      "reward": 1.0,
+      "started_at": "2026-12-09T18:23:44.370085Z",
+      "task": "terminal-bench/bn-fit-modify"
+    },
+    {
+      "exception_type": null,
+      "finished_at": "2026-12-09T18:25:21.029820Z",
+      "job": "oracle-break-filter-js-from-html-20261209T182450Z",
+      "reward": 1.0,
+      "started_at": "2026-12-09T18:24:51.777909Z",
+      "task": "terminal-bench/break-filter-js-from-html"
+    },
+    {
+      "exception_type": null,
+      "finished_at": "2026-12-09T18:26:34.510604Z",
+      "job": "oracle-build-cython-ext-20261209T182521Z",
+      "reward": 0.0,
+      "started_at": "2026-12-09T18:25:22.441917Z",
+      "task": "terminal-bench/build-cython-ext"
+    },
+    {
+      "exception_type": "NonZeroAgentExitCodeError",
+      "finished_at": "2026-12-09T18:26:59.227239Z",
+      "job": "oracle-build-pmars-20261209T182634Z",
+      "reward": 0.0,
+      "started_at": "2026-12-09T18:26:35.841713Z",
+      "task": "terminal-bench/build-pmars"
+    }
+  ]
+}

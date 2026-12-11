@@ -1,0 +1,553 @@
+{
+  "agents": {
+    "holdfast": {
+      "agent_seconds_median": 23.910629,
+      "agent_stop_reasons": {
+        "completed": 2,
+        "step_error": 2
+      },
+      "cap_hit_trials": 0,
+      "cap_refusals": 0,
+      "exception_types": {},
+      "fail_reasons": {
+        "agent_not_completed": 2,
+        "no_valid_reward": 3
+      },
+      "model_refusals": 0,
+      "n": 4,
+      "passed": 1,
+      "stop_reasons": {
+        "end_turn": 2,
+        "max_tokens": 1,
+        "tool_use": 21
+      },
+      "tokens": {
+        "cache_read": 89629,
+        "cache_write": 30945,
+        "input": 56,
+        "output": 7589
+      },
+      "unsettled": {
+        "requests": 0,
+        "usd": 0
+      },
+      "usd_median": 0.0352813,
+      "usd_total": 0.1623274,
+      "verifier_passed": 1,
+      "wilson95": [
+        0.0455872608,
+        0.6993581574
+      ]
+    },
+    "terminus2": {
+      "agent_seconds_median": 27.890251499999998,
+      "cap_hit_trials": 0,
+      "cap_refusals": 0,
+      "exception_types": {
+        "PermissionDeniedError": 4
+      },
+      "fail_reasons": {
+        "exception": 4,
+        "last_call_refusal": 4,
+        "no_valid_reward": 4,
+        "refusal_limit": 4
+      },
+      "model_refusals": 12,
+      "n": 4,
+      "passed": 0,
+      "stop_reasons": {
+        "refusal": 12
+      },
+      "tokens": {
+        "cache_read": 9964,
+        "cache_write": 5504,
+        "input": 48,
+        "output": 0
+      },
+      "unsettled": {
+        "requests": 0,
+        "usd": 0
+      },
+      "usd_median": 0.003597,
+      "usd_total": 0.0148524,
+      "verifier_passed": 0,
+      "wilson95": [
+        0.0,
+        0.4898908365
+      ]
+    }
+  },
+  "commands": [
+    [
+      "bench/harbor/run_tb.py",
+      "--config",
+      "build/codex/rerun-20261211/config.json",
+      "run",
+      "--max-pairs",
+      "28",
+      "--deadline",
+      "2026-12-11T12:01:58Z"
+    ]
+  ],
+  "git_sha": "b66e79a8f1911ba905967c7fa173091d6296e4c7",
+  "images": {
+    "build-pov-ray": [
+      "alexgshaw/build-pov-ray@sha256:874baf49341e2853a15a9184e308c7eb632e97f434359fcff2891c6e5ca1b39b"
+    ],
+    "dna-assembly": [
+      "alexgshaw/dna-assembly@sha256:d1adf6835f1dd91205ba70e452c699d0aea601010038e5617f370716efb50569"
+    ],
+    "extract-moves-from-video": [
+      "alexgshaw/extract-moves-from-video@sha256:14a9dcca7d08ce53c5a0ed9fbd663a996ef28f207c199ed69d9ccf6064f8b184"
+    ],
+    "fix-ocaml-gc": [
+      "alexgshaw/fix-ocaml-gc@sha256:66a1e2293076c9ef27a118611b3089a6284fdf467fd4675592d0cce7d11e5b0b"
+    ],
+    "mteb-leaderboard": [
+      "alexgshaw/mteb-leaderboard@sha256:968de9456bfc53728f7df0cb6c9ce33e17bd0e5563ddfe031e6ed2964965aecf"
+    ],
+    "schemelike-metacircular-eval": [
+      "alexgshaw/schemelike-metacircular-eval@sha256:b485be38bf80d56c1a4cd9da95bbf7ec129dc03f6786b86c0525518a96f6d1db"
+    ],
+    "train-fasttext": [
+      "alexgshaw/train-fasttext@sha256:3c77da9617e7fa577de04aef73fb1ac3114be32d7ffef72609c83929d842b157"
+    ]
+  },
+  "label": "primary",
+  "ledger_usd": 0.3927067,
+  "mcnemar": {
+    "b": 1,
+    "c": 0,
+    "p": 1.0
+  },
+  "n": 4,
+  "not_run": [
+    {
+      "index": 0,
+      "reason": "not finished",
+      "task": "hf-model-inference"
+    },
+    {
+      "index": 1,
+      "reason": "not finished",
+      "task": "merge-diff-arc-agi-task"
+    },
+    {
+      "index": 2,
+      "reason": "not finished",
+      "task": "nginx-request-logging"
+    },
+    {
+      "index": 3,
+      "reason": "not finished",
+      "task": "query-optimize"
+    },
+    {
+      "index": 4,
+      "reason": "not finished",
+      "task": "headless-terminal"
+    },
+    {
+      "index": 5,
+      "reason": "not finished",
+      "task": "torch-pipeline-parallelism"
+    },
+    {
+      "index": 7,
+      "reason": "not finished",
+      "task": "sparql-university"
+    },
+    {
+      "index": 8,
+      "reason": "not finished",
+      "task": "log-summary-date-ranges"
+    },
+    {
+      "index": 9,
+      "reason": "not finished",
+      "task": "build-cython-ext"
+    },
+    {
+      "index": 10,
+      "reason": "not finished",
+      "task": "fix-ocaml-gc"
+    },
+    {
+      "index": 12,
+      "reason": "not finished",
+      "task": "fix-git"
+    },
+    {
+      "index": 13,
+      "reason": "not finished",
+      "task": "gcode-to-text"
+    },
+    {
+      "index": 14,
+      "reason": "not finished",
+      "task": "dna-assembly"
+    },
+    {
+      "index": 15,
+      "reason": "not finished",
+      "task": "git-multibranch"
+    },
+    {
+      "index": 16,
+      "reason": "not finished",
+      "task": "extract-moves-from-video"
+    },
+    {
+      "index": 17,
+      "reason": "not finished",
+      "task": "openssl-selfsigned-cert"
+    },
+    {
+      "index": 19,
+      "reason": "not finished",
+      "task": "tune-mjcf"
+    },
+    {
+      "index": 21,
+      "reason": "not finished",
+      "task": "overfull-hbox"
+    },
+    {
+      "index": 22,
+      "reason": "not finished",
+      "task": "multi-source-data-merger"
+    },
+    {
+      "index": 23,
+      "reason": "not finished",
+      "task": "gpt2-codegolf"
+    },
+    {
+      "index": 24,
+      "reason": "not finished",
+      "task": "polyglot-c-py"
+    },
+    {
+      "index": 25,
+      "reason": "not finished",
+      "task": "count-dataset-tokens"
+    },
+    {
+      "index": 26,
+      "reason": "not finished",
+      "task": "financial-document-processor"
+    },
+    {
+      "index": 27,
+      "reason": "not finished",
+      "task": "mteb-retrieve"
+    }
+  ],
+  "oracle_not_run": [
+    {
+      "index": 6,
+      "task": "train-fasttext"
+    },
+    {
+      "index": 11,
+      "task": "schemelike-metacircular-eval"
+    },
+    {
+      "index": 18,
+      "task": "build-pov-ray"
+    },
+    {
+      "index": 20,
+      "task": "mteb-leaderboard"
+    }
+  ],
+  "prereg_sha256": "322904b24d11904eae15dda54255e63a7aefc2add2d4e542ce6af785d58a03b4",
+  "profile_sha256": "9d8cd97851778d6ee97fef634d17214d06426ffb74697921ce37e984282802e4",
+  "raw_output": "~/Desktop/holdfast-data/eval/terminal-bench/b34-20261211",
+  "secondary": {
+    "agents": {
+      "holdfast": {
+        "agent_seconds_median": null,
+        "agent_stop_reasons": {},
+        "cap_hit_trials": 0,
+        "cap_refusals": 0,
+        "exception_types": {},
+        "fail_reasons": {},
+        "model_refusals": 0,
+        "n": 0,
+        "passed": 0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "unsettled": {
+          "requests": 0,
+          "usd": 0
+        },
+        "usd_median": null,
+        "usd_total": 0,
+        "verifier_passed": 0,
+        "wilson95": null
+      },
+      "terminus2": {
+        "agent_seconds_median": null,
+        "cap_hit_trials": 0,
+        "cap_refusals": 0,
+        "exception_types": {},
+        "fail_reasons": {},
+        "model_refusals": 0,
+        "n": 0,
+        "passed": 0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "unsettled": {
+          "requests": 0,
+          "usd": 0
+        },
+        "usd_median": null,
+        "usd_total": 0,
+        "verifier_passed": 0,
+        "wilson95": null
+      }
+    },
+    "label": "secondary",
+    "mcnemar": {
+      "b": 0,
+      "c": 0,
+      "p": 1.0
+    },
+    "n": 0,
+    "tasks": []
+  },
+  "selection_sha256": "624c543dd35d842c23b05f02bdbaf53001651b898bd6383bb06ddcdd9a90c39d",
+  "stop": null,
+  "tasks": [
+    {
+      "holdfast": {
+        "agent_seconds": 3.995887,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {
+          "tool_use": 3
+        },
+        "tokens": {
+          "cache_read": 2183,
+          "cache_write": 5125,
+          "input": 8,
+          "output": 282
+        },
+        "trial_id": "06-train-fasttext-holdfast-a1",
+        "usd": 0.0158668,
+        "verifier_passed": false
+      },
+      "index": 6,
+      "oracle_passed": null,
+      "task": "train-fasttext",
+      "terminus2": {
+        "agent_seconds": 28.654953,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_refusal",
+          "no_valid_reward",
+          "refusal_limit"
+        ],
+        "model_refusals": 3,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {
+          "refusal": 3
+        },
+        "tokens": {
+          "cache_read": 2249,
+          "cache_write": 1255,
+          "input": 12,
+          "output": 0
+        },
+        "trial_id": "06-train-fasttext-terminus2-a1",
+        "usd": 0.0033864,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 43.152798,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {
+          "max_tokens": 1,
+          "tool_use": 6
+        },
+        "tokens": {
+          "cache_read": 24212,
+          "cache_write": 12844,
+          "input": 16,
+          "output": 4644
+        },
+        "trial_id": "11-schemelike-metacircular-eval-holdfast-a1",
+        "usd": 0.0810032,
+        "verifier_passed": false
+      },
+      "index": 11,
+      "oracle_passed": null,
+      "task": "schemelike-metacircular-eval",
+      "terminus2": {
+        "agent_seconds": 27.925053,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_refusal",
+          "no_valid_reward",
+          "refusal_limit"
+        ],
+        "model_refusals": 3,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {
+          "refusal": 3
+        },
+        "tokens": {
+          "cache_read": 2905,
+          "cache_write": 1583,
+          "input": 12,
+          "output": 0
+        },
+        "trial_id": "11-schemelike-metacircular-eval-terminus2-a1",
+        "usd": 0.004272,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 46.581018,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [],
+        "model_refusals": 0,
+        "passed": true,
+        "reward": 1.0,
+        "stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 11
+        },
+        "tokens": {
+          "cache_read": 61313,
+          "cache_write": 10981,
+          "input": 26,
+          "output": 2106
+        },
+        "trial_id": "18-build-pov-ray-holdfast-a1",
+        "usd": 0.0546958,
+        "verifier_passed": true
+      },
+      "index": 18,
+      "oracle_passed": null,
+      "task": "build-pov-ray",
+      "terminus2": {
+        "agent_seconds": 27.85545,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_refusal",
+          "no_valid_reward",
+          "refusal_limit"
+        ],
+        "model_refusals": 3,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {
+          "refusal": 3
+        },
+        "tokens": {
+          "cache_read": 2485,
+          "cache_write": 1373,
+          "input": 12,
+          "output": 0
+        },
+        "trial_id": "18-build-pov-ray-terminus2-a1",
+        "usd": 0.003705,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 4.66846,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 1
+        },
+        "tokens": {
+          "cache_read": 1921,
+          "cache_write": 1995,
+          "input": 6,
+          "output": 557
+        },
+        "trial_id": "20-mteb-leaderboard-holdfast-a1",
+        "usd": 0.0107616,
+        "verifier_passed": false
+      },
+      "index": 20,
+      "oracle_passed": null,
+      "task": "mteb-leaderboard",
+      "terminus2": {
+        "agent_seconds": 26.469315,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_refusal",
+          "no_valid_reward",
+          "refusal_limit"
+        ],
+        "model_refusals": 3,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {
+          "refusal": 3
+        },
+        "tokens": {
+          "cache_read": 2325,
+          "cache_write": 1293,
+          "input": 12,
+          "output": 0
+        },
+        "trial_id": "20-mteb-leaderboard-terminus2-a1",
+        "usd": 0.003489,
+        "verifier_passed": false
+      }
+    }
+  ]
+}

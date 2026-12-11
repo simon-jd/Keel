@@ -1,0 +1,219 @@
+{
+  "docker": "Docker Engine 29.10.1, containerd image store (overlayfs)",
+  "images": {
+    "build-cython-ext": {
+      "disk_bytes": 1183416028,
+      "image": "alexgshaw/build-cython-ext:20251031",
+      "repo_digests": [
+        "alexgshaw/build-cython-ext@sha256:3612a38fadb89a96f74a1a951fb0b0af734198fd160571eeaba6401593234594"
+      ]
+    },
+    "build-pov-ray": {
+      "disk_bytes": 579711617,
+      "image": "alexgshaw/build-pov-ray:20251031",
+      "repo_digests": [
+        "alexgshaw/build-pov-ray@sha256:874baf49341e2853a15a9184e308c7eb632e97f434359fcff2891c6e5ca1b39b"
+      ]
+    },
+    "count-dataset-tokens": {
+      "disk_bytes": 180683166,
+      "image": "alexgshaw/count-dataset-tokens:20251031",
+      "repo_digests": [
+        "alexgshaw/count-dataset-tokens@sha256:9c513c4ba342bd95be501f6f5eadd4806a2b18749c87c251615825100130232d"
+      ]
+    },
+    "dna-assembly": {
+      "disk_bytes": 117336845,
+      "image": "alexgshaw/dna-assembly:20251031",
+      "repo_digests": [
+        "alexgshaw/dna-assembly@sha256:d1adf6835f1dd91205ba70e452c699d0aea601010038e5617f370716efb50569"
+      ]
+    },
+    "extract-moves-from-video": {
+      "disk_bytes": 117318489,
+      "image": "alexgshaw/extract-moves-from-video:20251031",
+      "repo_digests": [
+        "alexgshaw/extract-moves-from-video@sha256:14a9dcca7d08ce53c5a0ed9fbd663a996ef28f207c199ed69d9ccf6064f8b184"
+      ]
+    },
+    "feal-differential-cryptanalysis": {
+      "disk_bytes": 210375977,
+      "image": "alexgshaw/feal-differential-cryptanalysis:20251031",
+      "repo_digests": [
+        "alexgshaw/feal-differential-cryptanalysis@sha256:bea93bafe9eab601ca58729f5735a13f8339f52055322d1cf840e3742b54a287"
+      ]
+    },
+    "financial-document-processor": {
+      "disk_bytes": 189410604,
+      "image": "alexgshaw/financial-document-processor:20251031",
+      "repo_digests": [
+        "alexgshaw/financial-document-processor@sha256:ef6c9cfaaf14cdd200163008a188d5baa9f626f3bfb8d3e7d6f30c08518e6251"
+      ]
+    },
+    "fix-git": {
+      "disk_bytes": 495079402,
+      "image": "alexgshaw/fix-git:20251031",
+      "repo_digests": [
+        "alexgshaw/fix-git@sha256:61e431c00c58df652287aadce5457634d9f9330cfdd153ebdf2802df0d540119"
+      ]
+    },
+    "fix-ocaml-gc": {
+      "disk_bytes": 1956427606,
+      "image": "alexgshaw/fix-ocaml-gc:20251031",
+      "repo_digests": [
+        "alexgshaw/fix-ocaml-gc@sha256:66a1e2293076c9ef27a118611b3089a6284fdf467fd4675592d0cce7d11e5b0b"
+      ]
+    },
+    "gcode-to-text": {
+      "disk_bytes": 183673726,
+      "image": "alexgshaw/gcode-to-text:20251031",
+      "repo_digests": [
+        "alexgshaw/gcode-to-text@sha256:0979ef40c6a3e8c4e7ab5b6c2524c74625a84799e15cd45dd98dcf83b11efd4d"
+      ]
+    },
+    "git-leak-recovery": {
+      "disk_bytes": 332051136,
+      "image": "alexgshaw/git-leak-recovery:20251031",
+      "repo_digests": [
+        "alexgshaw/git-leak-recovery@sha256:62160e522a4238b8bcd522411ea97b5b200f811e5899d34947e66809bef7e586"
+      ]
+    },
+    "git-multibranch": {
+      "disk_bytes": 892170422,
+      "image": "alexgshaw/git-multibranch:20251031",
+      "repo_digests": [
+        "alexgshaw/git-multibranch@sha256:5bc449921c138295f6ddd8dca2977319fee2ce523811dbe56cec4ca663385fb5"
+      ]
+    },
+    "gpt2-codegolf": {
+      "disk_bytes": 1479847853,
+      "image": "alexgshaw/gpt2-codegolf:20251031",
+      "repo_digests": [
+        "alexgshaw/gpt2-codegolf@sha256:537e7bd26b02db5c761230515fa09dc05f89403c6737fbdae4b5793ebc2c7066"
+      ]
+    },
+    "headless-terminal": {
+      "disk_bytes": 227485052,
+      "image": "alexgshaw/headless-terminal:20251031",
+      "repo_digests": [
+        "alexgshaw/headless-terminal@sha256:eb7e209672bf6cef2785fafd9e13509b10626c327bcc2b37f5bf40ca83eaf3aa"
+      ]
+    },
+    "hf-model-inference": {
+      "disk_bytes": 15037771196,
+      "image": "alexgshaw/hf-model-inference:20251031",
+      "repo_digests": [
+        "alexgshaw/hf-model-inference@sha256:f96dd7d3c85c7257b404fd63ba8d24ced2478cd90232c20e297c372f953fa607"
+      ]
+    },
+    "log-summary-date-ranges": {
+      "disk_bytes": 187812462,
+      "image": "alexgshaw/log-summary-date-ranges:20251031",
+      "repo_digests": [
+        "alexgshaw/log-summary-date-ranges@sha256:cbeb6ba905c2fec294f16cd5e16e3ea7f2e04d38ac2484d51a11de262aa7dc51"
+      ]
+    },
+    "merge-diff-arc-agi-task": {
+      "disk_bytes": 117345821,
+      "image": "alexgshaw/merge-diff-arc-agi-task:20251031",
+      "repo_digests": [
+        "alexgshaw/merge-diff-arc-agi-task@sha256:bfc2a235f2ceea64ffb1ffc5529c2acebf570bff61f3668f0e5669ef570c17d4"
+      ]
+    },
+    "mteb-leaderboard": {
+      "disk_bytes": 21623421613,
+      "image": "alexgshaw/mteb-leaderboard:20251031",
+      "repo_digests": [
+        "alexgshaw/mteb-leaderboard@sha256:968de9456bfc53728f7df0cb6c9ce33e17bd0e5563ddfe031e6ed2964965aecf"
+      ]
+    },
+    "mteb-retrieve": {
+      "disk_bytes": 21556502293,
+      "image": "alexgshaw/mteb-retrieve:20251031",
+      "repo_digests": [
+        "alexgshaw/mteb-retrieve@sha256:99dd676a21fd3124b7b8164cd93e8f0c51f1fdab2f84a831c61049eff78d063d"
+      ]
+    },
+    "multi-source-data-merger": {
+      "disk_bytes": 793967872,
+      "image": "alexgshaw/multi-source-data-merger:20251031",
+      "repo_digests": [
+        "alexgshaw/multi-source-data-merger@sha256:8b32782078ff7383a1b4e5d3cecca8ce287e30f50bb4c0e5db009a18064e666e"
+      ]
+    },
+    "nginx-request-logging": {
+      "disk_bytes": 245510930,
+      "image": "alexgshaw/nginx-request-logging:20251031",
+      "repo_digests": [
+        "alexgshaw/nginx-request-logging@sha256:693e64431a0dbf45952e8b91a298d54fd60247e501c6623fb8fa3ebc07fc3d3d"
+      ]
+    },
+    "openssl-selfsigned-cert": {
+      "disk_bytes": 180741990,
+      "image": "alexgshaw/openssl-selfsigned-cert:20251031",
+      "repo_digests": [
+        "alexgshaw/openssl-selfsigned-cert@sha256:4c948a4e630af2435ae0a19108fc0814a946ac2fa29a512469e0fc77b38c8c12"
+      ]
+    },
+    "overfull-hbox": {
+      "disk_bytes": 476195182,
+      "image": "alexgshaw/overfull-hbox:20251031",
+      "repo_digests": [
+        "alexgshaw/overfull-hbox@sha256:67fe0ccc0ff2305d6fcb3652977d377b901bb7bd96904b6765835935574992e1"
+      ]
+    },
+    "polyglot-c-py": {
+      "disk_bytes": 506726315,
+      "image": "alexgshaw/polyglot-c-py:20251031",
+      "repo_digests": [
+        "alexgshaw/polyglot-c-py@sha256:0f1c3b7816d70cf5551573fd6aeef76893f2ae3000be2419997b6871b5d987ed"
+      ]
+    },
+    "query-optimize": {
+      "disk_bytes": 380386163,
+      "image": "alexgshaw/query-optimize:20251031",
+      "repo_digests": [
+        "alexgshaw/query-optimize@sha256:28de7da87004eab5b29bd5eaf1823579bc5b73ccea4b80349a5623185770da14"
+      ]
+    },
+    "schemelike-metacircular-eval": {
+      "disk_bytes": 180875952,
+      "image": "alexgshaw/schemelike-metacircular-eval:20251031",
+      "repo_digests": [
+        "alexgshaw/schemelike-metacircular-eval@sha256:b485be38bf80d56c1a4cd9da95bbf7ec129dc03f6786b86c0525518a96f6d1db"
+      ]
+    },
+    "sparql-university": {
+      "disk_bytes": 117341145,
+      "image": "alexgshaw/sparql-university:20251031",
+      "repo_digests": [
+        "alexgshaw/sparql-university@sha256:92fa4304e51167f9fb4466144eba33ef9272a7df0ac1cab9fc3986bccd1ab708"
+      ]
+    },
+    "torch-pipeline-parallelism": {
+      "disk_bytes": 117318491,
+      "image": "alexgshaw/torch-pipeline-parallelism:20251031",
+      "repo_digests": [
+        "alexgshaw/torch-pipeline-parallelism@sha256:3cb7b39d86f1704b20e668851da0b08b34b3270c01d583f136d65190984a8d1b"
+      ]
+    },
+    "train-fasttext": {
+      "disk_bytes": 1382207489,
+      "image": "alexgshaw/train-fasttext:20251031",
+      "repo_digests": [
+        "alexgshaw/train-fasttext@sha256:3c77da9617e7fa577de04aef73fb1ac3114be32d7ffef72609c83929d842b157"
+      ]
+    },
+    "tune-mjcf": {
+      "disk_bytes": 361834864,
+      "image": "alexgshaw/tune-mjcf:20251031",
+      "repo_digests": [
+        "alexgshaw/tune-mjcf@sha256:56c197739db2db79562384581fcc9d3d71e6c171bf052104b1a7ee0282e7c3cf"
+      ]
+    }
+  },
+  "measured_from": "2026-12-10T14:06:50Z",
+  "measured_to": "2026-12-10T14:14:25Z",
+  "method": "Each image was pulled alone, read with `docker image inspect --format {{.Size}}`, and removed. On this image store the size is the compressed layers plus the unpacked content, the DISK USAGE column of `docker image ls`. Layers shared between images are counted in each.",
+  "purpose": "Input of the image disk rule of run_tb.py. Sizes of the 30 sampled tasks, in sampled order of the preregistration."
+}

@@ -1,0 +1,3211 @@
+{
+  "agents": {
+    "holdfast": {
+      "agent_seconds_median": 0.39367050000000003,
+      "agent_stop_reasons": {
+        "completed": 3,
+        "step_error": 27
+      },
+      "cap_hit_trials": 0,
+      "cap_refusals": 0,
+      "exception_types": {},
+      "fail_reasons": {
+        "agent_not_completed": 27,
+        "last_call_error": 25,
+        "no_valid_reward": 28
+      },
+      "model_refusals": 0,
+      "n": 30,
+      "passed": 2,
+      "stop_reasons": {
+        "end_turn": 3,
+        "max_tokens": 1,
+        "tool_use": 44
+      },
+      "tokens": {
+        "cache_read": 215852,
+        "cache_write": 63438,
+        "input": 108,
+        "output": 18665
+      },
+      "unsettled": {
+        "requests": 0,
+        "usd": 0
+      },
+      "usd_median": 0,
+      "usd_total": 0.3670462,
+      "verifier_passed": 2,
+      "wilson95": [
+        0.0184770238,
+        0.2132345836
+      ]
+    },
+    "terminus2": {
+      "agent_seconds_median": 27.119380999999997,
+      "cap_hit_trials": 0,
+      "cap_refusals": 0,
+      "exception_types": {
+        "PermissionDeniedError": 25
+      },
+      "fail_reasons": {
+        "exception": 25,
+        "last_call_error": 25,
+        "no_valid_reward": 27
+      },
+      "model_refusals": 103,
+      "n": 30,
+      "passed": 3,
+      "stop_reasons": {
+        "end_turn": 104,
+        "refusal": 103
+      },
+      "tokens": {
+        "cache_read": 2844445,
+        "cache_write": 121931,
+        "input": 828,
+        "output": 102969
+      },
+      "unsettled": {
+        "requests": 0,
+        "usd": 0
+      },
+      "usd_median": 0,
+      "usd_total": 1.620618,
+      "verifier_passed": 3,
+      "wilson95": [
+        0.0345998887,
+        0.2562108258
+      ]
+    }
+  },
+  "commands": [
+    [
+      "bench/harbor/run_tb.py",
+      "--config",
+      "build/codex/real/config.json",
+      "run",
+      "--max-pairs",
+      "30",
+      "--deadline",
+      "2026-12-11T08:46:00Z"
+    ]
+  ],
+  "git_sha": "b66e79a8f1911ba905967c7fa173091d6296e4c7",
+  "images": {
+    "build-cython-ext": [
+      "alexgshaw/build-cython-ext@sha256:3612a38fadb89a96f74a1a951fb0b0af734198fd160571eeaba6401593234594"
+    ],
+    "build-pov-ray": [
+      "alexgshaw/build-pov-ray@sha256:874baf49341e2853a15a9184e308c7eb632e97f434359fcff2891c6e5ca1b39b"
+    ],
+    "count-dataset-tokens": [
+      "alexgshaw/count-dataset-tokens@sha256:9c513c4ba342bd95be501f6f5eadd4806a2b18749c87c251615825100130232d"
+    ],
+    "dna-assembly": [
+      "alexgshaw/dna-assembly@sha256:d1adf6835f1dd91205ba70e452c699d0aea601010038e5617f370716efb50569"
+    ],
+    "extract-moves-from-video": [
+      "alexgshaw/extract-moves-from-video@sha256:14a9dcca7d08ce53c5a0ed9fbd663a996ef28f207c199ed69d9ccf6064f8b184"
+    ],
+    "feal-differential-cryptanalysis": [
+      "alexgshaw/feal-differential-cryptanalysis@sha256:bea93bafe9eab601ca58729f5735a13f8339f52055322d1cf840e3742b54a287"
+    ],
+    "financial-document-processor": [
+      "alexgshaw/financial-document-processor@sha256:ef6c9cfaaf14cdd200163008a188d5baa9f626f3bfb8d3e7d6f30c08518e6251"
+    ],
+    "fix-git": [
+      "alexgshaw/fix-git@sha256:61e431c00c58df652287aadce5457634d9f9330cfdd153ebdf2802df0d540119"
+    ],
+    "fix-ocaml-gc": [
+      "alexgshaw/fix-ocaml-gc@sha256:66a1e2293076c9ef27a118611b3089a6284fdf467fd4675592d0cce7d11e5b0b"
+    ],
+    "gcode-to-text": [
+      "alexgshaw/gcode-to-text@sha256:0979ef40c6a3e8c4e7ab5b6c2524c74625a84799e15cd45dd98dcf83b11efd4d"
+    ],
+    "git-leak-recovery": [
+      "alexgshaw/git-leak-recovery@sha256:62160e522a4238b8bcd522411ea97b5b200f811e5899d34947e66809bef7e586"
+    ],
+    "git-multibranch": [
+      "alexgshaw/git-multibranch@sha256:5bc449921c138295f6ddd8dca2977319fee2ce523811dbe56cec4ca663385fb5"
+    ],
+    "gpt2-codegolf": [
+      "alexgshaw/gpt2-codegolf@sha256:537e7bd26b02db5c761230515fa09dc05f89403c6737fbdae4b5793ebc2c7066"
+    ],
+    "headless-terminal": [
+      "alexgshaw/headless-terminal@sha256:eb7e209672bf6cef2785fafd9e13509b10626c327bcc2b37f5bf40ca83eaf3aa"
+    ],
+    "hf-model-inference": [
+      "alexgshaw/hf-model-inference@sha256:f96dd7d3c85c7257b404fd63ba8d24ced2478cd90232c20e297c372f953fa607"
+    ],
+    "log-summary-date-ranges": [
+      "alexgshaw/log-summary-date-ranges@sha256:cbeb6ba905c2fec294f16cd5e16e3ea7f2e04d38ac2484d51a11de262aa7dc51"
+    ],
+    "merge-diff-arc-agi-task": [
+      "alexgshaw/merge-diff-arc-agi-task@sha256:bfc2a235f2ceea64ffb1ffc5529c2acebf570bff61f3668f0e5669ef570c17d4"
+    ],
+    "mteb-leaderboard": [
+      "alexgshaw/mteb-leaderboard@sha256:968de9456bfc53728f7df0cb6c9ce33e17bd0e5563ddfe031e6ed2964965aecf"
+    ],
+    "mteb-retrieve": [
+      "alexgshaw/mteb-retrieve@sha256:99dd676a21fd3124b7b8164cd93e8f0c51f1fdab2f84a831c61049eff78d063d"
+    ],
+    "multi-source-data-merger": [
+      "alexgshaw/multi-source-data-merger@sha256:8b32782078ff7383a1b4e5d3cecca8ce287e30f50bb4c0e5db009a18064e666e"
+    ],
+    "nginx-request-logging": [
+      "alexgshaw/nginx-request-logging@sha256:693e64431a0dbf45952e8b91a298d54fd60247e501c6623fb8fa3ebc07fc3d3d"
+    ],
+    "openssl-selfsigned-cert": [
+      "alexgshaw/openssl-selfsigned-cert@sha256:4c948a4e630af2435ae0a19108fc0814a946ac2fa29a512469e0fc77b38c8c12"
+    ],
+    "overfull-hbox": [
+      "alexgshaw/overfull-hbox@sha256:67fe0ccc0ff2305d6fcb3652977d377b901bb7bd96904b6765835935574992e1"
+    ],
+    "polyglot-c-py": [
+      "alexgshaw/polyglot-c-py@sha256:0f1c3b7816d70cf5551573fd6aeef76893f2ae3000be2419997b6871b5d987ed"
+    ],
+    "query-optimize": [
+      "alexgshaw/query-optimize@sha256:28de7da87004eab5b29bd5eaf1823579bc5b73ccea4b80349a5623185770da14"
+    ],
+    "schemelike-metacircular-eval": [
+      "alexgshaw/schemelike-metacircular-eval@sha256:b485be38bf80d56c1a4cd9da95bbf7ec129dc03f6786b86c0525518a96f6d1db"
+    ],
+    "sparql-university": [
+      "alexgshaw/sparql-university@sha256:92fa4304e51167f9fb4466144eba33ef9272a7df0ac1cab9fc3986bccd1ab708"
+    ],
+    "torch-pipeline-parallelism": [
+      "alexgshaw/torch-pipeline-parallelism@sha256:3cb7b39d86f1704b20e668851da0b08b34b3270c01d583f136d65190984a8d1b"
+    ],
+    "train-fasttext": [
+      "alexgshaw/train-fasttext@sha256:3c77da9617e7fa577de04aef73fb1ac3114be32d7ffef72609c83929d842b157"
+    ],
+    "tune-mjcf": [
+      "alexgshaw/tune-mjcf@sha256:56c197739db2db79562384581fcc9d3d71e6c171bf052104b1a7ee0282e7c3cf"
+    ]
+  },
+  "label": "primary",
+  "ledger_usd": 3.4297668,
+  "mcnemar": {
+    "b": 0,
+    "c": 1,
+    "p": 1.0
+  },
+  "n": 30,
+  "not_run": [],
+  "oracle_not_run": [],
+  "prereg_sha256": "24bb111ce78cfd818e6c39b42e43d577f3f698aee393540945c024742bcb2be5",
+  "profile_sha256": "9d8cd97851778d6ee97fef634d17214d06426ffb74697921ce37e984282802e4",
+  "raw_output": "~/Desktop/holdfast-data/eval/terminal-bench/b34-20261209",
+  "secondary": {
+    "agents": {
+      "holdfast": {
+        "agent_seconds_median": 0.384527,
+        "agent_stop_reasons": {
+          "completed": 2,
+          "step_error": 25
+        },
+        "cap_hit_trials": 0,
+        "cap_refusals": 0,
+        "exception_types": {},
+        "fail_reasons": {
+          "agent_not_completed": 25,
+          "last_call_error": 23,
+          "no_valid_reward": 26
+        },
+        "model_refusals": 0,
+        "n": 27,
+        "passed": 1,
+        "stop_reasons": {
+          "end_turn": 2,
+          "max_tokens": 1,
+          "tool_use": 31
+        },
+        "tokens": {
+          "cache_read": 122574,
+          "cache_write": 47949,
+          "input": 78,
+          "output": 15624
+        },
+        "unsettled": {
+          "requests": 0,
+          "usd": 0
+        },
+        "usd_median": 0,
+        "usd_total": 0.2885259,
+        "verifier_passed": 1,
+        "wilson95": [
+          0.006568146,
+          0.1828346593
+        ]
+      },
+      "terminus2": {
+        "agent_seconds_median": 27.168038,
+        "cap_hit_trials": 0,
+        "cap_refusals": 0,
+        "exception_types": {
+          "PermissionDeniedError": 23
+        },
+        "fail_reasons": {
+          "exception": 23,
+          "last_call_error": 23,
+          "no_valid_reward": 25
+        },
+        "model_refusals": 103,
+        "n": 27,
+        "passed": 2,
+        "stop_reasons": {
+          "end_turn": 84,
+          "refusal": 103
+        },
+        "tokens": {
+          "cache_read": 2644180,
+          "cache_write": 102873,
+          "input": 748,
+          "output": 98521
+        },
+        "unsettled": {
+          "requests": 0,
+          "usd": 0
+        },
+        "usd_median": 0,
+        "usd_total": 1.5083065,
+        "verifier_passed": 2,
+        "wilson95": [
+          0.0205546541,
+          0.2336959268
+        ]
+      }
+    },
+    "label": "secondary",
+    "mcnemar": {
+      "b": 0,
+      "c": 1,
+      "p": 1.0
+    },
+    "n": 27,
+    "tasks": [
+      {
+        "holdfast": {
+          "agent_seconds": 0.457872,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "00-hf-model-inference-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 0,
+        "oracle_passed": true,
+        "task": "hf-model-inference",
+        "terminus2": {
+          "agent_seconds": 26.914085,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "00-hf-model-inference-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.313865,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "01-merge-diff-arc-agi-task-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 1,
+        "oracle_passed": true,
+        "task": "merge-diff-arc-agi-task",
+        "terminus2": {
+          "agent_seconds": 27.216146,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "01-merge-diff-arc-agi-task-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.285426,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "02-nginx-request-logging-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 2,
+        "oracle_passed": true,
+        "task": "nginx-request-logging",
+        "terminus2": {
+          "agent_seconds": 26.636351,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "02-nginx-request-logging-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.402814,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "03-query-optimize-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 3,
+        "oracle_passed": true,
+        "task": "query-optimize",
+        "terminus2": {
+          "agent_seconds": 27.070724,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "03-query-optimize-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.415874,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "04-headless-terminal-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 4,
+        "oracle_passed": true,
+        "task": "headless-terminal",
+        "terminus2": {
+          "agent_seconds": 27.652998,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "04-headless-terminal-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.484815,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "05-torch-pipeline-parallelism-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 5,
+        "oracle_passed": true,
+        "task": "torch-pipeline-parallelism",
+        "terminus2": {
+          "agent_seconds": 27.91157,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "05-torch-pipeline-parallelism-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 3.82885,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {
+            "tool_use": 3
+          },
+          "tokens": {
+            "cache_read": 2182,
+            "cache_write": 5118,
+            "input": 8,
+            "output": 278
+          },
+          "trial_id": "06-train-fasttext-holdfast-a1",
+          "usd": 0.0158092,
+          "verifier_passed": false
+        },
+        "index": 6,
+        "oracle_passed": true,
+        "task": "train-fasttext",
+        "terminus2": {
+          "agent_seconds": 1226.869711,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 2,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {
+            "end_turn": 20,
+            "refusal": 2
+          },
+          "tokens": {
+            "cache_read": 131914,
+            "cache_write": 10138,
+            "input": 88,
+            "output": 4568
+          },
+          "trial_id": "06-train-fasttext-terminus2-a1",
+          "usd": 0.0843924,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.384527,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "07-sparql-university-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 7,
+        "oracle_passed": true,
+        "task": "sparql-university",
+        "terminus2": {
+          "agent_seconds": 28.367663,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "07-sparql-university-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.269184,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "08-log-summary-date-ranges-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 8,
+        "oracle_passed": true,
+        "task": "log-summary-date-ranges",
+        "terminus2": {
+          "agent_seconds": 26.619904,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "08-log-summary-date-ranges-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.30302,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "11-feal-differential-cryptanalysis-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 11,
+        "oracle_passed": true,
+        "task": "feal-differential-cryptanalysis",
+        "terminus2": {
+          "agent_seconds": 430.20243,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 101,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {
+            "end_turn": 2,
+            "refusal": 101
+          },
+          "tokens": {
+            "cache_read": 2007646,
+            "cache_write": 24867,
+            "input": 412,
+            "output": 42353
+          },
+          "trial_id": "11-feal-differential-cryptanalysis-terminus2-a1",
+          "usd": 0.6872861,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 48.012861,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {
+            "max_tokens": 1,
+            "tool_use": 7
+          },
+          "tokens": {
+            "cache_read": 31047,
+            "cache_write": 14019,
+            "input": 18,
+            "output": 5018
+          },
+          "trial_id": "12-schemelike-metacircular-eval-holdfast-a1",
+          "usd": 0.0883682,
+          "verifier_passed": false
+        },
+        "index": 12,
+        "oracle_passed": true,
+        "task": "schemelike-metacircular-eval",
+        "terminus2": {
+          "agent_seconds": 481.196485,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [],
+          "model_refusals": 0,
+          "passed": true,
+          "reward": 1.0,
+          "stop_reasons": {
+            "end_turn": 19
+          },
+          "tokens": {
+            "cache_read": 267559,
+            "cache_write": 33057,
+            "input": 76,
+            "output": 26388
+          },
+          "trial_id": "12-schemelike-metacircular-eval-terminus2-a1",
+          "usd": 0.3734304,
+          "verifier_passed": true
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.403172,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "13-fix-git-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 13,
+        "oracle_passed": true,
+        "task": "fix-git",
+        "terminus2": {
+          "agent_seconds": 26.628014,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "13-fix-git-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.347799,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "14-gcode-to-text-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 14,
+        "oracle_passed": true,
+        "task": "gcode-to-text",
+        "terminus2": {
+          "agent_seconds": 26.747285,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "14-gcode-to-text-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 67.278346,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {
+            "tool_use": 6
+          },
+          "tokens": {
+            "cache_read": 17992,
+            "cache_write": 9947,
+            "input": 14,
+            "output": 6850
+          },
+          "trial_id": "15-dna-assembly-holdfast-a1",
+          "usd": 0.0951947,
+          "verifier_passed": false
+        },
+        "index": 15,
+        "oracle_passed": true,
+        "task": "dna-assembly",
+        "terminus2": {
+          "agent_seconds": 192.530382,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {
+            "end_turn": 10
+          },
+          "tokens": {
+            "cache_read": 69453,
+            "cache_write": 12578,
+            "input": 40,
+            "output": 16141
+          },
+          "trial_id": "15-dna-assembly-terminus2-a1",
+          "usd": 0.1998803,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.643297,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "17-extract-moves-from-video-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 17,
+        "oracle_passed": true,
+        "task": "extract-moves-from-video",
+        "terminus2": {
+          "agent_seconds": 27.527788,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "17-extract-moves-from-video-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.280253,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "18-openssl-selfsigned-cert-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 18,
+        "oracle_passed": true,
+        "task": "openssl-selfsigned-cert",
+        "terminus2": {
+          "agent_seconds": 26.882899,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "18-openssl-selfsigned-cert-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 40.452407,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [],
+          "model_refusals": 0,
+          "passed": true,
+          "reward": 1.0,
+          "stop_reasons": {
+            "end_turn": 1,
+            "tool_use": 10
+          },
+          "tokens": {
+            "cache_read": 61236,
+            "cache_write": 13734,
+            "input": 24,
+            "output": 1909
+          },
+          "trial_id": "19-build-pov-ray-holdfast-a1",
+          "usd": 0.0595966,
+          "verifier_passed": true
+        },
+        "index": 19,
+        "oracle_passed": true,
+        "task": "build-pov-ray",
+        "terminus2": {
+          "agent_seconds": 218.068738,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [],
+          "model_refusals": 0,
+          "passed": true,
+          "reward": 1.0,
+          "stop_reasons": {
+            "end_turn": 13
+          },
+          "tokens": {
+            "cache_read": 52578,
+            "cache_write": 8994,
+            "input": 52,
+            "output": 3081
+          },
+          "trial_id": "19-build-pov-ray-terminus2-a1",
+          "usd": 0.0586568,
+          "verifier_passed": true
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.307113,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "20-tune-mjcf-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 20,
+        "oracle_passed": true,
+        "task": "tune-mjcf",
+        "terminus2": {
+          "agent_seconds": 26.797754,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "20-tune-mjcf-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 19.130393,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {
+            "end_turn": 1,
+            "tool_use": 5
+          },
+          "tokens": {
+            "cache_read": 10117,
+            "cache_write": 5131,
+            "input": 14,
+            "output": 1569
+          },
+          "trial_id": "21-mteb-leaderboard-holdfast-a1",
+          "usd": 0.0295572,
+          "verifier_passed": false
+        },
+        "index": 21,
+        "oracle_passed": true,
+        "task": "mteb-leaderboard",
+        "terminus2": {
+          "agent_seconds": 613.238476,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {
+            "end_turn": 20
+          },
+          "tokens": {
+            "cache_read": 115030,
+            "cache_write": 13239,
+            "input": 80,
+            "output": 5990
+          },
+          "trial_id": "21-mteb-leaderboard-terminus2-a1",
+          "usd": 0.1046605,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.3,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "22-overfull-hbox-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 22,
+        "oracle_passed": true,
+        "task": "overfull-hbox",
+        "terminus2": {
+          "agent_seconds": 27.168038,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "22-overfull-hbox-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.340258,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "23-git-leak-recovery-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 23,
+        "oracle_passed": true,
+        "task": "git-leak-recovery",
+        "terminus2": {
+          "agent_seconds": 32.146409,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "23-git-leak-recovery-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 2.368625,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "24-multi-source-data-merger-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 24,
+        "oracle_passed": true,
+        "task": "multi-source-data-merger",
+        "terminus2": {
+          "agent_seconds": 26.783749,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "24-multi-source-data-merger-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.340542,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "25-gpt2-codegolf-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 25,
+        "oracle_passed": true,
+        "task": "gpt2-codegolf",
+        "terminus2": {
+          "agent_seconds": 26.985373,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "25-gpt2-codegolf-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.362025,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "26-polyglot-c-py-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 26,
+        "oracle_passed": true,
+        "task": "polyglot-c-py",
+        "terminus2": {
+          "agent_seconds": 27.027568,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "26-polyglot-c-py-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.29815,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "27-count-dataset-tokens-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 27,
+        "oracle_passed": true,
+        "task": "count-dataset-tokens",
+        "terminus2": {
+          "agent_seconds": 26.839079,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "27-count-dataset-tokens-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.43681,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "28-financial-document-processor-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 28,
+        "oracle_passed": true,
+        "task": "financial-document-processor",
+        "terminus2": {
+          "agent_seconds": 28.243755,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "28-financial-document-processor-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      },
+      {
+        "holdfast": {
+          "agent_seconds": 0.319322,
+          "cap_refusals": 0,
+          "exception_type": null,
+          "fail_reasons": [
+            "agent_not_completed",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": 0.0,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "29-mteb-retrieve-holdfast-a1",
+          "usd": 0,
+          "verifier_passed": false
+        },
+        "index": 29,
+        "oracle_passed": true,
+        "task": "mteb-retrieve",
+        "terminus2": {
+          "agent_seconds": 26.872191,
+          "cap_refusals": 0,
+          "exception_type": "PermissionDeniedError",
+          "fail_reasons": [
+            "exception",
+            "last_call_error",
+            "no_valid_reward"
+          ],
+          "model_refusals": 0,
+          "passed": false,
+          "reward": null,
+          "stop_reasons": {},
+          "tokens": {
+            "cache_read": 0,
+            "cache_write": 0,
+            "input": 0,
+            "output": 0
+          },
+          "trial_id": "29-mteb-retrieve-terminus2-a1",
+          "usd": 0,
+          "verifier_passed": false
+        }
+      }
+    ]
+  },
+  "selection_sha256": "1a4a7ecd9ed4c044778dc8a253ea4c9eb746164561bd0ec32824659e1db97233",
+  "stop": null,
+  "tasks": [
+    {
+      "holdfast": {
+        "agent_seconds": 0.457872,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "00-hf-model-inference-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 0,
+      "oracle_passed": true,
+      "task": "hf-model-inference",
+      "terminus2": {
+        "agent_seconds": 26.914085,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "00-hf-model-inference-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.313865,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "01-merge-diff-arc-agi-task-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 1,
+      "oracle_passed": true,
+      "task": "merge-diff-arc-agi-task",
+      "terminus2": {
+        "agent_seconds": 27.216146,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "01-merge-diff-arc-agi-task-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.285426,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "02-nginx-request-logging-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 2,
+      "oracle_passed": true,
+      "task": "nginx-request-logging",
+      "terminus2": {
+        "agent_seconds": 26.636351,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "02-nginx-request-logging-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.402814,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "03-query-optimize-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 3,
+      "oracle_passed": true,
+      "task": "query-optimize",
+      "terminus2": {
+        "agent_seconds": 27.070724,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "03-query-optimize-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.415874,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "04-headless-terminal-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 4,
+      "oracle_passed": true,
+      "task": "headless-terminal",
+      "terminus2": {
+        "agent_seconds": 27.652998,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "04-headless-terminal-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.484815,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "05-torch-pipeline-parallelism-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 5,
+      "oracle_passed": true,
+      "task": "torch-pipeline-parallelism",
+      "terminus2": {
+        "agent_seconds": 27.91157,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "05-torch-pipeline-parallelism-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 3.82885,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {
+          "tool_use": 3
+        },
+        "tokens": {
+          "cache_read": 2182,
+          "cache_write": 5118,
+          "input": 8,
+          "output": 278
+        },
+        "trial_id": "06-train-fasttext-holdfast-a1",
+        "usd": 0.0158092,
+        "verifier_passed": false
+      },
+      "index": 6,
+      "oracle_passed": true,
+      "task": "train-fasttext",
+      "terminus2": {
+        "agent_seconds": 1226.869711,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 2,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {
+          "end_turn": 20,
+          "refusal": 2
+        },
+        "tokens": {
+          "cache_read": 131914,
+          "cache_write": 10138,
+          "input": 88,
+          "output": 4568
+        },
+        "trial_id": "06-train-fasttext-terminus2-a1",
+        "usd": 0.0843924,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.384527,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "07-sparql-university-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 7,
+      "oracle_passed": true,
+      "task": "sparql-university",
+      "terminus2": {
+        "agent_seconds": 28.367663,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "07-sparql-university-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.269184,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "08-log-summary-date-ranges-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 8,
+      "oracle_passed": true,
+      "task": "log-summary-date-ranges",
+      "terminus2": {
+        "agent_seconds": 26.619904,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "08-log-summary-date-ranges-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.411728,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "09-build-cython-ext-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 9,
+      "oracle_passed": false,
+      "task": "build-cython-ext",
+      "terminus2": {
+        "agent_seconds": 26.697398,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "09-build-cython-ext-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 320.524621,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [],
+        "model_refusals": 0,
+        "passed": true,
+        "reward": 1.0,
+        "stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 13
+        },
+        "tokens": {
+          "cache_read": 93278,
+          "cache_write": 15489,
+          "input": 30,
+          "output": 3041
+        },
+        "trial_id": "10-fix-ocaml-gc-holdfast-a1",
+        "usd": 0.0785203,
+        "verifier_passed": true
+      },
+      "index": 10,
+      "oracle_passed": false,
+      "task": "fix-ocaml-gc",
+      "terminus2": {
+        "agent_seconds": 502.713133,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [],
+        "model_refusals": 0,
+        "passed": true,
+        "reward": 1.0,
+        "stop_reasons": {
+          "end_turn": 20
+        },
+        "tokens": {
+          "cache_read": 200265,
+          "cache_write": 19058,
+          "input": 80,
+          "output": 4448
+        },
+        "trial_id": "10-fix-ocaml-gc-terminus2-a1",
+        "usd": 0.1123115,
+        "verifier_passed": true
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.30302,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "11-feal-differential-cryptanalysis-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 11,
+      "oracle_passed": true,
+      "task": "feal-differential-cryptanalysis",
+      "terminus2": {
+        "agent_seconds": 430.20243,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 101,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {
+          "end_turn": 2,
+          "refusal": 101
+        },
+        "tokens": {
+          "cache_read": 2007646,
+          "cache_write": 24867,
+          "input": 412,
+          "output": 42353
+        },
+        "trial_id": "11-feal-differential-cryptanalysis-terminus2-a1",
+        "usd": 0.6872861,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 48.012861,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {
+          "max_tokens": 1,
+          "tool_use": 7
+        },
+        "tokens": {
+          "cache_read": 31047,
+          "cache_write": 14019,
+          "input": 18,
+          "output": 5018
+        },
+        "trial_id": "12-schemelike-metacircular-eval-holdfast-a1",
+        "usd": 0.0883682,
+        "verifier_passed": false
+      },
+      "index": 12,
+      "oracle_passed": true,
+      "task": "schemelike-metacircular-eval",
+      "terminus2": {
+        "agent_seconds": 481.196485,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [],
+        "model_refusals": 0,
+        "passed": true,
+        "reward": 1.0,
+        "stop_reasons": {
+          "end_turn": 19
+        },
+        "tokens": {
+          "cache_read": 267559,
+          "cache_write": 33057,
+          "input": 76,
+          "output": 26388
+        },
+        "trial_id": "12-schemelike-metacircular-eval-terminus2-a1",
+        "usd": 0.3734304,
+        "verifier_passed": true
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.403172,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "13-fix-git-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 13,
+      "oracle_passed": true,
+      "task": "fix-git",
+      "terminus2": {
+        "agent_seconds": 26.628014,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "13-fix-git-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.347799,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "14-gcode-to-text-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 14,
+      "oracle_passed": true,
+      "task": "gcode-to-text",
+      "terminus2": {
+        "agent_seconds": 26.747285,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "14-gcode-to-text-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 67.278346,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {
+          "tool_use": 6
+        },
+        "tokens": {
+          "cache_read": 17992,
+          "cache_write": 9947,
+          "input": 14,
+          "output": 6850
+        },
+        "trial_id": "15-dna-assembly-holdfast-a1",
+        "usd": 0.0951947,
+        "verifier_passed": false
+      },
+      "index": 15,
+      "oracle_passed": true,
+      "task": "dna-assembly",
+      "terminus2": {
+        "agent_seconds": 192.530382,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {
+          "end_turn": 10
+        },
+        "tokens": {
+          "cache_read": 69453,
+          "cache_write": 12578,
+          "input": 40,
+          "output": 16141
+        },
+        "trial_id": "15-dna-assembly-terminus2-a1",
+        "usd": 0.1998803,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.29654,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "16-git-multibranch-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 16,
+      "oracle_passed": false,
+      "task": "git-multibranch",
+      "terminus2": {
+        "agent_seconds": 26.830135,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "16-git-multibranch-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.643297,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "17-extract-moves-from-video-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 17,
+      "oracle_passed": true,
+      "task": "extract-moves-from-video",
+      "terminus2": {
+        "agent_seconds": 27.527788,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "17-extract-moves-from-video-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.280253,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "18-openssl-selfsigned-cert-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 18,
+      "oracle_passed": true,
+      "task": "openssl-selfsigned-cert",
+      "terminus2": {
+        "agent_seconds": 26.882899,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "18-openssl-selfsigned-cert-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 40.452407,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [],
+        "model_refusals": 0,
+        "passed": true,
+        "reward": 1.0,
+        "stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 10
+        },
+        "tokens": {
+          "cache_read": 61236,
+          "cache_write": 13734,
+          "input": 24,
+          "output": 1909
+        },
+        "trial_id": "19-build-pov-ray-holdfast-a1",
+        "usd": 0.0595966,
+        "verifier_passed": true
+      },
+      "index": 19,
+      "oracle_passed": true,
+      "task": "build-pov-ray",
+      "terminus2": {
+        "agent_seconds": 218.068738,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [],
+        "model_refusals": 0,
+        "passed": true,
+        "reward": 1.0,
+        "stop_reasons": {
+          "end_turn": 13
+        },
+        "tokens": {
+          "cache_read": 52578,
+          "cache_write": 8994,
+          "input": 52,
+          "output": 3081
+        },
+        "trial_id": "19-build-pov-ray-terminus2-a1",
+        "usd": 0.0586568,
+        "verifier_passed": true
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.307113,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "20-tune-mjcf-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 20,
+      "oracle_passed": true,
+      "task": "tune-mjcf",
+      "terminus2": {
+        "agent_seconds": 26.797754,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "20-tune-mjcf-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 19.130393,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 5
+        },
+        "tokens": {
+          "cache_read": 10117,
+          "cache_write": 5131,
+          "input": 14,
+          "output": 1569
+        },
+        "trial_id": "21-mteb-leaderboard-holdfast-a1",
+        "usd": 0.0295572,
+        "verifier_passed": false
+      },
+      "index": 21,
+      "oracle_passed": true,
+      "task": "mteb-leaderboard",
+      "terminus2": {
+        "agent_seconds": 613.238476,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {
+          "end_turn": 20
+        },
+        "tokens": {
+          "cache_read": 115030,
+          "cache_write": 13239,
+          "input": 80,
+          "output": 5990
+        },
+        "trial_id": "21-mteb-leaderboard-terminus2-a1",
+        "usd": 0.1046605,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.3,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "22-overfull-hbox-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 22,
+      "oracle_passed": true,
+      "task": "overfull-hbox",
+      "terminus2": {
+        "agent_seconds": 27.168038,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "22-overfull-hbox-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.340258,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "23-git-leak-recovery-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 23,
+      "oracle_passed": true,
+      "task": "git-leak-recovery",
+      "terminus2": {
+        "agent_seconds": 32.146409,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "23-git-leak-recovery-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 2.368625,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "24-multi-source-data-merger-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 24,
+      "oracle_passed": true,
+      "task": "multi-source-data-merger",
+      "terminus2": {
+        "agent_seconds": 26.783749,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "24-multi-source-data-merger-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.340542,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "25-gpt2-codegolf-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 25,
+      "oracle_passed": true,
+      "task": "gpt2-codegolf",
+      "terminus2": {
+        "agent_seconds": 26.985373,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "25-gpt2-codegolf-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.362025,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "26-polyglot-c-py-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 26,
+      "oracle_passed": true,
+      "task": "polyglot-c-py",
+      "terminus2": {
+        "agent_seconds": 27.027568,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "26-polyglot-c-py-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.29815,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "27-count-dataset-tokens-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 27,
+      "oracle_passed": true,
+      "task": "count-dataset-tokens",
+      "terminus2": {
+        "agent_seconds": 26.839079,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "27-count-dataset-tokens-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.43681,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "28-financial-document-processor-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 28,
+      "oracle_passed": true,
+      "task": "financial-document-processor",
+      "terminus2": {
+        "agent_seconds": 28.243755,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "28-financial-document-processor-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    },
+    {
+      "holdfast": {
+        "agent_seconds": 0.319322,
+        "cap_refusals": 0,
+        "exception_type": null,
+        "fail_reasons": [
+          "agent_not_completed",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": 0.0,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "29-mteb-retrieve-holdfast-a1",
+        "usd": 0,
+        "verifier_passed": false
+      },
+      "index": 29,
+      "oracle_passed": true,
+      "task": "mteb-retrieve",
+      "terminus2": {
+        "agent_seconds": 26.872191,
+        "cap_refusals": 0,
+        "exception_type": "PermissionDeniedError",
+        "fail_reasons": [
+          "exception",
+          "last_call_error",
+          "no_valid_reward"
+        ],
+        "model_refusals": 0,
+        "passed": false,
+        "reward": null,
+        "stop_reasons": {},
+        "tokens": {
+          "cache_read": 0,
+          "cache_write": 0,
+          "input": 0,
+          "output": 0
+        },
+        "trial_id": "29-mteb-retrieve-terminus2-a1",
+        "usd": 0,
+        "verifier_passed": false
+      }
+    }
+  ]
+}

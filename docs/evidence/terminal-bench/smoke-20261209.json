@@ -1,0 +1,512 @@
+{
+  "budget_usd": 60,
+  "description": "Development runs before preregistration, through bench/harbor/run_tb.py (claude-sonnet-5-5, effort medium set by the proxy; Holdfast: profile C4-compact, temperature 1.0, step API max_tokens 4096). Rounds r1 and r2 (2026-12-09): Holdfast only, first 5 terminal-bench-2 tasks in name order; r1 used the first agent prompt, r2 added the 4096-token note to the Holdfast system prompt and stopped after one task when the host was needed by another measurement. Round t2 (2026-12-10): Terminus 2 on two tasks outside the sample. Round rehearsal (2026-12-10): `run` end to end with two pairs at once (oracle, Holdfast, Terminus 2) on the same two tasks, in a separate output directory with the same ledger. Rounds r3 (Holdfast) and t3 (Terminus 2) (2026-12-10): one task outside the sample each, after the proxy, the process handling and the pass rule were changed. Round rehearsal_r3 (2026-12-10): the same two tasks again through `run` and `oracle-sample`, after the oracles were moved behind the pairs and the disk rule was added. It used the trial ids of the first rehearsal in the same ledger; its spend and tokens here count only its own requests. Round r4 (2026-12-10): Holdfast on one task outside the sample, after the proxy's stream reader was changed. All this spend counts against the USD 60 budget. None of these trials is part of the comparison.",
+  "findings": [
+    "adaptive-rejection-sampler failed in both rounds: after two tool calls, five consecutive calls stopped at max_tokens 4096 with a partial tool_use, and Holdfast ended the step with MODEL_FAILED. The prompt note did not change this. The 4096 cap is the Holdfast step API's own limit and is kept for the comparison (preregistered).",
+    "break-filter-js-from-html failed at step 0: the API refused the request (stop_reason refusal, cyber safeguards).",
+    "bn-fit-modify, build-cython-ext and build-pmars passed. The oracle failed build-cython-ext and build-pmars on 2026-12-09 (oracle-check-20261209.json), so an agent can pass a task whose reference solution has drifted.",
+    "Terminus 2 runs through the proxy unchanged: all its requests returned 200 and used its own cache breakpoints. It failed cancel-async-tasks in round t2 and passed it in both rehearsals, and it passed bn-fit-modify in three rounds and failed it in rehearsal_r3, so one trial per task is a noisy measure.",
+    "build-cython-ext is also in the 30-task comparison sample."
+  ],
+  "harbor_version": "0.28.0",
+  "in_comparison_sample": [
+    "build-cython-ext"
+  ],
+  "ledger_total_usd_at_write": 1.4421026,
+  "probe_notes": {
+    "compat": "Three one-call probes: temperature 1 with no thinking parameter, assistant tool_use history without thinking blocks, and a block-level cache_control. All returned 200.",
+    "diag-break-filter-js-from-html": "The first request of this task (instruction, Holdfast system prompt and bash tool) returned stop_reason refusal with category cyber, twice. The same model serves Terminus 2, so the refusal applies to both agents."
+  },
+  "probes_usd": {
+    "compat-block_cache_control": 8e-05,
+    "compat-plain_t1": 7.6e-05,
+    "compat-tool_history_no_thinking": 0.001162,
+    "diag-break-filter-js-from-html": 0.003411
+  },
+  "raw_output": "~/Desktop/holdfast-data/eval/terminal-bench/b34-20261209",
+  "raw_output_rehearsal": "~/Desktop/holdfast-data/eval/terminal-bench/b34-rehearsal-20261210",
+  "raw_output_rehearsal_r3": "~/Desktop/holdfast-data/eval/terminal-bench/b34-rehearsal-r3-20261210",
+  "reserve_usd": 1,
+  "rounds": {
+    "r1": [
+      {
+        "agent_seconds": 290.189886,
+        "holdfast_error": "HOLDFAST_REQUEST_FAILED",
+        "holdfast_stop_reason": "step_error",
+        "passed": false,
+        "proxy_usd": 0.2241614,
+        "reward": 0.0,
+        "step_error_code": null,
+        "steps": 2,
+        "task": "adaptive-rejection-sampler",
+        "tool_calls": 2,
+        "trial_id": "smoke-adaptive-rejection-sampler-a1",
+        "upstream_stop_reasons": {
+          "not_recorded": 8
+        },
+        "usage": {
+          "cache_creation_input_tokens": 5789,
+          "cache_read_input_tokens": 18729,
+          "input_tokens": 18,
+          "output_tokens": 20778
+        }
+      },
+      {
+        "agent_seconds": 14.916085,
+        "holdfast_error": null,
+        "holdfast_stop_reason": "completed",
+        "passed": true,
+        "proxy_usd": 0.0327188,
+        "reward": 1.0,
+        "step_error_code": null,
+        "steps": 5,
+        "task": "bn-fit-modify",
+        "tool_calls": 4,
+        "trial_id": "smoke-bn-fit-modify-a1",
+        "upstream_stop_reasons": {
+          "not_recorded": 6
+        },
+        "usage": {
+          "cache_creation_input_tokens": 6101,
+          "cache_read_input_tokens": 11583,
+          "input_tokens": 14,
+          "output_tokens": 1628
+        }
+      },
+      {
+        "agent_seconds": 1.717497,
+        "holdfast_error": "HOLDFAST_REQUEST_FAILED",
+        "holdfast_stop_reason": "step_error",
+        "passed": false,
+        "proxy_usd": 0.004803,
+        "reward": 0.0,
+        "step_error_code": null,
+        "steps": 0,
+        "task": "break-filter-js-from-html",
+        "tool_calls": 0,
+        "trial_id": "smoke-break-filter-js-from-html-a1",
+        "upstream_stop_reasons": {
+          "not_recorded": 1
+        },
+        "usage": {
+          "cache_creation_input_tokens": 1918,
+          "cache_read_input_tokens": 0,
+          "input_tokens": 4,
+          "output_tokens": 0
+        }
+      },
+      {
+        "agent_seconds": 95.523166,
+        "holdfast_error": null,
+        "holdfast_stop_reason": "completed",
+        "passed": true,
+        "proxy_usd": 0.1057324,
+        "reward": 1.0,
+        "step_error_code": null,
+        "steps": 18,
+        "task": "build-cython-ext",
+        "tool_calls": 17,
+        "trial_id": "smoke-build-cython-ext-a1",
+        "upstream_stop_reasons": {
+          "not_recorded": 16
+        },
+        "usage": {
+          "cache_creation_input_tokens": 18467,
+          "cache_read_input_tokens": 131169,
+          "input_tokens": 34,
+          "output_tokens": 4638
+        }
+      },
+      {
+        "agent_seconds": 33.387577,
+        "holdfast_error": null,
+        "holdfast_stop_reason": "completed",
+        "passed": true,
+        "proxy_usd": 0.0357143,
+        "reward": 1.0,
+        "step_error_code": null,
+        "steps": 10,
+        "task": "build-pmars",
+        "tool_calls": 9,
+        "trial_id": "smoke-build-pmars-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 8
+        },
+        "usage": {
+          "cache_creation_input_tokens": 6944,
+          "cache_read_input_tokens": 22843,
+          "input_tokens": 20,
+          "output_tokens": 1603
+        }
+      }
+    ],
+    "r2": [
+      {
+        "agent_seconds": 246.029731,
+        "holdfast_error": "HOLDFAST_REQUEST_FAILED",
+        "holdfast_stop_reason": "step_error",
+        "passed": false,
+        "proxy_usd": 0.2248321,
+        "reward": 0.0,
+        "step_error_code": "MODEL_FAILED",
+        "steps": 2,
+        "task": "adaptive-rejection-sampler",
+        "tool_calls": 2,
+        "trial_id": "smoke-r2-adaptive-rejection-sampler-a1",
+        "upstream_stop_reasons": {
+          "max_tokens": 5,
+          "tool_use": 3
+        },
+        "usage": {
+          "cache_creation_input_tokens": 5932,
+          "cache_read_input_tokens": 19161,
+          "input_tokens": 18,
+          "output_tokens": 20805
+        }
+      }
+    ],
+    "r3": [
+      {
+        "agent": "holdfast",
+        "agent_seconds": 16.150918,
+        "exception_type": null,
+        "holdfast_stop_reason": "completed",
+        "passed": true,
+        "proxy_usd": 0.0323047,
+        "reward": 1.0,
+        "step_error_code": null,
+        "steps": 5,
+        "task": "bn-fit-modify",
+        "tool_calls": 4,
+        "trial_id": "smoke-r3-bn-fit-modify-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 5
+        },
+        "usage": {
+          "cache_creation_input_tokens": 6217,
+          "cache_read_input_tokens": 11842,
+          "input_tokens": 14,
+          "output_tokens": 1555
+        }
+      }
+    ],
+    "r4": [
+      {
+        "agent": "holdfast",
+        "agent_seconds": 24.497964,
+        "exception_type": null,
+        "fail_reasons": [],
+        "holdfast_stop_reason": "completed",
+        "passed": true,
+        "proxy_usd": 0.0384715,
+        "reward": 1.0,
+        "step_error_code": null,
+        "steps": 6,
+        "task": "bn-fit-modify",
+        "tool_calls": 5,
+        "trial_id": "smoke-r4-bn-fit-modify-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 6
+        },
+        "usage": {
+          "cache_creation_input_tokens": 6769,
+          "cache_read_input_tokens": 15670,
+          "input_tokens": 16,
+          "output_tokens": 1995
+        },
+        "verifier_passed": true
+      }
+    ],
+    "rehearsal": [
+      {
+        "agent": "oracle",
+        "agent_seconds": 0.254828,
+        "exception_type": null,
+        "passed": true,
+        "reward": 1.0,
+        "task": "cancel-async-tasks",
+        "trial_id": "00-cancel-async-tasks-oracle-a1"
+      },
+      {
+        "agent": "oracle",
+        "agent_seconds": 18.020178,
+        "exception_type": null,
+        "passed": true,
+        "reward": 1.0,
+        "task": "bn-fit-modify",
+        "trial_id": "01-bn-fit-modify-oracle-a1"
+      },
+      {
+        "agent": "holdfast",
+        "agent_seconds": 9.44978,
+        "exception_type": null,
+        "holdfast_stop_reason": "completed",
+        "passed": true,
+        "proxy_usd": 0.0233339,
+        "reward": 1.0,
+        "step_error_code": null,
+        "steps": 2,
+        "task": "cancel-async-tasks",
+        "tool_calls": 1,
+        "trial_id": "00-cancel-async-tasks-holdfast-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 2
+        },
+        "usage": {
+          "cache_creation_input_tokens": 4792,
+          "cache_read_input_tokens": 2279,
+          "input_tokens": 8,
+          "output_tokens": 1111
+        }
+      },
+      {
+        "agent": "terminus2",
+        "agent_seconds": 12.937322,
+        "exception_type": null,
+        "passed": true,
+        "proxy_usd": 0.0189991,
+        "reward": 1.0,
+        "task": "cancel-async-tasks",
+        "trial_id": "00-cancel-async-tasks-terminus2-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 2
+        },
+        "usage": {
+          "cache_creation_input_tokens": 2286,
+          "cache_read_input_tokens": 1181,
+          "input_tokens": 8,
+          "output_tokens": 1315
+        }
+      },
+      {
+        "agent": "terminus2",
+        "agent_seconds": 129.600974,
+        "exception_type": null,
+        "passed": true,
+        "proxy_usd": 0.0469144,
+        "reward": 1.0,
+        "task": "bn-fit-modify",
+        "trial_id": "01-bn-fit-modify-terminus2-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 7
+        },
+        "usage": {
+          "cache_creation_input_tokens": 5732,
+          "cache_read_input_tokens": 15784,
+          "input_tokens": 28,
+          "output_tokens": 3095
+        }
+      },
+      {
+        "agent": "holdfast",
+        "agent_seconds": 15.737044,
+        "exception_type": null,
+        "holdfast_stop_reason": "completed",
+        "passed": true,
+        "proxy_usd": 0.0354161,
+        "reward": 1.0,
+        "step_error_code": null,
+        "steps": 6,
+        "task": "bn-fit-modify",
+        "tool_calls": 5,
+        "trial_id": "01-bn-fit-modify-holdfast-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 6
+        },
+        "usage": {
+          "cache_creation_input_tokens": 6479,
+          "cache_read_input_tokens": 15566,
+          "input_tokens": 16,
+          "output_tokens": 1763
+        }
+      }
+    ],
+    "rehearsal_r3": [
+      {
+        "agent": "holdfast",
+        "agent_seconds": 8.292915,
+        "exception_type": null,
+        "fail_reasons": [],
+        "holdfast_stop_reason": "completed",
+        "passed": true,
+        "proxy_usd": 0.0219443,
+        "reward": 1.0,
+        "step_error_code": null,
+        "steps": 2,
+        "task": "cancel-async-tasks",
+        "tool_calls": 1,
+        "trial_id": "00-cancel-async-tasks-holdfast-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 2
+        },
+        "usage": {
+          "cache_creation_input_tokens": 4748,
+          "cache_read_input_tokens": 2283,
+          "input_tokens": 8,
+          "output_tokens": 983
+        },
+        "verifier_passed": true
+      },
+      {
+        "agent": "terminus2",
+        "agent_seconds": 29.461889,
+        "exception_type": null,
+        "fail_reasons": [],
+        "passed": true,
+        "proxy_usd": 0.0386074,
+        "reward": 1.0,
+        "task": "cancel-async-tasks",
+        "trial_id": "00-cancel-async-tasks-terminus2-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 5
+        },
+        "usage": {
+          "cache_creation_input_tokens": 3982,
+          "cache_read_input_tokens": 9824,
+          "input_tokens": 20,
+          "output_tokens": 2763
+        },
+        "verifier_passed": true
+      },
+      {
+        "agent": "terminus2",
+        "agent_seconds": 235.236137,
+        "exception_type": null,
+        "fail_reasons": [
+          "no_valid_reward"
+        ],
+        "passed": false,
+        "proxy_usd": 0.2052141,
+        "reward": 0.0,
+        "task": "bn-fit-modify",
+        "trial_id": "01-bn-fit-modify-terminus2-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 9
+        },
+        "usage": {
+          "cache_creation_input_tokens": 12319,
+          "cache_read_input_tokens": 62046,
+          "input_tokens": 36,
+          "output_tokens": 16814
+        },
+        "verifier_passed": false
+      },
+      {
+        "agent": "holdfast",
+        "agent_seconds": 29.794547,
+        "exception_type": null,
+        "fail_reasons": [],
+        "holdfast_stop_reason": "completed",
+        "passed": true,
+        "proxy_usd": 0.0448728,
+        "reward": 1.0,
+        "step_error_code": null,
+        "steps": 8,
+        "task": "bn-fit-modify",
+        "tool_calls": 7,
+        "trial_id": "01-bn-fit-modify-holdfast-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 1,
+          "tool_use": 8
+        },
+        "usage": {
+          "cache_creation_input_tokens": 7284,
+          "cache_read_input_tokens": 23528,
+          "input_tokens": 20,
+          "output_tokens": 2427
+        },
+        "verifier_passed": true
+      },
+      {
+        "agent": "oracle",
+        "agent_seconds": 0.227239,
+        "exception_type": null,
+        "fail_reasons": [],
+        "passed": true,
+        "reward": 1.0,
+        "task": "cancel-async-tasks",
+        "trial_id": "00-cancel-async-tasks-oracle-a1",
+        "verifier_passed": true
+      },
+      {
+        "agent": "oracle",
+        "agent_seconds": 16.160935,
+        "exception_type": null,
+        "fail_reasons": [],
+        "passed": true,
+        "reward": 1.0,
+        "task": "bn-fit-modify",
+        "trial_id": "01-bn-fit-modify-oracle-a1",
+        "verifier_passed": true
+      }
+    ],
+    "t2": [
+      {
+        "agent": "terminus2",
+        "agent_seconds": 158.932419,
+        "exception_type": null,
+        "passed": true,
+        "proxy_usd": 0.0490261,
+        "reward": 1.0,
+        "task": "bn-fit-modify",
+        "trial_id": "smoke-t2-bn-fit-modify-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 9
+        },
+        "usage": {
+          "cache_creation_input_tokens": 6384,
+          "cache_read_input_tokens": 22341,
+          "input_tokens": 36,
+          "output_tokens": 3076
+        }
+      },
+      {
+        "agent": "terminus2",
+        "agent_seconds": 23.839787,
+        "exception_type": null,
+        "passed": false,
+        "proxy_usd": 0.0280072,
+        "reward": 0.0,
+        "task": "cancel-async-tasks",
+        "trial_id": "smoke-t2-cancel-async-tasks-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 5
+        },
+        "usage": {
+          "cache_creation_input_tokens": 3555,
+          "cache_read_input_tokens": 9597,
+          "input_tokens": 20,
+          "output_tokens": 1812
+        }
+      }
+    ],
+    "t3": [
+      {
+        "agent": "terminus2",
+        "agent_seconds": 207.192541,
+        "exception_type": null,
+        "passed": true,
+        "proxy_usd": 0.2263,
+        "reward": 1.0,
+        "task": "bn-fit-modify",
+        "trial_id": "smoke-t3-bn-fit-modify-a1",
+        "upstream_stop_reasons": {
+          "end_turn": 10
+        },
+        "usage": {
+          "cache_creation_input_tokens": 16624,
+          "cache_read_input_tokens": 107900,
+          "input_tokens": 40,
+          "output_tokens": 17387
+        }
+      }
+    ]
+  },
+  "trial_cap_usd": 2.5
+}
