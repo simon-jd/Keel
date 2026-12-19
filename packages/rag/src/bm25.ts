@@ -140,8 +140,45 @@ export function createBm25(docs: { id: string; text: string }[], params: { k1: n
         const idf = Math.log(1 + (n - list.length + 0.5) / (list.length + 0.5));
         for (const { doc, tf } of list) scores.set(doc, (scores.get(doc) ?? 0) + idf * tf / (tf + norm[doc]!));
       }
-      return [...scores].map(([doc, score]) => ({ id: docs[doc]!.id, score }))
-        .sort((x, y) => y.score - x.score || (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)).slice(0, k);
+      return topHits(scores, docs, k);
     },
   };
+}
+
+function rank(a: Hit, b: Hit): number {
+  return b.score - a.score || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+// The worst retained hit stays at the root. Preserve slice(0, k) for fractional
+// and negative cutoffs, and use the same tie-break at admission and output.
+function topHits(scores: Map<number, number>, docs: { id: string }[], k: number): Hit[] {
+  const end = k === undefined ? scores.size : Math.trunc(k) || 0;
+  const limit = end < 0 ? Math.max(0, scores.size + end) : Math.min(end, scores.size);
+  if (!limit) return [];
+  const heap: Hit[] = [];
+  for (const [doc, score] of scores) {
+    if (heap.length === limit && score < heap[0]!.score) continue;
+    const hit = { id: docs[doc]!.id, score };
+    if (heap.length < limit) {
+      let pos = heap.length;
+      while (pos > 0) {
+        const parent = (pos - 1) >>> 1;
+        if (rank(hit, heap[parent]!) <= 0) break;
+        heap[pos] = heap[parent]!;
+        pos = parent;
+      }
+      heap[pos] = hit;
+    } else if (rank(hit, heap[0]!) < 0) {
+      let pos = 0;
+      while (2 * pos + 1 < limit) {
+        let child = 2 * pos + 1;
+        if (child + 1 < limit && rank(heap[child + 1]!, heap[child]!) > 0) child++;
+        if (rank(heap[child]!, hit) <= 0) break;
+        heap[pos] = heap[child]!;
+        pos = child;
+      }
+      heap[pos] = hit;
+    }
+  }
+  return heap.sort(rank);
 }
