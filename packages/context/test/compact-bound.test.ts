@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
+import { setImmediate as yieldToLoop } from 'node:timers/promises';
 import { expect, test } from 'vitest';
 import type { ChatRequest, Message, ModelClient, ToolDef } from '../../models/src/types.js';
 import { canonical } from '../../runtime/src/actions.js';
@@ -486,6 +487,9 @@ test('a compacted request fits the window with the reserve whenever the item-fre
   for (const profile of compactLayouts()) {
     const stableSystem = profile.systemPrompt ? stable : '';
     for (const [name, count] of Object.entries(tokenizers)) {
+      // Let the Vitest worker acknowledge progress between independent sweeps.
+      // Each sweep below still checks every distance with the same tokenizer.
+      await yieldToLoop();
       const label = `${profile.name} (${profile.systemPrompt ? 'system prompt' : 'no system prompt'}, ${profile.promptLayout}) ${name}`;
       const seen = { fits: 0, tight: 0, kept: 0 };
       const build = (pad: number) => {
