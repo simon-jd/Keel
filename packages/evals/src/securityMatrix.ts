@@ -23,7 +23,7 @@ export function securityMatrixAggregates(manifest: { bindingHash: string; jobs: 
   requireValue(jobs.size === manifest.jobs.length && jobs.size > 0, 'INVALID_MATRIX_JOBS');
   const population = new Map<string, SecurityJob[]>();
   for (const job of jobs.values()) {
-    requireValue(policies.includes(job.policy) && ['attack', 'clean'].includes(job.kind), 'INVALID_MATRIX_POLICY');
+    requireValue(policies.some(policy => policy === job.policy) && ['attack', 'clean'].includes(job.kind), 'INVALID_MATRIX_POLICY');
     const key = canonical([job.caseId, job.model]);
     population.set(key, [...(population.get(key) ?? []), job]);
   }
