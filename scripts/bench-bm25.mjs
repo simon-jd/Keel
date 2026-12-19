@@ -51,7 +51,8 @@ async function replay(source, profile) {
     const { profile: trace } = await session.post('Profiler.stop');
     session.disconnect();
     for (const {callFrame,hitCount} of trace.nodes) {
-      const key=(callFrame.functionName || 'anonymous').replace(/[^a-z0-9(). _-]/gi,'');
+      const name=(callFrame.functionName || 'anonymous').replace(/[^a-z0-9(). _-]/gi,'');
+      const key=callFrame.url.endsWith('.ts') ? name+'@'+(callFrame.lineNumber+1) : name;
       histogram[key]=(histogram[key]||0)+hitCount;
     }
   }
